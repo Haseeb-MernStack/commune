@@ -210,7 +210,6 @@ describe("deleting posts in a community", () => {
   });
 });
 
-
 describe("GET /api/communities/:slug/members", () => {
   type MemberRow = { _id: mongoose.Types.ObjectId; user: mongoose.Types.ObjectId };
 
@@ -239,18 +238,18 @@ describe("GET /api/communities/:slug/members", () => {
     vi.spyOn(User, "findOne").mockReturnValue(chain(opts.owner) as never);
     const rowsFor = (filter: { _id?: { $lte: mongoose.Types.ObjectId } }) =>
       typeof opts.rows === "function" ? opts.rows(filter) : opts.rows;
-    vi.spyOn(Membership, "find").mockImplementation(
-      ((filter: { _id?: { $lte: mongoose.Types.ObjectId } }) => ({
-        sort: () => ({
-          limit: (n: number) => chain(rowsFor(filter).slice(0, n)),
-        }),
-      })) as never,
-    );
+    vi.spyOn(Membership, "find").mockImplementation(((filter: {
+      _id?: { $lte: mongoose.Types.ObjectId };
+    }) => ({
+      sort: () => ({
+        limit: (n: number) => chain(rowsFor(filter).slice(0, n)),
+      }),
+    })) as never);
     const byId = new Map(opts.users.map((u) => [u._id.toString(), u]));
-    const userFind = vi.spyOn(User, "find").mockImplementation(
-      ((filter: { _id: { $in: mongoose.Types.ObjectId[] } }) =>
-        chain(filter._id.$in.map((id) => byId.get(id.toString())).filter(Boolean))) as never,
-    );
+    const userFind = vi
+      .spyOn(User, "find")
+      .mockImplementation(((filter: { _id: { $in: mongoose.Types.ObjectId[] } }) =>
+        chain(filter._id.$in.map((id) => byId.get(id.toString())).filter(Boolean))) as never);
     vi.spyOn(Follow, "find").mockReturnValue(chain([]) as never);
     return { userFind };
   };
@@ -323,9 +322,7 @@ describe("GET /api/communities/:slug/members", () => {
       },
       users: [alice, bob, carol],
     });
-    const first = await request(app)
-      .get("/api/communities/typescript/members?limit=1")
-      .set(auth);
+    const first = await request(app).get("/api/communities/typescript/members?limit=1").set(auth);
     expect(first.status).toBe(200);
     expect(first.body.items.map((i: { username: string }) => i.username)).toEqual(["owner"]);
     expect(first.body.nextCursor).toBe(mA.toString());

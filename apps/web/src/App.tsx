@@ -217,12 +217,12 @@ function AppRoutes() {
           path="/c/:slug/members"
           element={
             <Protected>
-                <CommunityMembersPage />
-        </Protected>
-      }
-      />
+              <CommunityMembersPage />
+            </Protected>
+          }
+        />
         <Route
-            path="/c/:slug"
+          path="/c/:slug"
           element={
             <Protected>
               <CommunityPage />

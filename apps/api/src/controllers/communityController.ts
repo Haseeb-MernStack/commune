@@ -160,8 +160,8 @@ export async function members(req: Request, res: Response) {
   // page holds one fewer ordinary member. A missing, banned or blocked owner is skipped.
   const ownerMembership = firstPage
     ? await Membership.findOne({ community: community._id, user: community.creator })
-    .select("role")
-    .lean()
+        .select("role")
+        .lean()
     : null;
   const owner =
     ownerMembership?.role === "owner" && !blockedIds.has(ownerId)
@@ -188,8 +188,12 @@ export async function members(req: Request, res: Response) {
     User.find({ _id: { $in: ids }, banned: { $ne: true } })
       .select("username bio avatarUrl plusUntil")
       .lean(),
-    Follow.find({ follower: viewerId, following: { $in: ids } }).select("following").lean(),
-    Follow.find({ follower: { $in: ids }, following: viewerId }).select("follower").lean(),
+    Follow.find({ follower: viewerId, following: { $in: ids } })
+      .select("following")
+      .lean(),
+    Follow.find({ follower: { $in: ids }, following: viewerId })
+      .select("follower")
+      .lean(),
   ]);
   const byId = new Map(users.map((u) => [u._id.toString(), u]));
   const followedByMe = new Set(iFollow.map((f) => f.following.toString()));

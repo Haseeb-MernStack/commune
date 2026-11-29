@@ -1,11 +1,11 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
-   CommunityDTO,
-    CommunityMemberDTO,
-    CreateCommunityInput,
-    Page,
-    PostDTO,
-  } from "@commune/shared";
+  CommunityDTO,
+  CommunityMemberDTO,
+  CreateCommunityInput,
+  Page,
+  PostDTO,
+} from "@commune/shared";
 import { api, withQuery } from "../lib/api";
 
 export function useCommunities(filter: { q?: string; mine?: boolean }) {
@@ -66,7 +66,9 @@ export function useCommunityMembers(slug: string) {
     queryKey: ["community-members", slug],
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
-      api<Page<CommunityMemberDTO>>(withQuery(`/communities/${slug}/members`, { cursor: pageParam })),
+      api<Page<CommunityMemberDTO>>(
+        withQuery(`/communities/${slug}/members`, { cursor: pageParam }),
+      ),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }

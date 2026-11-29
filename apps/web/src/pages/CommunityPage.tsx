@@ -34,8 +34,8 @@ export default function CommunityPage() {
             <p className="muted">
               c/{c.slug} ·{" "}
               <Link to={`/c/${c.slug}/members`}>
-                  {c.memberCount} {c.memberCount === 1 ? "member" : "members"}
-          </Link>
+                {c.memberCount} {c.memberCount === 1 ? "member" : "members"}
+              </Link>
               {c.myRole === "owner" && " · You own this"}
             </p>
           </div>

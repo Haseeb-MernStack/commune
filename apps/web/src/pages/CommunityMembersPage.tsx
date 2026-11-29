@@ -16,10 +16,10 @@ export default function CommunityMembersPage() {
   const items = data?.pages.flatMap((p) => p.items) ?? [];
   const sentinelRef = useLoadMoreOnVisible(
     () => void fetchNextPage(),
-   hasNextPage && !isFetchingNextPage && !isError,
+    hasNextPage && !isFetchingNextPage && !isError,
   );
 
-   if (isError) {
+  if (isError) {
     throw error;
   }
 

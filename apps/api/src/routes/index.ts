@@ -334,9 +334,9 @@ router.get(
 );
 router.get(
   "/communities/:slug/members",
-    requireAuth,
-    validate(memberListQuerySchema, "query"),
-      asyncHandler(communities.members),
+  requireAuth,
+  validate(memberListQuerySchema, "query"),
+  asyncHandler(communities.members),
 );
 router.post("/communities/:slug/join", requireAuth, requireActive, asyncHandler(communities.join));
 router.delete(

@@ -16,9 +16,15 @@ import { useAuth } from "../store/auth";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
-export function PersonRow(
-    { person, isMe, isOwner }: { person: FollowListItemDTO; isMe: boolean; isOwner?: boolean },
-  ) {
+export function PersonRow({
+  person,
+  isMe,
+  isOwner,
+}: {
+  person: FollowListItemDTO;
+  isMe: boolean;
+  isOwner?: boolean;
+}) {
   const toggle = useToggleFollow(person.username);
   const following = person.followedByMe;
   return (
