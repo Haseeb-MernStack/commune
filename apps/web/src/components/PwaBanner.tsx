@@ -53,7 +53,7 @@ export default function PwaBanner() {
             <button className="btn" disabled={push.pending} onClick={push.turnOn}>
               {push.pending ? "Turning on…" : "Turn on"}
             </button>
-            <button className="btn btn-ghost" onClick={push.dismiss} aria-label="Dismiss">
+            <button className="btn btn-ghost" onClick={push.dismiss} aria-label="Not now, don't turn on notifications">
               Not now
             </button>
           </span>
@@ -67,7 +67,7 @@ export default function PwaBanner() {
             <button className="btn" onClick={() => void promptInstall()}>
               Install
             </button>
-            <button className="btn btn-ghost" onClick={dismissInstall} aria-label="Dismiss">
+            <button className="btn btn-ghost" onClick={dismissInstall} aria-label="Not now, don't install the app">
               Not now
             </button>
           </span>
