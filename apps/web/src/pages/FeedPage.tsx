@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Composer from "../components/Composer";
 import PostList from "../components/PostList";
 import { useFeed } from "../hooks/usePosts";
 import { usePullToRefresh } from "../hooks/usePullToRefresh";
 import type { FeedType } from "../hooks/usePosts";
+import { useAuth } from "../store/auth";
 
 const TABS: Array<{ id: FeedType; label: string; empty: string }> = [
   { id: "all", label: "Everyone", empty: "No posts yet. Be the first to say something." },
@@ -14,12 +15,40 @@ const TABS: Array<{ id: FeedType; label: string; empty: string }> = [
   },
 ];
 
+const FEED_TAB_KEY = "commune:feed-tab";
+
+function readStoredTab(): FeedType {
+    try {
+          return sessionStorage.getItem(FEED_TAB_KEY) === "following" ? "following" : "all";
+    } catch {
+          return "all";
+    }
+}
+
+function storeTab(tab: FeedType): void {
+    try {
+          sessionStorage.setItem(FEED_TAB_KEY, tab);
+    } catch {
+          // Storage can be unavailable (private mode).
+    }
+}
+
 export default function FeedPage() {
-  const [tab, setTab] = useState<FeedType>("all");
+  const { user } = useAuth();
+  const [tab, setTab] = useState<FeedType>(() => (user ? readStoredTab() : "all"));
   const feed = useFeed(tab);
   const active = TABS.find((t) => t.id === tab)!;
   const { pull, refreshing, ready, indicatorHeight } = usePullToRefresh(() => feed.refetch());
   const pullLabel = refreshing ? "Refreshing…" : ready ? "Release to refresh" : "Pull to refresh";
+    // A signed-out visitor only ever sees "Everyone".
+    useEffect(() => {
+          if (!user) setTab("all");
+    }, [user]);
+
+    const selectTab = (next: FeedType) => {
+          setTab(next);
+          storeTab(next);
+    };
 
   return (
     <>
@@ -39,7 +68,7 @@ export default function FeedPage() {
             role="tab"
             aria-selected={t.id === tab}
             className={`tab ${t.id === tab ? "active" : ""}`}
-            onClick={() => setTab(t.id)}
+            onClick={() => selectTab(t.id)}
           >
             {t.label}
           </button>
