@@ -256,9 +256,11 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
             <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} />
             Paid
           </label>
-          <span className={`composer-count composer-count--${countState}`} aria-live="polite">
+          <span className={`composer-count composer-count--${countState}`}>
             {content.length}/{MAX}
-            {countHint && <span className="sr-only"> {countHint}</span>}
+            <span className="sr-only" aria-live="polite">
+              {countHint}
+            </span>
           </span>
         </span>
         <button className="btn" disabled={create.isPending || !canPost}>

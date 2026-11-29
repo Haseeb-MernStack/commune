@@ -322,7 +322,7 @@ h3,
 .tab.active {
   color: var(--text);
   font-weight: 700;
-  border-bottom-color: var(--gold);
+  border-bottom-color: var(--gold, #ffb224);
 }
 
 .feed-tabs {
@@ -435,7 +435,7 @@ h3,
 }
 
 .premium {
-  border-color: var(--gold);
+  border-color: var(--gold, #ffb224);
 }
 
 .premium-label {
@@ -1776,7 +1776,7 @@ h3,
 .photo-warning svg {
   flex: none;
   margin-top: 2px;
-  color: var(--gold);
+  color: var(--gold, #ffb224);
 }
 
 .photo-notice .link-btn {
@@ -2183,5 +2183,5 @@ h3,
 }
 
 :root[data-theme="dark"] .composer-count--near {
-  color: var(--gold);
+  color: var(--gold, #ffb224);
 }
