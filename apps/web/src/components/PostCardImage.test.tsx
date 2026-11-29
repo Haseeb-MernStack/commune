@@ -18,6 +18,7 @@ vi.mock("../hooks/usePosts", () => ({
   useToggleLike: () => idle(),
   useDeletePost: () => idle(),
   useUndoableDeletePost: () => idle(),
+  usePinPost: () => idle(),
   useUpdatePost: () => idle(),
 }));
 vi.mock("../lib/pendingDeletes", () => ({ useHiddenPosts: () => new Set<string>() }));

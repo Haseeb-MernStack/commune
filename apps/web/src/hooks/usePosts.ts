@@ -129,6 +129,27 @@ export function useUpdatePost() {
   });
 }
 
+/** Pins one of your own posts to the top of your profile, or removes the pin. */
+export function usePinPost() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, pin }: { id: string; pin: boolean }) =>
+      api<{ pinned: boolean }>(`/posts/${id}/pin`, { method: pin ? "PUT" : "DELETE" }),
+    onSuccess: (_data, { pin }) => {
+      void qc.invalidateQueries({ queryKey: ["feed"] });
+      showToast({
+        title: pin ? "Pinned to your profile" : "Unpinned from your profile",
+        body: pin ? "It now shows first on your profile." : "It is back in its normal place.",
+      });
+    },
+    onError: () =>
+      showToast({
+        title: "Could not change the pin",
+        body: "Check your connection and try again.",
+      }),
+  });
+}
+
 export function useDeletePost() {
   const qc = useQueryClient();
   return useMutation({

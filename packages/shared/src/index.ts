@@ -322,6 +322,8 @@ export interface PostDTO {
   createdAt: string;
   /** When the author last changed the text, or null if it was never edited. */
   editedAt: string | null;
+  /** True on the author's profile for the post they pinned to the top. */
+  pinned?: boolean;
 }
 
 export interface UserSummaryDTO {

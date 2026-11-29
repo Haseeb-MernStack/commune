@@ -6,6 +6,7 @@ import { useAuth } from "../store/auth";
 import RichText from "./RichText";
 import {
   useDeletePost,
+  usePinPost,
   useToggleLike,
   useUndoableDeletePost,
   useUpdatePost,
@@ -41,6 +42,7 @@ export default function PostCard({
   const { user } = useAuth();
   const like = useToggleLike();
   const del = useDeletePost();
+  const pin = usePinPost();
   const deleteWithUndo = useUndoableDeletePost();
   const hidden = useHiddenPosts();
   const checkout = useCheckout();
@@ -128,6 +130,15 @@ export default function PostCard({
   if (mine && !editing) {
     menuItems.push({ key: "edit", label: "Edit post", icon: "pencil", onSelect: startEdit });
   }
+  if (mine) {
+    menuItems.push({
+      key: "pin",
+      label: post.pinned ? "Unpin from profile" : "Pin to profile",
+      icon: "pin",
+      disabled: pin.isPending,
+      onSelect: () => pin.mutate({ id: post.id, pin: !post.pinned }),
+    });
+  }
   if (!mine) {
     menuItems.push(
       { key: "report", label: "Report post", icon: "flag", onSelect: () => setReporting(true) },
@@ -170,6 +181,12 @@ export default function PostCard({
 
   return (
     <article ref={cardRef} className="card post ig-post">
+      {post.pinned && (
+        <div className="pinned-label muted">
+          <Icon name="pin" size={14} />
+          <span>Pinned</span>
+        </div>
+      )}
       <header className="ig-head">
         <Link
           to={`/u/${post.author.username}`}

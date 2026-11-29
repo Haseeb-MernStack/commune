@@ -93,11 +93,24 @@ export async function sendPostPage(
   req: Request,
   res: Response,
   baseFilter: Record<string, unknown>,
+  pinnedId: mongoose.Types.ObjectId | null = null,
 ) {
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
 
-  const filter = cursor ? { ...baseFilter, _id: { $lt: cursor } } : baseFilter;
+  // A pinned post is shown once, first, on the first page only, so the rest of the list leaves it out.
+  const idFilter = {
+    ...(cursor ? { $lt: cursor } : {}),
+    ...(pinnedId ? { $ne: pinnedId } : {}),
+  };
+  const filter = Object.keys(idFilter).length > 0 ? { ...baseFilter, _id: idFilter } : baseFilter;
+  const pinned =
+    pinnedId && !cursor
+      ? ((await Post.findOne({ ...baseFilter, _id: pinnedId })
+          .populate("author", AUTHOR_FIELDS)
+          .populate("community", COMMUNITY_FIELDS)
+          .lean()) as unknown as PopulatedPost | null)
+      : null;
   const rows = (await Post.find(filter)
     .sort({ _id: -1 })
     .limit(limit + 1)
@@ -107,20 +120,22 @@ export async function sendPostPage(
 
   const hasMore = rows.length > limit;
   const posts = hasMore ? rows.slice(0, limit) : rows;
-  const ids = posts.map((p) => p._id);
+  const shown = pinned ? [pinned, ...posts] : posts;
+  const ids = shown.map((p) => p._id);
   const [liked, saved, unlocked] = await Promise.all([
     likedSet(req.userId!, ids),
     bookmarkedSet(req.userId!, ids),
-    unlockedPostIds(req.userId!, posts),
+    unlockedPostIds(req.userId!, shown),
   ]);
   const body: Page<PostDTO> = {
-    items: posts.map((p) => {
+    items: shown.map((p) => {
       const key = p._id.toString();
       return toPostDTO(
         p,
         liked.has(key),
         unlocked.has(key) || p.priceCents == null,
         saved.has(key),
+        p === pinned,
       );
     }),
     nextCursor: hasMore ? (posts[posts.length - 1]?._id.toString() ?? null) : null,
@@ -238,6 +253,27 @@ export async function deletePost(req: Request, res: Response) {
 
   await removePost(id, req.userId);
   res.status(204).end();
+}
+
+/**
+ * Pins one of the signed-in person's own posts to the top of their profile, replacing the one
+ * pinned before. Only the author can pin, and pinning an already pinned post changes nothing.
+ */
+export async function pinPost(req: Request, res: Response) {
+  const id = param(req, "id");
+  const post = await Post.findById(id).select("author").lean();
+  if (!post) throw notFound("Post not found");
+  if (post.author.toString() !== req.userId) throw forbidden("You can only pin your own posts");
+  await User.updateOne({ _id: req.userId }, { $set: { pinnedPost: post._id } });
+  res.json({ pinned: true });
+}
+
+/** Removes the pin, but only if it is this post, so a stale tab cannot unpin a different one. */
+export async function unpinPost(req: Request, res: Response) {
+  const id = param(req, "id");
+  if (!mongoose.isValidObjectId(id)) throw notFound("Post not found");
+  await User.updateOne({ _id: req.userId, pinnedPost: id }, { $set: { pinnedPost: null } });
+  res.json({ pinned: false });
 }
 
 /** Toggles the current user's like. The unique index makes this safe under concurrent clicks. */

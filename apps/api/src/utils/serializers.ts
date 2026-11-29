@@ -132,6 +132,7 @@ export function toPostDTO(
   likedByMe: boolean,
   unlocked: boolean,
   bookmarkedByMe = false,
+  pinned = false,
 ): PostDTO {
   const paid = p.priceCents != null;
   const locked = paid && !unlocked;
@@ -152,6 +153,7 @@ export function toPostDTO(
     premiumContent: paid && !locked ? (p.premiumContent ?? "") : null,
     createdAt: p.createdAt.toISOString(),
     editedAt: p.editedAt ? p.editedAt.toISOString() : null,
+    ...(pinned ? { pinned: true } : {}),
   };
 }
 

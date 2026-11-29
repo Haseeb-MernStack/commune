@@ -23,6 +23,7 @@ vi.mock("../hooks/usePosts", () => ({
   useToggleLike: () => idleMutation(),
   useDeletePost: () => idleMutation(),
   useUndoableDeletePost: () => idleMutation(),
+  usePinPost: () => idleMutation(),
   useUpdatePost: () => idleMutation(),
 }));
 
