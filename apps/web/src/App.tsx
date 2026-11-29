@@ -93,7 +93,7 @@ function RouteMeta() {
             ? "Messages"
             : pathname.startsWith("/posts/")
               ? "Post"
-              : "Commune");
+              : "Page not found");
     applyRouteMeta(pathname, name);
 
     let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -400,8 +400,7 @@ const DEFAULT_DESCRIPTION =
   "Commune is an open source community platform. Share posts, follow people and join the conversation.";
 
 const DESCRIPTIONS: Record<string, string> = {
-  "/explore":
-    "Explore posts, people and communities on Commune, and find conversations to join.",
+  "/explore": "Explore posts, people and communities on Commune, and find conversations to join.",
   "/news":
     "Read the latest news on Commune, with topics for technology, world, business, science and sport.",
   "/contact": "Contact the Commune team, report a problem or ask a question.",
