@@ -377,6 +377,8 @@ router.patch(
   asyncHandler(posts.updatePost),
 );
 router.delete("/posts/:id", requireAuth, requireActive, asyncHandler(posts.deletePost));
+router.put("/posts/:id/pin", requireAuth, requireActive, asyncHandler(posts.pinPost));
+router.delete("/posts/:id/pin", requireAuth, requireActive, asyncHandler(posts.unpinPost));
 router.post("/posts/:id/like", requireAuth, requireActive, asyncHandler(posts.toggleLike));
 router.post("/posts/:id/bookmark", requireAuth, requireActive, asyncHandler(posts.toggleBookmark));
 router.post(

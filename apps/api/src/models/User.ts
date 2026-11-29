@@ -23,6 +23,8 @@ const userSchema = new Schema(
     // against the clock, so access ends on time even if a cancellation webhook is missed.
     plusUntil: { type: Date, default: null },
     emailVerified: { type: Boolean, default: false },
+    // The one post this person keeps at the top of their profile. Only ever one of their own.
+    pinnedPost: { type: Schema.Types.ObjectId, ref: "Post", default: null },
     // Which push notifications this person wants (they can still be turned off per device).
     // Other people cannot open this person's followers and following lists.
     hideConnections: { type: Boolean, default: false },

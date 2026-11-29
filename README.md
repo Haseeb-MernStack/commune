@@ -102,6 +102,7 @@
 - Long posts collapse behind a small inline **… more**
 - Tap a photo to open it in a full-screen viewer inside the app (close, zoom and keyboard support), with no new tab
 - Delete your own comments, with a confirmation step
+- Pin one of your posts to the top of your profile from its three-dot menu, and unpin it any time
 - Trending posts on Explore
 - Follow people, followers and following lists, profiles with avatars and bios, notifications
 - Lowercase usernames only, so profile links are always clean (`/u/username`)
@@ -309,7 +310,7 @@ All routes are under `/api`.
 | Area | Examples |
 | --- | --- |
 | Auth | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/google` |
-| Posts | `GET /posts`, `POST /posts`, `POST /posts/:id/like`, `POST /posts/:id/comments`, `POST /posts/:id/bookmark`, `GET /posts/saved` |
+| Posts | `GET /posts`, `POST /posts`, `POST /posts/:id/like`, `POST /posts/:id/comments`, `POST /posts/:id/bookmark`, `GET /posts/saved`, `PUT` and `DELETE /posts/:id/pin` |
 | People | `GET /users/:username`, `POST /users/:username/follow`, `GET /users/:username/followers`, `GET /users/:username/following`, `PATCH /users/me/privacy`, `GET /users/me/export` |
 | Blocking | `GET /users/me/blocks`, `PUT` and `DELETE /users/:username/block` |
 | Communities | `GET /communities`, `POST /communities`, `POST /communities/:slug/join` |

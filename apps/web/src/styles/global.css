@@ -1872,6 +1872,16 @@ main:focus {
   white-space: nowrap;
 }
 
+/* The label above a post the author pinned to the top of their profile. */
+.pinned-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px 0;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
 /* ---- Legal pages and cookie notice ---- */
 .legal {
   max-width: 760px;
