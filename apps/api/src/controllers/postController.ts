@@ -375,3 +375,28 @@ export async function trackView(req: Request, res: Response) {
   }
   res.status(204).end();
 }
+
+/**
+ * The comment's author, the post's author and admins can delete a comment. The
+ * post's comment count drops by one in the same step and never goes below zero.
+ */
+export async function deleteComment(req: Request, res: Response) {
+  const id = param(req, "id");
+  const comment = await Comment.findById(id).select("post author").lean();
+  if (!comment) throw notFound("Comment not found");
+  const post = await Post.findById(comment.post).select("author").lean();
+  const allowed =
+    comment.author.toString() === req.userId ||
+    post?.author.toString() === req.userId ||
+    req.userRole === "admin";
+  if (!allowed) throw forbidden("You can only delete your own comments");
+  await Comment.deleteOne({ _id: comment._id });
+  if (post) {
+    // The count never goes below zero, even if it drifted.
+    await Post.updateOne(
+      { _id: post._id, commentCount: { $gt: 0 } },
+      { $inc: { commentCount: -1 } },
+    );
+  }
+  res.status(204).end();
+}

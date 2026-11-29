@@ -47,6 +47,7 @@ const TermsPage = lazy(() => import("./pages/TermsPage"));
 const ContactPage = lazy(() => import("./pages/ContactPage"));
 const ResetPasswordPage = lazy(() => import("./pages/ResetPassword"));
 const HelpPage = lazy(() => import("./pages/HelpPage"));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 
 const TITLES: Record<string, string> = {
   "/": "Commune: an open source community platform",
@@ -65,6 +66,7 @@ const TITLES: Record<string, string> = {
   "/register": "Sign up",
   "/forgot-password": "Forgot password",
   "/reset-password": "Reset password",
+  "/verify-email": "Verify email",
   "/admin": "Admin",
   "/settings": "Settings",
   "/saved": "Saved",
@@ -91,7 +93,7 @@ function RouteMeta() {
             ? "Messages"
             : pathname.startsWith("/posts/")
               ? "Post"
-              : "Commune");
+              : "Page not found");
     setBaseTitle(pathname === "/" ? name : `${name} · Commune`);
 
     let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
@@ -272,7 +274,7 @@ function AppRoutes() {
             </Protected>
           }
         />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>
   );
@@ -344,8 +346,8 @@ export default function App() {
   const wide = pathname.startsWith("/messages");
 
   const skip = (
-    <a href="#main" className="skip-link">
-      Skip to content
+    <a href="#main" className="skip-link" onClick={() => document.getElementById("main")?.focus()}>
+      Skip to main content
     </a>
   );
 
