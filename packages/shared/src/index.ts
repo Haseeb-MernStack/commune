@@ -143,6 +143,8 @@ export const paginationSchema = z.object({
 /** GET /users/:username/followers and /following: a page of people, newest first. */
 export const followListQuerySchema = paginationSchema.omit({ feed: true });
 
+
+
 // ---- Moderation ----
 
 export const REPORT_REASONS = ["spam", "harassment", "hate", "violence", "other"] as const;
@@ -588,3 +590,14 @@ export interface PushStatus {
   publicKey: string | null;
   preferences: PushPreferences;
 }
+/** GET /communities/:slug/members: a page of members, owner first, newest first. */
+export const memberListQuerySchema = paginationSchema.omit({ feed: true });
+
+/** A member of a community, as seen by the signed-in viewer. */
+export interface CommunityMemberDTO extends FollowListItemDTO {
+  /** "owner" for the creator, "member" for everyone else. */
+  role: "owner" | "member";
+}
+
+
+
