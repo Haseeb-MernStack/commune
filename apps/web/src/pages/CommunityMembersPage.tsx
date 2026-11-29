@@ -1,27 +1,25 @@
 import { useNavigate, useParams } from "react-router-dom";
-import { useMe } from "../hooks/useMe";
+import { useAuth } from "../store/auth";
 import { useCommunity, useCommunityMembers } from "../hooks/useCommunities";
-import { useLoadMoreOnVisible } from "../lib/hooks";
-import { RowsSkeleton } from "../components/Skeletons";
-import { Icon } from "../components/Icon";
+import { useLoadMoreOnVisible } from "../hooks/useInfiniteScroll";
+import { RowsSkeleton } from "../components/Skeleton";
+import Icon from "../components/Icon";
 import { PersonRow } from "./FollowListPage";
 
 export default function CommunityMembersPage() {
   const { slug = "" } = useParams();
   const navigate = useNavigate();
-  const { data: me } = useMe();
+  const { user: me } = useAuth();
   const { data: community } = useCommunity(slug);
   const { data, isLoading, isError, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useCommunityMembers(slug);
   const items = data?.pages.flatMap((p) => p.items) ?? [];
-  const { sentinelRef } = useLoadMoreOnVisible({
-    isLoading,
-    hasNextPage,
-    isFetchingNextPage,
-    fetchNextPage,
-  });
+  const sentinelRef = useLoadMoreOnVisible(
+    () => void fetchNextPage(),
+   hasNextPage && !isFetchingNextPage && !isError,
+  );
 
-  if (isError) {
+   if (isError) {
     throw error;
   }
 
@@ -42,7 +40,7 @@ export default function CommunityMembersPage() {
         </div>
       </header>
       {isLoading ? (
-        <RowsSkeleton rows={8} />
+        <RowsSkeleton count={8} avatar={48} />
       ) : items.length === 0 ? (
         <p className="muted">No members yet.</p>
       ) : (
