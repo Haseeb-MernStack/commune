@@ -94,7 +94,7 @@ function RouteMeta() {
             : pathname.startsWith("/posts/")
               ? "Post"
               : "Page not found");
-    setBaseTitle(pathname === "/" ? name : `${name} · Commune`);
+    applyRouteMeta(pathname, name);
 
     let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!link) {
@@ -394,4 +394,30 @@ export default function App() {
       <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </>
   );
+}
+
+const DEFAULT_DESCRIPTION =
+  "Commune is an open source community platform. Share posts, follow people and join the conversation.";
+
+const DESCRIPTIONS: Record<string, string> = {
+  "/explore": "Explore posts, people and communities on Commune, and find conversations to join.",
+  "/news":
+    "Read the latest news on Commune, with topics for technology, world, business, science and sport.",
+  "/contact": "Contact the Commune team, report a problem or ask a question.",
+  "/privacy": "Read Commune's privacy policy and how your data is handled.",
+  "/terms": "Read Commune's terms of use.",
+  "/register": "Create a Commune account to share posts, follow people and join communities.",
+};
+
+/** Sets the page title and meta description for a route, restoring the default description. */
+function applyRouteMeta(pathname: string, name: string) {
+  setBaseTitle(pathname === "/" ? name : `${name} · Commune`);
+  const description = DESCRIPTIONS[pathname] ?? DEFAULT_DESCRIPTION;
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "description";
+    document.head.appendChild(meta);
+  }
+  meta.content = description;
 }
