@@ -286,7 +286,8 @@ export interface PublicUser {
   role: Role;
   /** Has an active Commune Plus subscription. */
   plus: boolean;
-  emailVerified: boolean;
+  /** Present only for the signed-in person's own account. */
+  emailVerified?: boolean;
   createdAt: string;
 }
 
@@ -427,7 +428,8 @@ export interface ProfileDTO extends PublicUser {
   followerCount: number;
   followingCount: number;
   followedByMe: boolean;
-  banned: boolean;
+  /** Present only when the viewer is an admin. */
+  banned?: boolean;
   /** The lists are private and the viewer may not open them (never true for the owner or an admin). */
   connectionsHidden: boolean;
   /** How the viewer treats this person, or null. */
