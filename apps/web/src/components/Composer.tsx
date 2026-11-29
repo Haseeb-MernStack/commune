@@ -18,7 +18,13 @@ import Icon from "./Icon";
 export default function Composer({ communitySlug }: { communitySlug?: string }) {
   const { user } = useAuth();
   const MAX = user?.plus ? PLUS_POST_LENGTH : FREE_POST_LENGTH;
-  const [content, setContent] = useState("");
+  const [content, setContent] = useState(() => readDraft(user?.id));
+
+    // Save the composer text as a draft while typing.
+    useEffect(() => {
+        const timer = window.setTimeout(() => saveDraft(user?.id, content), 500);
+      return () => window.clearTimeout(timer);
+    }, [content, user?.id]);
   // Three counter states: normal, under 50 characters left, and at the limit.
   const remaining = MAX - content.length;
   const countState = remaining <= 0 ? "at-limit" : remaining < 50 ? "near" : "normal";
@@ -136,6 +142,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       {
         onSuccess: () => {
           setContent("");
+          removeDraft(user?.id);
           setImageUrl(null);
           setImageSize(null);
           setPreview(null);
@@ -271,3 +278,58 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
     </form>
   );
 }
+
+const DRAFT_KEY_PREFIX = "commune_post_draft:";
+function draftKey(userId: string | undefined) {
+  return `${DRAFT_KEY_PREFIX}${userId ?? "guest"}`;
+}
+function readDraft(userId: string | undefined): string {
+  try {
+    return localStorage.getItem(draftKey(userId)) ?? "";
+  } catch {
+    return "";
+  }
+}
+function saveDraft(userId: string | undefined, value: string) {
+  try {
+    const key = draftKey(userId);
+    if (value) localStorage.setItem(key, value);
+    else localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+}
+function removeDraft(userId: string | undefined) {
+  try {
+    localStorage.removeItem(draftKey(userId));
+  } catch {
+    /* ignore */
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
