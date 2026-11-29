@@ -96,6 +96,7 @@ function Thread({ id }: { id: string }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+
   const dividerRef = useRef<HTMLDivElement>(null);
   const [showLatest, setShowLatest] = useState(false);
   const [reducedMotion] = useState(
@@ -114,22 +115,26 @@ function Thread({ id }: { id: string }) {
   const otherId = thread.data?.conversation?.other.id;
   const typing = useRealtime((s) => s.typing[id] === true);
   const online = useRealtime((s) => (otherId ? s.presence[otherId] === true : false));
+
   // A different conversation: forget the older pages of the previous one.
   useEffect(() => {
     setOlder([]);
     setOlderCursor(undefined);
     stick.current = true;
   }, [id]);
+
   const latest = thread.data?.items;
   const messages = useMemo(() => {
     const seen = new Set<string>();
     return [...older, ...(latest ?? [])].filter((m) => !seen.has(m.id) && seen.add(m.id));
   }, [older, latest]);
+
   // Stay at the bottom for new messages, unless the person scrolled up to read.
   useLayoutEffect(() => {
     if (firstUnreadIdRef.current) return;
     if (stick.current) bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length, typing]);
+
   // A message from the other person arrived while this conversation is open and visible: mark
   // it read (the first load is already marked read by the server).
   const lastMessage = messages[messages.length - 1];
@@ -360,6 +365,7 @@ export default function MessagesPage() {
   const navigate = useNavigate();
   const conversations = useConversations();
   const list = conversations.data ?? [];
+
   // "Message @someone" from a profile: reuse the existing conversation when there is one.
   useEffect(() => {
     if (!to || !conversations.data) return;
@@ -368,6 +374,7 @@ export default function MessagesPage() {
     );
     if (existing) navigate(`/messages/${existing.id}`, { replace: true });
   }, [to, conversations.data, navigate]);
+
   const showThread = Boolean(id) || Boolean(to);
   return (
     <div className={`chat${showThread ? " chat-open" : ""}`}>
@@ -404,6 +411,7 @@ export default function MessagesPage() {
           </Link>
         ))}
       </section>
+
       <section className="card chat-thread" aria-label="Conversation">
         {id ? (
           <Thread id={id} key={id} />
