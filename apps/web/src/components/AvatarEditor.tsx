@@ -24,15 +24,12 @@ export default function AvatarEditor({
   photo: Photo;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
-
   const onPick = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (file) photo.choose(file);
   };
-
   const label = photo.noneLeft ? "No photo changes left today" : "Change profile photo";
-
   return (
     <div className="avatar-edit-frame" style={{ width: size, height: size }}>
       {photo.preview ? (
@@ -56,6 +53,7 @@ export default function AvatarEditor({
         type="button"
         className="avatar-edit-btn"
         aria-label={label}
+        aria-describedby={photo.error ? "photo-error" : undefined}
         title={label}
         disabled={photo.busy}
         aria-disabled={photo.noneLeft || undefined}
@@ -66,7 +64,6 @@ export default function AvatarEditor({
     </div>
   );
 }
-
 /**
  * Under your profile: how many photo changes are left, or, once all of them are used, one yellow
  * warning saying when the next change opens (and nothing else).
@@ -93,7 +90,7 @@ export function PhotoNotice({
         </p>
       ) : (
         <>
-          {photo.error && <p className="error small">{photo.error}</p>}
+          {photo.error && <p className="error small" id="photo-error">{photo.error}</p>}
           {!photo.error && allowance && (
             <span className="muted small">
               {allowance.remaining} of {allowance.limit} photo changes left today
@@ -106,7 +103,11 @@ export function PhotoNotice({
           )}
         </>
       )}
-      {limitReached && photo.error && <p className="error small">{photo.error}</p>}
+      {limitReached && photo.error && (
+        <p className="error small" id="photo-error">
+          {photo.error}
+        </p>
+      )}
     </div>
   );
 }
