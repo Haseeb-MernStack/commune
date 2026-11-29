@@ -2449,7 +2449,6 @@ button.side-link {
 }
 
 
-<<<<<<< HEAD
 /* Back-to-top button (closes #99). Rendered only after about two
    screens of scrolling; see BackToTop.tsx. On phones it sits above
    the bottom bar instead of covering it. */
@@ -2487,7 +2486,9 @@ button.side-link {
   .back-to-top {
     right: 16px;
     bottom: calc(84px + env(safe-area-inset-bottom));
-=======
+  }
+}
+
 /* Respect reduced motion (closes #113): switch off or shorten every
    animation, transition and smooth scroll in the app — toasts, the
    cookie notice, skeletons, the live dot, the typing dots, the
@@ -2508,6 +2509,5 @@ button.side-link {
     transition-duration: 0.01ms !important;
     transition-delay: 0s !important;
     scroll-behavior: auto !important;
->>>>>>> origin/main
   }
 }
