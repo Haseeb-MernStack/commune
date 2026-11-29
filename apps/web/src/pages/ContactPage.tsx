@@ -15,6 +15,7 @@ export default function ContactPage() {
   const [error, setError] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<"name" | "email" | "message" | null>(null);
   const [state, setState] = useState<"idle" | "sending" | "sent">("idle");
+
   const fieldRefs = {
     name: useRef<HTMLInputElement>(null),
     email: useRef<HTMLInputElement>(null),
@@ -22,6 +23,7 @@ export default function ContactPage() {
   };
   const set = (k: keyof typeof fields) => (e: { target: { value: string } }) =>
     setFields((f) => ({ ...f, [k]: e.target.value }));
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -46,6 +48,7 @@ export default function ContactPage() {
       setErrorField(null);
     }
   };
+
   if (state === "sent") {
     return (
       <section className="card plus-hero">
@@ -54,6 +57,7 @@ export default function ContactPage() {
       </section>
     );
   }
+
   return (
     <form className="card auth" onSubmit={(e) => void submit(e)} noValidate>
       <h1>Contact us</h1>
