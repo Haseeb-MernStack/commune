@@ -1790,7 +1790,7 @@ main:focus {
   padding: 10px 16px;
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-contrast, #fff);
   font-weight: 600;
 }
 
