@@ -56,6 +56,7 @@ export default function AvatarEditor({
         type="button"
         className="avatar-edit-btn"
         aria-label={label}
+        aria-describedby={photo.error ? "photo-error" : undefined}
         title={label}
         disabled={photo.busy}
         aria-disabled={photo.noneLeft || undefined}
@@ -93,7 +94,7 @@ export function PhotoNotice({
         </p>
       ) : (
         <>
-          {photo.error && <p className="error small">{photo.error}</p>}
+          {photo.error && <p className="error small" id="photo-error">{photo.error}</p>}
           {!photo.error && allowance && (
             <span className="muted small">
               {allowance.remaining} of {allowance.limit} photo changes left today
@@ -106,7 +107,11 @@ export function PhotoNotice({
           )}
         </>
       )}
-      {limitReached && photo.error && <p className="error small">{photo.error}</p>}
+      {limitReached && photo.error && (
+        <p className="error small" id="photo-error">
+          {photo.error}
+        </p>
+      )}
     </div>
   );
 }

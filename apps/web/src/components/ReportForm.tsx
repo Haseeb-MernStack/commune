@@ -53,7 +53,11 @@ export default function ReportForm({ postId, onClose }: { postId: string; onClos
         maxLength={300}
         rows={2}
       />
-      {report.isError && <p className="error">{report.error.message}</p>}
+      {report.isError && (
+        <p className="error" id="report-error" role="alert">
+          {report.error.message}
+        </p>
+      )}
       <div className="row">
         <button type="button" className="btn btn-ghost" onClick={onClose}>
           Cancel

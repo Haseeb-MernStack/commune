@@ -75,7 +75,11 @@ export default function PostPage() {
             Comment
           </button>
         </div>
-        {add.isError && <p className="error">{add.error.message}</p>}
+        {add.isError && (
+          <p className="error" id="comment-error" role="alert">
+            {add.error.message}
+          </p>
+        )}
       </form>
       {remove.isError && (
         <p className="error" role="alert">
