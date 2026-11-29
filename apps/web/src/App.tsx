@@ -337,8 +337,8 @@ export default function App() {
   const wide = pathname.startsWith("/messages");
 
   const skip = (
-    <a href="#main" className="skip-link">
-      Skip to content
+    <a href="#main" className="skip-link" onClick={() => document.getElementById("main")?.focus()}>
+      Skip to main content
     </a>
   );
 
