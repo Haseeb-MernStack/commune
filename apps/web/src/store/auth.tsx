@@ -32,6 +32,17 @@ function cacheUser(user: PublicUser | null) {
     /* ignore */
   }
 }
+// Unsent post drafts are private to their author, so they must never outlive their session.
+const POST_DRAFT_PREFIX = "commune_post_draft:";
+function clearPostDrafts() {
+    try {
+        Object.keys(localStorage)
+        .filter((key) => key.startsWith(POST_DRAFT_PREFIX))
+      .forEach((key) => localStorage.removeItem(key));
+    } catch {
+        /* ignore */
+    }
+}
 
 interface AuthState {
   user: PublicUser | null;
@@ -66,6 +77,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (cacheOwner.current !== null && cacheOwner.current !== nextId) {
         // Signed out, session ended, or a different person signed in on this browser tab.
         queryClient.clear();
+        clearPostDrafts();
       }
       cacheOwner.current = nextId;
       cacheUser(next);
