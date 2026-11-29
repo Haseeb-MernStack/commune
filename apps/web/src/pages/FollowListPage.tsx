@@ -16,7 +16,7 @@ import { useAuth } from "../store/auth";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
-function PersonRow({ person, isMe }: { person: FollowListItemDTO; isMe: boolean }) {
+export function PersonRow({ person, isMe, isOwner }: { person: FollowListItemDTO; isMe: boolean; isOwner?: boolean }) {
   const toggle = useToggleFollow(person.username);
   const following = person.followedByMe;
   return (
@@ -27,7 +27,7 @@ function PersonRow({ person, isMe }: { person: FollowListItemDTO; isMe: boolean 
           <span className="person-name">
             <span className="person-username">@{person.username}</span>
             <PlusBadge plus={person.plus} />
-            {person.followsYou && !isMe && <span className="follows-you">Follows you</span>}
+            {person.followsYou && !isMe && <span className="follows-you">Follows you</span>}{isOwner && <span className="follows-you">Owner</span>}
           </span>
           {person.bio && <span className="person-bio">{person.bio}</span>}
         </span>
