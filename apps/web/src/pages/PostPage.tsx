@@ -27,7 +27,6 @@ export default function PostPage() {
       : null,
   );
   const [content, setContent] = useState("");
-
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!content.trim()) return;
@@ -39,7 +38,6 @@ export default function PostPage() {
       onError: () => setContent((now) => (now ? now : sent)),
     });
   };
-
   return (
     <>
       <Link to="/" className="muted">
@@ -51,7 +49,6 @@ export default function PostPage() {
         <p className="notice">Payment received. Unlocking your post, this takes a few seconds…</p>
       )}
       {post.data && <PostCard post={post.data} fullText />}
-
       <form className="card composer" onSubmit={submit}>
         <textarea
           value={content}
@@ -66,9 +63,12 @@ export default function PostPage() {
             Comment
           </button>
         </div>
-        {add.isError && <p className="error">{add.error.message}</p>}
+        {add.isError && (
+          <p className="error" id="comment-error" role="alert">
+            {add.error.message}
+          </p>
+        )}
       </form>
-
       {comments.data?.map((c) => (
         <div
           key={c.id}
