@@ -123,6 +123,7 @@ export const searchQuerySchema = z.object({
 export const createCommentSchema = z.object({
   content: z.string().trim().min(1).max(300),
 });
+export const updateCommentSchema = createCommentSchema;
 
 export const updateProfileSchema = z.object({
   bio: z.string().trim().max(160).optional(),
@@ -410,6 +411,7 @@ export interface CommentDTO {
   content: string;
   author: AuthorDTO;
   createdAt: string;
+  editedAt: string | null;
 }
 
 export interface AuthResponse {

@@ -375,3 +375,25 @@ export async function trackView(req: Request, res: Response) {
   }
   res.status(204).end();
 }
+
+/**
+ * The author changes the text of their own comment. Only the text can change,
+ * and only the author can edit it. Identical text is not an edit: editedAt stays
+ * as it is and the comment is returned unchanged.
+ */
+export async function updateComment(req: Request, res: Response) {
+  const id = param(req, "id");
+  const content = (req.body as { content: string }).content;
+  const comment = await Comment.findById(id).select("author content").lean();
+  if (!comment) throw notFound("Comment not found");
+  if (comment.author.toString() !== req.userId)
+    throw forbidden("You can only edit your own comments");
+  // Identical text is not an edit.
+  if (content !== comment.content) {
+    await Comment.updateOne({ _id: comment._id }, { $set: { content, editedAt: new Date() } });
+  }
+  const updated = (await Comment.findById(id)
+    .populate("author", AUTHOR_FIELDS)
+    .lean()) as unknown as PopulatedComment;
+  res.json(toCommentDTO(updated));
+}

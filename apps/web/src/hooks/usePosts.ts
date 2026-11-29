@@ -194,6 +194,7 @@ export function useAddComment(postId: string, author: AuthorDTO | null) {
         content,
         author,
         createdAt: new Date().toISOString(),
+        editedAt: null,
       };
       // Comments are listed oldest first, so a new one goes at the end.
       qc.setQueryData<CommentDTO[]>(key, (list) => [...(list ?? []), pending]);
@@ -218,5 +219,18 @@ export function useAddComment(postId: string, author: AuthorDTO | null) {
       void qc.invalidateQueries({ queryKey: ["post", postId] });
       void qc.invalidateQueries({ queryKey: ["feed"] });
     },
+  });
+}
+
+/** Saves new text for one of your own comments and updates the comment list. */
+export function useUpdateComment(postId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, content }: { id: string; content: string }) =>
+      api<CommentDTO>(`/comments/${id}`, { method: "PATCH", body: { content } }),
+    onSuccess: (fresh) =>
+      qc.setQueryData<CommentDTO[]>(["comments", postId], (list) =>
+        list ? list.map((c) => (c.id === fresh.id ? fresh : c)) : list,
+      ),
   });
 }
