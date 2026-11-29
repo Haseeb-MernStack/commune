@@ -160,6 +160,7 @@ function Thread({ id }: { id: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastMessage?.id, lastFromOther]);
   const lastMineId = [...messages].reverse().find((m) => m.senderId === user?.id)?.id;
+
   const onScroll = () => {
     const el = listRef.current;
     if (!el) return;
@@ -235,6 +236,7 @@ function Thread({ id }: { id: string }) {
           </Link>
         )}
       </div>
+
       <div className="chat-messages" ref={listRef} onScroll={onScroll}>
         {cursor && (
           <button
@@ -316,6 +318,7 @@ function Thread({ id }: { id: string }) {
           </button>
         )}
       </div>
+
       <Composer
         placeholder="Write a message…"
         busy={false}
@@ -378,6 +381,7 @@ export default function MessagesPage() {
   }, [to, conversations.data, navigate]);
 
   const showThread = Boolean(id) || Boolean(to);
+
   return (
     <div className={`chat${showThread ? " chat-open" : ""}`}>
       <section className="card chat-list" aria-label="Conversations">
