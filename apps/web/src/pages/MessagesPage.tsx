@@ -177,6 +177,7 @@ function Thread({ id }: { id: string }) {
       block: "end",
     });
   };
+
   const cursor = olderCursor === undefined ? (thread.data?.nextCursor ?? null) : olderCursor;
   // Freeze the divider on the first unread message once it is in the loaded page.
   const unreadCount = unreadAtOpenRef.current ?? 0;
