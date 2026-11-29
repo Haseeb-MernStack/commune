@@ -205,10 +205,12 @@ function Thread({ id }: { id: string }) {
       setLoadingOlder(false);
     }
   };
+
   if (thread.isLoading) return <ThreadSkeleton />;
   if (thread.isError || !thread.data)
     return <p className="error center">Conversation not found.</p>;
   const other = thread.data.conversation?.other;
+
   return (
     <>
       <div className="chat-head">
