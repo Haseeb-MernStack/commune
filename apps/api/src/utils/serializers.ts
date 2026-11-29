@@ -58,6 +58,7 @@ export interface PopulatedComment {
   post: Types.ObjectId;
   content: string;
   author: PopulatedAuthor;
+  editedAt?: Date | null;
   createdAt: Date;
 }
 
@@ -162,6 +163,7 @@ export function toCommentDTO(c: PopulatedComment): CommentDTO {
     content: c.content,
     author: toAuthor(c.author),
     createdAt: c.createdAt.toISOString(),
+    editedAt: c.editedAt ? c.editedAt.toISOString() : null,
   };
 }
 
