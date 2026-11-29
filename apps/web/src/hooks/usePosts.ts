@@ -220,3 +220,16 @@ export function useAddComment(postId: string, author: AuthorDTO | null) {
     },
   });
 }
+
+/** Deletes one comment and lowers the post's comment count in every cached list. */
+export function useDeleteComment(postId: string) {
+  const qc = useQueryClient();
+  const key = ["comments", postId];
+  return useMutation({
+    mutationFn: (id: string) => api<void>(`/comments/${id}`, { method: "DELETE" }),
+    onSuccess: (_data, id) => {
+      qc.setQueryData<CommentDTO[]>(key, (list) => list?.filter((c) => c.id !== id));
+      changeCommentCount(qc, postId, -1);
+    },
+  });
+}

@@ -8,7 +8,13 @@ import PostCard from "../components/PostCard";
 import { timeAgo } from "../lib/time";
 import PlusBadge from "../components/PlusBadge";
 import { useTrackView } from "../hooks/useBilling";
-import { isPendingComment, useAddComment, useComments, usePost } from "../hooks/usePosts";
+import {
+  isPendingComment,
+  useAddComment,
+  useComments,
+  useDeleteComment,
+  usePost,
+} from "../hooks/usePosts";
 import { useAuth } from "../store/auth";
 
 export default function PostPage() {
@@ -26,8 +32,9 @@ export default function PostPage() {
       ? { id: user.id, username: user.username, avatarUrl: user.avatarUrl, plus: user.plus }
       : null,
   );
+  const remove = useDeleteComment(id);
   const [content, setContent] = useState("");
-
+  const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!content.trim()) return;
@@ -39,7 +46,10 @@ export default function PostPage() {
       onError: () => setContent((now) => (now ? now : sent)),
     });
   };
-
+  const deleteComment = (commentId: string) => {
+    setConfirmingId(null);
+    remove.mutate(commentId);
+  };
   return (
     <>
       <Link to="/" className="muted">
@@ -51,7 +61,6 @@ export default function PostPage() {
         <p className="notice">Payment received. Unlocking your post, this takes a few seconds…</p>
       )}
       {post.data && <PostCard post={post.data} fullText />}
-
       <form className="card composer" onSubmit={submit}>
         <textarea
           value={content}
@@ -68,30 +77,66 @@ export default function PostPage() {
         </div>
         {add.isError && <p className="error">{add.error.message}</p>}
       </form>
-
-      {comments.data?.map((c) => (
-        <div
-          key={c.id}
-          className={`card comment post-head${isPendingComment(c) ? " comment-pending" : ""}`}
-          aria-busy={isPendingComment(c) || undefined}
-        >
-          <Avatar username={c.author.username} url={c.author.avatarUrl} size={32} />
-          <div className="post-main">
-            <div className="post-meta">
-              <Link to={`/u/${c.author.username}`} className="user-link">
-                @{c.author.username}
-              </Link>
-              <PlusBadge plus={c.author.plus} />
-              <span className="muted">
-                · {isPendingComment(c) ? "Sending…" : timeAgo(c.createdAt)}
-              </span>
+      {remove.isError && (
+        <p className="error" role="alert">
+          {remove.error.message}
+        </p>
+      )}
+      {comments.data?.map((c) => {
+        const canDelete =
+          !isPendingComment(c) &&
+          (user?.id === c.author.id || user?.id === post.data?.author.id || user?.role === "admin");
+        return (
+          <div
+            key={c.id}
+            className={`card comment post-head${isPendingComment(c) ? " comment-pending" : ""}`}
+            aria-busy={isPendingComment(c) || undefined}
+          >
+            <Avatar username={c.author.username} url={c.author.avatarUrl} size={32} />
+            <div className="post-main">
+              <div className="post-meta">
+                <Link to={`/u/${c.author.username}`} className="user-link">
+                  @{c.author.username}
+                </Link>
+                <PlusBadge plus={c.author.plus} />
+                <span className="muted">
+                  · {isPendingComment(c) ? "Sending…" : timeAgo(c.createdAt)}
+                </span>
+                {canDelete && confirmingId !== c.id && (
+                  <button type="button" className="more-btn" onClick={() => setConfirmingId(c.id)}>
+                    Delete
+                  </button>
+                )}
+              </div>
+              <p className="post-body">
+                <RichText text={c.content} />
+              </p>
+              {canDelete && confirmingId === c.id && (
+                <div className="post-edit-bar">
+                  <span className="muted small">Delete this comment?</span>
+                  <span className="row">
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => setConfirmingId(null)}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={remove.isPending}
+                      onClick={() => deleteComment(c.id)}
+                    >
+                      {remove.isPending ? "Deleting…" : "Confirm delete"}
+                    </button>
+                  </span>
+                </div>
+              )}
             </div>
-            <p className="post-body">
-              <RichText text={c.content} />
-            </p>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </>
   );
 }
