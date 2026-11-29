@@ -3,13 +3,14 @@ import type { FormEvent, KeyboardEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../store/auth";
 
-const STORAGE_KEY = "commune:recent-searches";
+/** One list per account, so people sharing a browser never see each other's searches. */
+const storageKey = (userId: string) => `commune:recent-searches:${userId}`;
 const MAX_RECENT = 5;
 
 /** The stored recent searches, newest first. Empty when storage is blocked. */
-export function loadRecentSearches(): string[] {
+export function loadRecentSearches(userId: string): string[] {
   try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "[]");
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(storageKey(userId)) ?? "[]");
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((item): item is string => typeof item === "string").slice(0, MAX_RECENT);
   } catch {
@@ -21,31 +22,31 @@ export function loadRecentSearches(): string[] {
  * Remember a search, newest first with duplicates merged. Nothing is stored
  * for signed-out visitors, and nothing is stored when storage is blocked.
  */
-export function recordRecentSearch(query: string, signedIn: boolean): void {
-  if (!signedIn) return;
+export function recordRecentSearch(query: string, userId: string | undefined): void {
+  if (!userId) return;
   try {
-    const previous = loadRecentSearches().filter((item) => item !== query);
+    const previous = loadRecentSearches(userId).filter((item) => item !== query);
     const next = [query, ...previous].slice(0, MAX_RECENT);
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    window.localStorage.setItem(storageKey(userId), JSON.stringify(next));
   } catch {
     // Storage blocked (private mode, quota, disabled cookies): search still works.
   }
 }
 
-function removeRecentSearch(query: string): void {
+export function removeRecentSearch(query: string, userId: string): void {
   try {
     window.localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(loadRecentSearches().filter((item) => item !== query))
+      storageKey(userId),
+      JSON.stringify(loadRecentSearches(userId).filter((item) => item !== query)),
     );
   } catch {
     // The in-memory list is already updated; nothing else to do.
   }
 }
 
-function clearRecentSearches(): void {
+export function clearRecentSearches(userId: string): void {
   try {
-    window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(storageKey(userId));
   } catch {
     // The in-memory list is already cleared; nothing else to do.
   }
@@ -67,7 +68,7 @@ export default function SearchBox() {
   const runSearch = (query: string) => {
     const q = query.trim();
     if (q.length < 2) return;
-    recordRecentSearch(q, Boolean(user));
+    recordRecentSearch(q, user?.id);
     setText(q);
     setOpen(false);
     setActive(-1);
@@ -98,14 +99,14 @@ export default function SearchBox() {
   };
 
   const removeOne = (query: string) => {
-    removeRecentSearch(query);
+    if (user) removeRecentSearch(query, user.id);
     setRecent((items) => items.filter((item) => item !== query));
     setActive(-1);
     inputRef.current?.focus();
   };
 
   const clearAll = () => {
-    clearRecentSearches();
+    if (user) clearRecentSearches(user.id);
     setRecent([]);
     setActive(-1);
     inputRef.current?.focus();
@@ -122,7 +123,7 @@ export default function SearchBox() {
           setActive(-1);
         }}
         onFocus={() => {
-          if (user) setRecent(loadRecentSearches());
+          if (user) setRecent(loadRecentSearches(user.id));
           setOpen(true);
         }}
         onBlur={() => {

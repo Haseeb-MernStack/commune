@@ -22,8 +22,8 @@ export default function SearchPage() {
   // recordRecentSearch also refuses signed-out visitors, so nothing is stored
   // for them. Re-recording the same query is harmless: duplicates are merged.
   useEffect(() => {
-    if (q.length >= 2) recordRecentSearch(q, Boolean(user));
-  }, [q, user]);
+    if (q.length >= 2) recordRecentSearch(q, user?.id);
+  }, [q, user?.id]);
 
   const choose = (next: Tab) => setParams({ q, type: next });
   const people = users.data?.pages.flatMap((p) => p.items) ?? [];
