@@ -102,7 +102,7 @@
 - Long posts collapse behind a small inline **… more**
 - Tap a photo to open it in a full-screen viewer inside the app (close, zoom and keyboard support), with no new tab
 - Delete your own comments, with a confirmation step
-- Hashtags and a trending list
+- Trending posts on Explore
 - Follow people, followers and following lists, profiles with avatars and bios, notifications
 - Lowercase usernames only, so profile links are always clean (`/u/username`)
 - Block people and set your privacy
@@ -339,12 +339,13 @@ See `apps/api/src/routes/index.ts` for the full list.
 - [x] Theme switch, Help page and cookie settings
 - [x] Lowercase usernames
 - [x] Account data export and deletion, end-to-end tests in CI
-- [x] Hashtags and trending
+- [x] Trending posts on Explore
 - [x] In-app photo viewer, pull to refresh and keyboard shortcuts
 - [x] Rate limiting that scales per account ([Scaling](docs/SCALING.md))
 - [ ] Reshare (repost) a post
 - [ ] Block and report inside messages
 - [ ] Redis adapter to run several realtime instances
+- [ ] Hashtags
 - [ ] Internationalisation
 
 ## Documentation
