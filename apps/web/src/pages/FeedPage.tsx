@@ -18,19 +18,19 @@ export default function FeedPage() {
   const [tab, setTab] = useState<FeedType>("all");
   const feed = useFeed(tab);
   const active = TABS.find((t) => t.id === tab)!;
-    const { pull, refreshing, ready, indicatorHeight } = usePullToRefresh(() => feed.refetch());
-    const pullLabel = refreshing ? "Refreshing…" : ready ? "Release to refresh" : "Pull to refresh";
+  const { pull, refreshing, ready, indicatorHeight } = usePullToRefresh(() => feed.refetch());
+  const pullLabel = refreshing ? "Refreshing…" : ready ? "Release to refresh" : "Pull to refresh";
 
   return (
     <>
-            <div className="pull-refresh" style={{ height: indicatorHeight }}>
-              {(pull > 0 || refreshing) && (
-                <div className="pull-refresh-inner" role="status">
-                            <span className="pull-refresh-spinner" aria-hidden="true" />
+      <div className="pull-refresh" style={{ height: indicatorHeight }}>
+        {(pull > 0 || refreshing) && (
+          <div className="pull-refresh-inner" role="status">
+            <span className="pull-refresh-spinner" aria-hidden="true" />
             <span>{pullLabel}</span>
-                </div>
-              )}
-            </div>
+          </div>
+        )}
+      </div>
       <Composer />
       <div className="tabs feed-tabs" role="tablist" aria-label="Feed">
         {TABS.map((t) => (
