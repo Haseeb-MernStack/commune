@@ -513,12 +513,3 @@ router.patch(
   requireActive,
   asyncHandler(posts.updateComment),
 );
-
-
-
-
-
-
-
-
-
