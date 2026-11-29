@@ -36,9 +36,9 @@ function cacheUser(user: PublicUser | null) {
 const POST_DRAFT_PREFIX = "commune_post_draft:";
 function clearPostDrafts() {
     try {
-        Object.keys(localStorage)
-        .filter((key) => key.startsWith(POST_DRAFT_PREFIX))
-      .forEach((key) => localStorage.removeItem(key));
+        for (const key of Object.keys(localStorage)) {
+        if (key.startsWith(POST_DRAFT_PREFIX)) localStorage.removeItem(key);
+      }
     } catch {
         /* ignore */
     }
