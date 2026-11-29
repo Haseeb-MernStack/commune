@@ -6,8 +6,8 @@ export default function NotFoundPage() {
     <section className="card">
       <h1>Page not found</h1>
       <p className="muted">
-        This page does not exist, or it may have moved. Check the address, or
-        head somewhere you know.
+        This page does not exist, or it may have moved. Check the address, or head somewhere you
+        know.
       </p>
       <div className="row">
         <Link className="btn" to="/">
