@@ -57,7 +57,7 @@ function ToastBanner({ toast: t }: { toast: Toast }) {
       <button
         className="toast-close"
         type="button"
-        aria-label="Dismiss"
+        aria-label={`Dismiss ${t.title}`}
         onClick={() => dismissToast(t.id)}
       >
         ×
