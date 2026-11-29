@@ -10,12 +10,12 @@ vi.mock("../services/moderationService.js", async (importOriginal) => ({
 }));
 
 import { createApp } from "../app.js";
-import { Block } from "../models/Block.js"; 
+import { Block } from "../models/Block.js";
 import { Community } from "../models/Community.js";
-import { Follow } from "../models/Follow.js"; 
+import { Follow } from "../models/Follow.js";
 import { Membership } from "../models/Membership.js";
 import { Post } from "../models/Post.js";
-import { User } from "../models/User.js"; 
+import { User } from "../models/User.js";
 import { removePost } from "../services/moderationService.js";
 import { signAccessToken } from "../utils/tokens.js";
 
