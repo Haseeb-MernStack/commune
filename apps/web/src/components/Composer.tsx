@@ -19,6 +19,15 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const { user } = useAuth();
   const MAX = user?.plus ? PLUS_POST_LENGTH : FREE_POST_LENGTH;
   const [content, setContent] = useState("");
+  // Three counter states: normal, under 50 characters left, and at the limit.
+  const remaining = MAX - content.length;
+  const countState = remaining <= 0 ? "at-limit" : remaining < 50 ? "near" : "normal";
+  const countHint =
+    countState === "at-limit"
+      ? "Character limit reached."
+      : countState === "near"
+        ? `${remaining} characters remaining.`
+        : "";
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null); // local copy, shown instantly
@@ -162,7 +171,6 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           onPaste={onPaste}
         />
       </div>
-
       {paid && (
         <div className="paid-fields">
           <label>
@@ -186,7 +194,6 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           {!priceOk && <p className="error">Enter a price within the range.</p>}
         </div>
       )}
-
       {(preview || imageUrl) && (
         <div className="image-preview">
           <img src={preview ?? assetUrl(imageUrl)} alt="Attached preview" />
@@ -227,7 +234,6 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           )}
         </p>
       )}
-
       <div className="composer-footer">
         <span className="row">
           <input
@@ -250,8 +256,11 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
             <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} />
             Paid
           </label>
-          <span className="muted">
+          <span className={`composer-count composer-count--${countState}`}>
             {content.length}/{MAX}
+            <span className="sr-only" aria-live="polite">
+              {countHint}
+            </span>
           </span>
         </span>
         <button className="btn" disabled={create.isPending || !canPost}>

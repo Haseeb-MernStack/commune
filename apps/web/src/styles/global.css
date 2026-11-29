@@ -1790,7 +1790,7 @@ main:focus {
   padding: 10px 16px;
   border-radius: 8px;
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-contrast, #fff);
   font-weight: 600;
 }
 
@@ -2446,4 +2446,68 @@ button.side-link {
   text-align: center;
   font-size: 0.9rem;
   color: rgb(255 255 255 / 0.85);
+}
+
+
+/* Back-to-top button (closes #99). Rendered only after about two
+   screens of scrolling; see BackToTop.tsx. On phones it sits above
+   the bottom bar instead of covering it. */
+.back-to-top {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 1.25rem;
+  line-height: 1;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+  cursor: pointer;
+}
+
+.back-to-top:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.back-to-top:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 768px) {
+  .back-to-top {
+    right: 16px;
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Respect reduced motion (closes #113): switch off or shorten every
+   animation, transition and smooth scroll in the app — toasts, the
+   cookie notice, skeletons, the live dot, the typing dots, the
+   pull-to-refresh spinner, the plus spinner, page changes and the
+   image viewer — instead of leaving the scattered per-component
+   overrides in this file as the only protection. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    animation-delay: 0s !important;
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+  }
 }

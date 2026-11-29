@@ -1,3 +1,4 @@
+import BackToTop from "./BackToTop";
 import Icon from "./Icon";
 import PostCard from "./PostCard";
 import { PostListSkeleton } from "./Skeleton";
@@ -21,7 +22,6 @@ export default function PostList({
     () => void fetchNextPage(),
     hasNextPage && !isFetchingNextPage && !isError,
   );
-
   return (
     <>
       {query.isLoading && <PostListSkeleton />}
@@ -47,6 +47,7 @@ export default function PostList({
           <span>{"You're all caught up"}</span>
         </p>
       )}
+      <BackToTop />
     </>
   );
 }

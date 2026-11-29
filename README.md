@@ -13,6 +13,10 @@
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-ffb224.svg)](CONTRIBUTING.md)
 [![Live](https://img.shields.io/badge/demo-online-2ea44f.svg)](https://commune-mu.vercel.app)
 [![Discord](https://img.shields.io/badge/Discord-join_the_community-5865F2?logo=discord&logoColor=white)](https://discord.gg/qk2gfMaAf)
+[![Stars](https://img.shields.io/github/stars/Haseeb-MernStack/commune?style=flat&logo=github&color=ffb224)](https://github.com/Haseeb-MernStack/commune/stargazers)
+[![Forks](https://img.shields.io/github/forks/Haseeb-MernStack/commune?style=flat&logo=github&color=2d9cff)](https://github.com/Haseeb-MernStack/commune/network/members)
+[![Contributors](https://img.shields.io/github/contributors/Haseeb-MernStack/commune?style=flat&color=2ea44f)](#contributors)
+[![Last commit](https://img.shields.io/github/last-commit/Haseeb-MernStack/commune?style=flat&color=1b2559)](https://github.com/Haseeb-MernStack/commune/commits/main)
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
@@ -54,6 +58,7 @@
   - [Documentation](#documentation)
   - [Community](#community)
   - [Contributing](#contributing)
+  - [Contributors](#contributors)
   - [License](#license)
 
 ## Screenshots
@@ -94,12 +99,16 @@
 - Bookmarks with a private **Saved** page
 - Share with the native share sheet, or copy the link
 - Double-tap a post to like it, instant comments that roll back if sending fails, and a 5-second **Undo** after deleting a post
-- Long posts collapse behind **Show more**
+- Long posts collapse behind a small inline **… more**
+- Tap a photo to open it in a full-screen viewer inside the app (close, zoom and keyboard support), with no new tab
+- Delete your own comments, with a confirmation step
+- Trending posts on Explore
 - Follow people, followers and following lists, profiles with avatars and bios, notifications
 - Lowercase usernames only, so profile links are always clean (`/u/username`)
 - Block people and set your privacy
 - Communities (`c/name`) with their own feeds
-- Full-text search across people and posts
+- Full-text search across people and posts, with highlighted matches and your recent searches
+- Communities have a members list, with owners first and blocked or suspended accounts left out
 
 **Real time**
 - Direct messages over Socket.IO: instant delivery, typing indicator, "seen" ticks and online status, with optimistic sending
@@ -129,7 +138,10 @@
 - Responsive layout: three columns on desktop, bottom tab bar and drawer on mobile
 - System, light and dark theme, chosen in Settings and applied before the page paints
 - Built-in **Help and FAQ** page and a cookie settings link to change your consent later
-- Installable PWA
+- Installable PWA with a branded offline page that reloads itself when you are back online
+- Pull to refresh, light haptics on touch devices and a keyboard shortcuts dialog
+- Text size setting, a back-to-top button on long feeds and a friendly 404 page
+- Accessibility: skip-to-content link, reduced-motion support, labelled form errors, visible focus and screen-reader hints
 - Instagram-style skeleton loading, endless scroll, and pages prefetched before you tap them
 - Image upload that shrinks on the device and uploads straight to Cloudinary
 - Lazy-loaded routes, early data fetching and cached sessions for fast first paint
@@ -250,6 +262,7 @@ The realtime service has its own small set (`JWT_ACCESS_SECRET`, `REALTIME_SECRE
 | `npm run format` | Prettier |
 | `npm run lint` | ESLint |
 | `npm run e2e` | Playwright end-to-end tests |
+| `npm run doctor` | Checks your local setup (Node, `.env`, MongoDB, ports) and says how to fix problems |
 | `npm run make-admin -w @commune/api -- you@example.com` | Make an account an admin |
 | `npm run lowercase-usernames -w @commune/api` | Dry run of the one-time username migration; add `-- --apply` to write changes ([details](docs/DEPLOYMENT.md)) |
 
@@ -326,10 +339,13 @@ See `apps/api/src/routes/index.ts` for the full list.
 - [x] Theme switch, Help page and cookie settings
 - [x] Lowercase usernames
 - [x] Account data export and deletion, end-to-end tests in CI
+- [x] Trending posts on Explore
+- [x] In-app photo viewer, pull to refresh and keyboard shortcuts
+- [x] Rate limiting that scales per account ([Scaling](docs/SCALING.md))
 - [ ] Reshare (repost) a post
 - [ ] Block and report inside messages
 - [ ] Redis adapter to run several realtime instances
-- [ ] Hashtags and trending
+- [ ] Hashtags
 - [ ] Internationalisation
 
 ## Documentation
@@ -363,6 +379,18 @@ Contributors and users hang out on Discord. Come say hello, ask questions, share
 ## Contributing
 
 Contributions are welcome, and there are plenty of labelled beginner-friendly and frontend issues to pick from. Read [CONTRIBUTING.md](CONTRIBUTING.md), say hi on [Discord](https://discord.gg/qk2gfMaAf), open an issue to discuss larger changes, and make sure `npm run typecheck` and `npm test` pass before opening a pull request. New to open source? Start with the [first-contribution walkthrough](docs/FIRST_CONTRIBUTION.md).
+
+## Contributors
+
+Commune is built in the open, and everyone who gets a pull request merged appears below automatically. The list is generated live from GitHub, so there is nothing to edit by hand: merge a pull request and your avatar shows up.
+
+<a href="https://github.com/Haseeb-MernStack/commune/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Haseeb-MernStack/commune&max=100&columns=12" alt="Commune contributors" />
+</a>
+
+Want to see your face here? Pick an issue labelled [`good first issue`](https://github.com/Haseeb-MernStack/commune/labels/good%20first%20issue), follow [First contribution](docs/FIRST_CONTRIBUTION.md), and open a pull request. See the full list and activity on the [contributors graph](https://github.com/Haseeb-MernStack/commune/graphs/contributors).
+
+[![Star history](https://api.star-history.com/svg?repos=Haseeb-MernStack/commune&type=Date)](https://star-history.com/#Haseeb-MernStack/commune&Date)
 
 ## License
 
