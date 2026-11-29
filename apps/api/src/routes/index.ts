@@ -502,3 +502,4 @@ router.delete(
   requireActive,
   asyncHandler(blocks.remove),
 );
+router.delete("/comments/:id", requireAuth, requireActive, asyncHandler(posts.deleteComment));
