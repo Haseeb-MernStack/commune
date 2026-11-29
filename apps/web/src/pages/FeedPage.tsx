@@ -18,19 +18,19 @@ const TABS: Array<{ id: FeedType; label: string; empty: string }> = [
 const FEED_TAB_KEY = "commune:feed-tab";
 
 function readStoredTab(): FeedType {
-    try {
-          return sessionStorage.getItem(FEED_TAB_KEY) === "following" ? "following" : "all";
-    } catch {
-          return "all";
-    }
+  try {
+    return sessionStorage.getItem(FEED_TAB_KEY) === "following" ? "following" : "all";
+  } catch {
+    return "all";
+  }
 }
 
 function storeTab(tab: FeedType): void {
-    try {
-          sessionStorage.setItem(FEED_TAB_KEY, tab);
-    } catch {
-          // Storage can be unavailable (private mode).
-    }
+  try {
+    sessionStorage.setItem(FEED_TAB_KEY, tab);
+  } catch {
+    // Storage can be unavailable (private mode).
+  }
 }
 
 export default function FeedPage() {
@@ -40,15 +40,15 @@ export default function FeedPage() {
   const active = TABS.find((t) => t.id === tab)!;
   const { pull, refreshing, ready, indicatorHeight } = usePullToRefresh(() => feed.refetch());
   const pullLabel = refreshing ? "Refreshing…" : ready ? "Release to refresh" : "Pull to refresh";
-    // A signed-out visitor only ever sees "Everyone".
-    useEffect(() => {
-          if (!user) setTab("all");
-    }, [user]);
+  // A signed-out visitor only ever sees "Everyone".
+  useEffect(() => {
+    if (!user) setTab("all");
+  }, [user]);
 
-    const selectTab = (next: FeedType) => {
-          setTab(next);
-          storeTab(next);
-    };
+  const selectTab = (next: FeedType) => {
+    setTab(next);
+    storeTab(next);
+  };
 
   return (
     <>
