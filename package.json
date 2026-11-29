@@ -14,6 +14,7 @@
   "scripts": {
     "dev": "concurrently -n api, web, realtime -c blue,green,yellow \"npm run dev -w @commune/api\" \"npm run dev -w @commune/web\" \"npm run dev -w @commune/realtime\"",
     "build": "npm run build -w @commune/api && npm run build -w @commune/web && npm run build -w @commune/realtime",
+    "doctor": "node scripts/doctor.mjs",
     "typecheck": "npm run typecheck -w @commune/shared && npm run typecheck -w @commune/api && npm run typecheck -w @commune/web && npm run typecheck -w @commune/realtime",
     "test": "npm run test -w @commune/api && npm run test -w @commune/realtime",
     "format": "prettier --write .",

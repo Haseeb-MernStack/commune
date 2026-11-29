@@ -5,6 +5,8 @@
 See the [README](../README.md#getting-started). In short: `docker compose up -d mongo`, copy `.env.example` to
 `.env`, `npm install`, `npm run dev`.
 
+If something fails, run `npm run doctor` first: it checks the Node version, `.env`, MongoDB and the API and web ports, and tells you how to fix each problem.
+
 ## Dev container / GitHub Codespaces
 
 `.devcontainer/` gives every contributor the same Node 22 + MongoDB setup with the editor extensions already
