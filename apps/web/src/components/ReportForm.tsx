@@ -17,6 +17,7 @@ export default function ReportForm({ postId, onClose }: { postId: string; onClos
   const report = useReportPost(postId);
   const [reason, setReason] = useState<ReportReason>("spam");
   const [details, setDetails] = useState("");
+
   if (report.isSuccess) {
     return (
       <div className="report-form">
@@ -27,10 +28,12 @@ export default function ReportForm({ postId, onClose }: { postId: string; onClos
       </div>
     );
   }
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     report.mutate({ reason, details });
   };
+
   return (
     <form className="report-form" onSubmit={submit}>
       <label>
