@@ -101,76 +101,84 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       onSuccess: ({ url }) => {
         if (mine !== attempt.current) return;
         setImageUrl(url);
-        setImageSize((size) => size ?? null); // keep the measured size, or stay unknown
+        setLastFile(null);
       },
-      onError: () => {
-        if (mine !== attempt.current) return;
-        setImageError("The picture could not be uploaded.");
+      onError: (err) => {
+        if (mine === attempt.current) setImageError(err.message);
       },
     });
   };
 
-  const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const file = e.clipboardData?.files?.[0];
+  const pickImage = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // allow choosing the same file again later
     if (file) handleFile(file);
   };
 
-  const onDrop = (e: DragEvent<HTMLFormElement>) => {
+  const imageFrom = (files: FileList | null | undefined) =>
+    Array.from(files ?? []).find(
+      (f) => f.type.startsWith("image/") || /\.(png|jpe?g|gif|webp)$/i.test(f.name),
+    );
+
+  const onPaste = (e: ClipboardEvent) => {
+    const file = imageFrom(e.clipboardData.files);
+    if (file) {
+      e.preventDefault();
+      handleFile(file);
+    }
+  };
+
+  const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    const file = e.dataTransfer?.files?.[0];
+    const file = imageFrom(e.dataTransfer.files);
     if (file) handleFile(file);
   };
 
-  const onSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    const text = content.trim();
-    if (!text && !imageUrl) return;
-    const post: {
-      text: string;
-      communitySlug?: string;
-      imageUrl?: string;
-      imageWidth?: number;
-      imageHeight?: number;
-      priceCents?: number;
-      premiumText?: string;
-    } = {
-      text,
-      communitySlug,
-    };
-    if (imageUrl) {
-      post.imageUrl = imageUrl;
-      if (imageSize) {
-        post.imageWidth = imageSize.width;
-        post.imageHeight = imageSize.height;
-      }
-    }
-    if (paid) {
-      post.priceCents = Math.round(Number(price) * 100);
-      const premiumText = premium.trim();
-      if (premiumText) post.premiumText = premiumText;
-    }
-    create.mutate(post, {
-      onSuccess: () => {
-        setContent("");
-        setImageUrl(null);
-        setPreview(null);
-        setLastFile(null);
-        setImageSize(null);
-        setImageError(null);
-        setPaid(false);
-        setPrice("5");
-        setPremium("");
-      },
-    });
+  const removeImage = () => {
+    attempt.current++;
+    setImageUrl(null);
+    setImageSize(null);
+    setPreview(null);
+    setLastFile(null);
+    setImageError(null);
   };
 
-  const disabled = create.isPending || (!content.trim() && !imageUrl);
+  const priceCents = Math.round(Number(price) * 100);
+  const priceOk = priceCents >= MIN_PRICE_CENTS && priceCents <= MAX_PRICE_CENTS;
+  const paidOk = !paid || (priceOk && premium.trim().length > 0);
+  const canPost = (content.trim().length > 0 || imageUrl !== null) && !upload.isPending && paidOk;
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!canPost) return;
+    create.mutate(
+      {
+        content,
+        imageUrl,
+        ...(imageUrl && imageSize
+          ? { imageWidth: imageSize.width, imageHeight: imageSize.height }
+          : {}),
+        ...(communitySlug ? { community: communitySlug } : {}),
+        ...(paid ? { priceCents, premiumContent: premium } : {}),
+      },
+      {
+        onSuccess: () => {
+          setContent("");
+          setImageUrl(null);
+          setImageSize(null);
+          setPreview(null);
+          setPaid(false);
+          setPremium("");
+        },
+      },
+    );
+  };
 
   return (
     <form
-      className="card composer"
-      onSubmit={onSubmit}
+      className={`card composer${dragging ? " dragging" : ""}`}
+      onSubmit={submit}
       onDragOver={(e) => {
         e.preventDefault();
         setDragging(true);
@@ -178,112 +186,129 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
     >
-      <div className="composer-main">
-        <Avatar src={user?.avatarUrl} alt={user?.username} size={40} hue={user?.hue} />
-        <div className="composer-fields">
-          <textarea
-            ref={textareaRef}
-            value={content}
-            onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setContent(e.target.value.slice(0, MAX))}
-            onPaste={onPaste}
-            placeholder={user?.plus ? `What's happening, ${user.username}?` : "What's happening?"}
-            aria-label="Write a post"
-            rows={3}
-            maxLength={MAX}
-          />
-          {imageError && <p className="error">{imageError}</p>}
-          {preview && (
-            <div className="composer-preview">
-              <img src={preview} alt="Preview of the attached picture" />
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Remove picture"
-                onClick={() => {
-                  setPreview(null);
-                  setImageUrl(null);
-                  setLastFile(null);
-                  setImageSize(null);
-                  setImageError(null);
-                }}
-              >
-                <Icon name="close" size={16} />
-              </button>
-            </div>
-          )}
-          {dragging && <p className="hint">Drop the picture here</p>}
-          <div className="composer-footer">
-            <div className="composer-tools">
-              <span className="muted">
-                {content.length}/{MAX}
-              </span>
-              <input
-                ref={fileRef}
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleFile(file);
-                  e.target.value = "";
-                }}
-              />
-              <span ref={pickerWrapRef} style={{ position: "relative", display: "inline-flex" }}>
-                <button
-                  type="button"
-                  ref={emojiButtonRef}
-                  className="icon-button"
-                  aria-label="Add emoji"
-                  aria-expanded={emojiOpen}
-                  aria-haspopup="dialog"
-                  onClick={() => setEmojiOpen((v) => !v)}
-                >
-                  <Icon name="smile" size={18} />
-                </button>
-                {emojiOpen && <EmojiPicker onSelect={insertEmoji} />}
-              </span>
-              <button type="button" className="icon-button" aria-label="Add a picture" onClick={() => fileRef.current?.click()}>
-                <Icon name="image" size={18} />
-              </button>
-              <button
-                type="button"
-                className="icon-button"
-                aria-label="Add paid content"
-                aria-pressed={paid}
-                onClick={() => setPaid((v) => !v)}
-              >
-                <Icon name="coin" size={18} />
-              </button>
-            </div>
-            <button className="btn" type="submit" disabled={disabled}>
-              {create.isPending ? "Posting…" : "Post"}
-            </button>
-          </div>
-          {paid && (
-            <div className="composer-paid">
-              <label className="composer-paid-field">
-                Price (USD)
-                <input
-                  type="number"
-                  min={MIN_PRICE_CENTS / 100}
-                  max={MAX_PRICE_CENTS / 100}
-                  step="0.5"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                />
-              </label>
-              <textarea
-                value={premium}
-                onChange={(e) => setPremium(e.target.value.slice(0, MAX_PREMIUM_LENGTH))}
-                placeholder="Premium text (only people who pay can read this)"
-                aria-label="Premium text"
-                rows={2}
-                maxLength={MAX_PREMIUM_LENGTH}
-              />
-            </div>
-          )}
-        </div>
+      <div className="composer-row">
+        {user && <Avatar username={user.username} url={user.avatarUrl} size={42} />}
+        <textarea
+          ref={textareaRef}
+          value={content}
+          onChange={(e) => setContent(e.target.value)}
+          placeholder={
+            communitySlug ? `Post in c/${communitySlug}` : "What's happening in your community?"
+          }
+          maxLength={MAX}
+          rows={2}
+          aria-label="Write a post"
+          onPaste={onPaste}
+        />
       </div>
+      {paid && (
+        <div className="paid-fields">
+          <label>
+            Price (USD, {MIN_PRICE_CENTS / 100} to {MAX_PRICE_CENTS / 100})
+            <input
+              type="number"
+              min={MIN_PRICE_CENTS / 100}
+              max={MAX_PRICE_CENTS / 100}
+              step="0.5"
+              value={price}
+              onChange={(e) => setPrice(e.target.value)}
+            />
+          </label>
+          <textarea
+            value={premium}
+            onChange={(e) => setPremium(e.target.value)}
+            placeholder="The content people pay to unlock. The text above stays free as a teaser."
+            maxLength={MAX_PREMIUM_LENGTH}
+            rows={4}
+          />
+          {!priceOk && <p className="error">Enter a price within the range.</p>}
+        </div>
+      )}
+      {(preview || imageUrl) && (
+        <div className="image-preview">
+          <img src={preview ?? assetUrl(imageUrl)} alt="Attached preview" />
+          {upload.isPending && (
+            <div
+              className="upload-progress"
+              role="progressbar"
+              aria-label="Uploading image"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={upload.progress ?? 0}
+            >
+              <span style={{ width: `${Math.max(6, upload.progress ?? 0)}%` }} />
+            </div>
+          )}
+          <button
+            type="button"
+            className="image-remove"
+            aria-label="Remove image"
+            onClick={removeImage}
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {upload.isPending && (
+        <p className="muted small" role="status">
+          {upload.progress ? `Uploading… ${upload.progress}%` : "Preparing photo…"}
+        </p>
+      )}
+      {imageError && (
+        <p className="error" role="alert">
+          {imageError}{" "}
+          {lastFile && !upload.isPending && (
+            <button type="button" className="link-btn" onClick={() => handleFile(lastFile)}>
+              Try again
+            </button>
+          )}
+        </p>
+      )}
+      <div className="composer-footer">
+        <span className="row">
+          <input
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            hidden
+            onChange={pickImage}
+          />
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={() => fileRef.current?.click()}
+            disabled={upload.isPending}
+            aria-label="Attach an image"
+          >
+            <Icon name="image" size={20} /> Photo
+          </button>
+          <span ref={pickerWrapRef} style={{ position: "relative", display: "inline-flex" }}>
+            <button
+              type="button"
+              ref={emojiButtonRef}
+              className="btn btn-ghost"
+              aria-label="Add emoji"
+              aria-expanded={emojiOpen}
+              aria-haspopup="dialog"
+              onClick={() => setEmojiOpen((v) => !v)}
+            >
+              <Icon name="smile" size={20} />
+            </button>
+            {emojiOpen && <EmojiPicker onSelect={insertEmoji} />}
+          </span>
+          <label className="row paid-toggle">
+            <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} />
+            Paid
+          </label>
+          <span className="muted">
+            {content.length}/{MAX}
+          </span>
+        </span>
+        <button className="btn" disabled={create.isPending || !canPost}>
+          {create.isPending ? "Posting…" : "Post"}
+        </button>
+      </div>
+      {create.isError && <p className="error">{create.error.message}</p>}
     </form>
   );
 }
