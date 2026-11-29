@@ -2326,6 +2326,7 @@ button.side-link {
     .pull-refresh-spinner {
           animation: none;
     }
+}
 
 .empty-state {
   display: grid;
