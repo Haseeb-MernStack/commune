@@ -24,12 +24,15 @@ export default function AvatarEditor({
   photo: Photo;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+
   const onPick = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (file) photo.choose(file);
   };
+
   const label = photo.noneLeft ? "No photo changes left today" : "Change profile photo";
+
   return (
     <div className="avatar-edit-frame" style={{ width: size, height: size }}>
       {photo.preview ? (
@@ -64,6 +67,7 @@ export default function AvatarEditor({
     </div>
   );
 }
+
 /**
  * Under your profile: how many photo changes are left, or, once all of them are used, one yellow
  * warning saying when the next change opens (and nothing else).
