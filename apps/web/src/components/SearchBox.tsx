@@ -117,6 +117,8 @@ export default function SearchBox() {
       <input
         ref={inputRef}
         type="search"
+        role="combobox"
+        aria-autocomplete="list"
         value={text}
         onChange={(e) => {
           setText(e.target.value);
@@ -142,6 +144,7 @@ export default function SearchBox() {
         <div
           id="recent-searches"
           role="listbox"
+          tabIndex={-1}
           aria-label="Recent searches"
           onMouseDown={(e) => e.preventDefault()}
           style={{
