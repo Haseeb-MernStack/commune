@@ -1,5 +1,11 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CommunityDTO, CommunityMemberDTO, CreateCommunityInput, Page, PostDTO } from "@commune/shared";
+import type {
+   CommunityDTO,
+    CommunityMemberDTO,
+    CreateCommunityInput,
+    Page,
+    PostDTO,
+  } from "@commune/shared";
 import { api, withQuery } from "../lib/api";
 
 export function useCommunities(filter: { q?: string; mine?: boolean }) {
