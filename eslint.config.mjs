@@ -66,6 +66,7 @@ export default [
       "apps/realtime/**",
       "packages/**",
       ".github/scripts/**",
+      "scripts/**",
       "apps/web/scripts/**",
       "apps/web/*.config.{ts,js,mjs}",
       "e2e/**",
