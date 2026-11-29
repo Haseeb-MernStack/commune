@@ -15,6 +15,7 @@ import {
   createCommunitySchema,
   createPostSchema,
   followListQuerySchema,
+  memberListQuerySchema,
   updatePostSchema,
   updatePrivacySchema,
   createReportSchema,
@@ -330,6 +331,12 @@ router.get(
   requireAuth,
   validate(paginationSchema, "query"),
   asyncHandler(communities.posts),
+);
+router.get(
+  "/communities/:slug/members",
+  requireAuth,
+  validate(memberListQuerySchema, "query"),
+  asyncHandler(communities.members),
 );
 router.post("/communities/:slug/join", requireAuth, requireActive, asyncHandler(communities.join));
 router.delete(

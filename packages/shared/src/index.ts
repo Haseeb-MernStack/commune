@@ -588,3 +588,11 @@ export interface PushStatus {
   publicKey: string | null;
   preferences: PushPreferences;
 }
+/** GET /communities/:slug/members: a page of members, owner first, newest first. */
+export const memberListQuerySchema = paginationSchema.omit({ feed: true });
+
+/** A member of a community, as seen by the signed-in viewer. */
+export interface CommunityMemberDTO extends FollowListItemDTO {
+  /** "owner" for the creator, "member" for everyone else. */
+  role: "owner" | "member";
+}

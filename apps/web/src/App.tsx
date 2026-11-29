@@ -35,6 +35,7 @@ const VerifyEmailPage = lazy(() => import("./pages/VerifyEmailPage"));
 const SearchPage = lazy(() => import("./pages/SearchPage"));
 const CommunitiesPage = lazy(() => import("./pages/CommunitiesPage"));
 const CommunityPage = lazy(() => import("./pages/CommunityPage"));
+const CommunityMembersPage = lazy(() => import("./pages/CommunityMembersPage"));
 const PlusPage = lazy(() => import("./pages/PlusPage"));
 const InsightsPage = lazy(() => import("./pages/InsightsPage"));
 const MessagesPage = lazy(() => import("./pages/MessagesPage"));
@@ -209,6 +210,14 @@ function AppRoutes() {
           element={
             <Protected>
               <CommunitiesPage />
+            </Protected>
+          }
+        />
+        <Route
+          path="/c/:slug/members"
+          element={
+            <Protected>
+              <CommunityMembersPage />
             </Protected>
           }
         />
