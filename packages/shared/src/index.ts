@@ -143,8 +143,6 @@ export const paginationSchema = z.object({
 /** GET /users/:username/followers and /following: a page of people, newest first. */
 export const followListQuerySchema = paginationSchema.omit({ feed: true });
 
-
-
 // ---- Moderation ----
 
 export const REPORT_REASONS = ["spam", "harassment", "hate", "violence", "other"] as const;
@@ -598,6 +596,4 @@ export interface CommunityMemberDTO extends FollowListItemDTO {
   /** "owner" for the creator, "member" for everyone else. */
   role: "owner" | "member";
 }
-
-
 
