@@ -201,6 +201,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           onPaste={onPaste}
         />
       </div>
+
       {paid && (
         <div className="paid-fields">
           <label>
@@ -224,6 +225,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           {!priceOk && <p className="error">Enter a price within the range.</p>}
         </div>
       )}
+
       {(preview || imageUrl) && (
         <div className="image-preview">
           <img src={preview ?? assetUrl(imageUrl)} alt="Attached preview" />
@@ -264,6 +266,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           )}
         </p>
       )}
+
       <div className="composer-footer">
         <span className="row">
           <input
