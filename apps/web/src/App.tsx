@@ -93,7 +93,7 @@ function RouteMeta() {
             ? "Messages"
             : pathname.startsWith("/posts/")
               ? "Post"
-              : "Commune");
+              : "Page not found");
     applyRouteMeta(pathname, name);
 
     let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
