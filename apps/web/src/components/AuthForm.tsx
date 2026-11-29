@@ -15,11 +15,14 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [errorField, setErrorField] = useState<"username" | "email" | "password" | null>(null);
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
   if (user) return <Navigate to="/" replace />;
+
   const strength =
     mode === "register" && fields.password.length > 0
       ? evaluatePasswordStrength(fields.password)
       : null;
+
   const passwordHint = mode === "register" ? "password-hint" : undefined;
   const fieldRefs = {
     username: useRef<HTMLInputElement>(null),
@@ -31,6 +34,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
     [hint, errorField === field ? "auth-error" : undefined].filter(Boolean).join(" ") || undefined;
   const set = (key: keyof typeof fields) => (e: ChangeEvent<HTMLInputElement>) =>
     setFields((f) => ({ ...f, [key]: e.target.value }));
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -59,6 +63,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
       setBusy(false);
     }
   };
+
   const google = async (credential: string) => {
     setError(null);
     setErrorField(null);
@@ -73,6 +78,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
       setBusy(false);
     }
   };
+
   return (
     <form className="card auth" onSubmit={(e) => void submit(e)}>
       <h1>{mode === "login" ? "Welcome back" : "Join Commune"}</h1>
