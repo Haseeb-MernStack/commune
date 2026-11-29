@@ -45,9 +45,13 @@ const PATHS = {
   share: "M21 3 10 14M21 3l-7 18-4-7-7-4z",
   dots: "M5.5 12a1.2 1.2 0 1 0 .01 0zM12 12a1.2 1.2 0 1 0 .01 0zM18.5 12a1.2 1.2 0 1 0 .01 0z",
   help: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM9.5 9.5a2.5 2.5 0 1 1 3.6 2.2c-.7.4-1.1.9-1.1 1.8M12 17h.01",
+  smile:
+    "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8.5 9.5h.01M15.5 9.5h.01M8 14c.9 1.4 2.3 2.2 4 2.2s3.1-.8 4-2.2",
 } as const;
 
+
 export type IconName = keyof typeof PATHS;
+
 
 export default function Icon({
   name,
@@ -67,11 +71,10 @@ export default function Icon({
       viewBox="0 0 24 24"
       fill={filled ? "currentColor" : "none"}
       stroke="currentColor"
-      strokeWidth="1.8"
+      strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
-      focusable="false"
       style={style}
     >
       <path d={PATHS[name]} />
