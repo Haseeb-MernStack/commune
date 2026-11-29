@@ -131,6 +131,19 @@ describe("GET /api/users/:username", () => {
     expect(res.body.username).toBe("sam");
     expectNoKeys(res.body, PRIVATE_KEYS);
   });
+    it("does not expose emailVerified or banned on another person's profile", async () => {
+          vi.spyOn(User, "findOne").mockReturnValue({
+                  collation: () => ({ lean: () => Promise.resolve(otherUser) }),
+          } as never);
+          vi.spyOn(Follow, "countDocuments").mockResolvedValue(0 as never);
+          vi.spyOn(Post, "countDocuments").mockResolvedValue(0 as never);
+          vi.spyOn(Follow, "exists").mockResolvedValue(null as never);
+
+          const res = await request(app).get("/api/users/sam").set(auth);
+          expect(res.status).toBe(200);
+          expect(res.body).not.toHaveProperty("emailVerified");
+          expect(res.body).not.toHaveProperty("banned");
+    });
 });
 
 describe("GET /api/posts", () => {
