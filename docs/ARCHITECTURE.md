@@ -1,5 +1,30 @@
 # Architecture
 
+## System diagram
+
+```mermaid
+flowchart LR
+    Web["Web app<br/>apps/web"]
+    API["API<br/>apps/api"]
+    RT["Realtime server<br/>apps/realtime - Socket.IO"]
+    DB[(MongoDB)]
+    Cloud["Cloudinary"]
+    Resend["Resend"]
+    Lemon["Lemon Squeezy"]
+    Web -->|"REST /api"| API
+    Web -->|"WebSocket"| RT
+    API --> DB
+    API --> Cloud
+    API --> Resend
+    API --> Lemon
+    API -->|"POST /internal/emit"| RT
+    RT -->|"membership check"| API
+```
+
+**How a request travels:** the web app calls the API over REST (`/api`); the API validates the request, reads or writes MongoDB, and uses Cloudinary, Resend and Lemon Squeezy.
+
+**How a live message travels:** the browser sends a message to the API over REST; the API saves it in MongoDB, then pushes it to the realtime server (`POST /internal/emit`); the realtime server delivers it over WebSocket. See `docs/REALTIME.md`.
+
 ## Overview
 
 Commune is an npm-workspaces monorepo with three packages:
