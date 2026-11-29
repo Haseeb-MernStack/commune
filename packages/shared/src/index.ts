@@ -596,4 +596,3 @@ export interface CommunityMemberDTO extends FollowListItemDTO {
   /** "owner" for the creator, "member" for everyone else. */
   role: "owner" | "member";
 }
-
