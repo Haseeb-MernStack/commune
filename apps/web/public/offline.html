@@ -5,21 +5,27 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <title>Offline · Commune</title>
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       :root {
         --bg: #f6f5f1;
+        --card: #fffdf8;
         --text: #1c1b18;
         --muted: #6f6c64;
         --accent: #1f6f5c;
+        --border: #e5e1d8;
       }
       @media (prefers-color-scheme: dark) {
         :root {
           --bg: #141412;
+          --card: #1e1e1b;
           --text: #efede6;
           --muted: #9a978d;
           --accent: #4fb89c;
+          --border: #2e2e2a;
         }
+      }
+      * {
+        box-sizing: border-box;
       }
       body {
         margin: 0;
@@ -36,7 +42,15 @@
           sans-serif;
         text-align: center;
       }
-      img {
+      main {
+        width: 100%;
+        max-width: 380px;
+        padding: 32px 24px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+      }
+      svg {
         width: 72px;
         height: 72px;
       }
@@ -47,6 +61,7 @@
       p {
         color: var(--muted);
         margin: 0 0 20px;
+        line-height: 1.5;
       }
       button {
         padding: 10px 20px;
@@ -58,14 +73,43 @@
         font-weight: 600;
         cursor: pointer;
       }
+      button:hover {
+        filter: brightness(1.08);
+      }
+      .status {
+        margin: 16px 0 0;
+        font-size: 14px;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          animation: none;
+          transition: none;
+        }
+      }
     </style>
   </head>
   <body>
     <main>
-      <img src="/favicon.svg" alt="" />
+      <svg viewBox="0 0 32 32" role="img" aria-label="Commune">
+        <rect width="32" height="32" rx="8" fill="#1B2559" />
+        <rect x="5" y="12" width="12" height="12" rx="4.5" fill="#2D9CFF" />
+        <rect x="14" y="6" width="12" height="12" rx="4.5" fill="#FFB224" />
+        <rect x="13" y="14" width="13" height="12" rx="4.5" fill="#F0523F" />
+      </svg>
       <h1>You're offline</h1>
-      <p>Commune needs a connection to load your feed. Check your network and try again.</p>
-      <button onclick="location.reload()">Try again</button>
+      <p>
+        Commune needs a connection to load your feed. Check your network and try again — this
+        page reloads on its own when you're back online.
+      </p>
+      <button type="button" onclick="location.reload()">Try again</button>
+      <p class="status" id="status" role="status"></p>
     </main>
+    <script>
+      // Reload as soon as the connection returns, and say so first.
+      window.addEventListener("online", () => {
+        document.getElementById("status").textContent = "Back online — reloading…";
+        location.reload();
+      });
+    </script>
   </body>
 </html>
