@@ -123,7 +123,7 @@ describe("GET /api/users/:username/posts with a pinned post", () => {
     expect(res.body.items[0].pinned).toBe(true);
     expect(res.body.items[1].pinned).toBeUndefined();
     // The ordinary list leaves the pinned post out so it never appears twice.
-    expect(find.mock.calls[0]?.[0]).toMatchObject({
+    expect((find.mock.calls as unknown[][])[0]?.[0]).toMatchObject({
       _id: { $ne: new mongoose.Types.ObjectId(PINNED) },
     });
   });
