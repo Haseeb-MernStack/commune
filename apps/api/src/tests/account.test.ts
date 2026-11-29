@@ -67,6 +67,41 @@ describe("POST /api/auth/forgot-password", () => {
     expect(stored.tokenHash).not.toBe(raw);
   });
 
+  it("answers before the reset token is written, so known emails are not slower", async () => {
+    vi.spyOn(User, "findOne").mockReturnValue(
+      chain({ _id: USER_ID, email: "sam@example.com", username: "sam", banned: false }) as never,
+    );
+    // The token write never finishes here; the answer must not wait for it.
+    vi.mocked(AuthToken.create).mockReturnValue(new Promise(() => {}) as never);
+    const response = request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "sam@example.com" });
+    const outcome = await Promise.race([
+      response.then((res) => `answered ${res.status}`),
+      new Promise<string>((resolve) => setTimeout(() => resolve("still waiting"), 1000)),
+    ]);
+    expect(outcome).toBe("answered 202");
+  });
+
+  it("gives the same status and body for known and unknown emails", async () => {
+    vi.spyOn(User, "findOne")
+      .mockReturnValueOnce(chain(null) as never)
+      .mockReturnValueOnce(
+        chain({ _id: USER_ID, email: "sam@example.com", username: "sam", banned: false }) as never,
+      );
+    const unknown = await request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "ghost@example.com" });
+    const known = await request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "sam@example.com" });
+    expect(known.status).toBe(202);
+    expect({ status: known.status, body: known.body }).toEqual({
+      status: unknown.status,
+      body: unknown.body,
+    });
+  });
+
   it("does not email suspended accounts", async () => {
     vi.spyOn(User, "findOne").mockReturnValue(
       chain({ _id: USER_ID, email: "a@b.co", username: "x", banned: true }) as never,

@@ -68,21 +68,25 @@ export async function verifyEmail(raw: string) {
   await User.updateOne({ _id: userId }, { $set: { emailVerified: true } });
 }
 
-/** Always resolves, whether or not the email belongs to an account (no account discovery). */
+async function sendPasswordReset(user: Recipient, ip?: string) {
+  await reserveMail({ kind: "reset_password", to: user.email, ip });
+  const token = await createToken(user._id, "reset_password");
+  const link = `${env.CLIENT_ORIGIN}/reset-password?token=${token}`;
+  await sendMail(resetPasswordMail(user.email, user.username, link));
+}
+
+/**
+ * Always resolves, whether or not the email belongs to an account (no account discovery).
+ * Known accounts do their quota check, token write and mail send after the answer, so both paths
+ * take about the same time. Quota errors are logged here, never returned to the caller.
+ */
 export async function requestPasswordReset(email: string, ip?: string) {
   const user = await User.findOne({ email }).select("email username banned").lean();
   if (!user || user.banned) return;
-  try {
-    await reserveMail({ kind: "reset_password", to: user.email, ip });
-  } catch (err) {
-    // Same answer as success, so the limit cannot be used to discover which emails have accounts.
-    if (err instanceof QuotaError) return void logger.warn({ ip }, "Reset email skipped: limit");
-    throw err;
-  }
-  const token = await createToken(user._id, "reset_password");
-  const link = `${env.CLIENT_ORIGIN}/reset-password?token=${token}`;
-  sendMail(resetPasswordMail(user.email, user.username, link)).catch((err: unknown) =>
-    logger.error({ err }, "Could not send password reset email"),
+  sendPasswordReset(user, ip).catch((err: unknown) =>
+    err instanceof QuotaError
+      ? logger.warn({ ip }, "Reset email skipped: limit")
+      : logger.error({ err }, "Could not send password reset email"),
   );
 }
 
