@@ -160,8 +160,8 @@ export async function members(req: Request, res: Response) {
   // page holds one fewer ordinary member. A missing, banned or blocked owner is skipped.
   const ownerMembership = firstPage
     ? await Membership.findOne({ community: community._id, user: community.creator })
-        .select("role")
-        .lean()
+    .select("role")
+    .lean()
     : null;
   const owner =
     ownerMembership?.role === "owner" && !blockedIds.has(ownerId)
