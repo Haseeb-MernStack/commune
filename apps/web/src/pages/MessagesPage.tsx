@@ -159,6 +159,7 @@ function Thread({ id }: { id: string }) {
     // markRead is stable enough for this purpose; the message id is what matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastMessage?.id, lastFromOther]);
+
   const lastMineId = [...messages].reverse().find((m) => m.senderId === user?.id)?.id;
 
   const onScroll = () => {
