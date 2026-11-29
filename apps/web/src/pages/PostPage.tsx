@@ -77,13 +77,15 @@ export default function PostPage() {
         </div>
         {add.isError && <p className="error">{add.error.message}</p>}
       </form>
-      {remove.isError && <p className="error" role="alert">{remove.error.message}</p>}
+      {remove.isError && (
+        <p className="error" role="alert">
+          {remove.error.message}
+        </p>
+      )}
       {comments.data?.map((c) => {
         const canDelete =
           !isPendingComment(c) &&
-          (user?.id === c.author.id ||
-            user?.id === post.data?.author.id ||
-            user?.role === "admin");
+          (user?.id === c.author.id || user?.id === post.data?.author.id || user?.role === "admin");
         return (
           <div
             key={c.id}
@@ -101,11 +103,7 @@ export default function PostPage() {
                   · {isPendingComment(c) ? "Sending…" : timeAgo(c.createdAt)}
                 </span>
                 {canDelete && confirmingId !== c.id && (
-                  <button
-                    type="button"
-                    className="more-btn"
-                    onClick={() => setConfirmingId(c.id)}
-                  >
+                  <button type="button" className="more-btn" onClick={() => setConfirmingId(c.id)}>
                     Delete
                   </button>
                 )}
