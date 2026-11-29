@@ -12,6 +12,7 @@ import {
   sendMessageSchema,
   communityListSchema,
   createCommentSchema,
+  updateCommentSchema,
   createCommunitySchema,
   createPostSchema,
   followListQuerySchema,
@@ -502,3 +503,22 @@ router.delete(
   requireActive,
   asyncHandler(blocks.remove),
 );
+
+// Edit a comment: only its author, text only.
+router.patch(
+  "/comments/:id",
+  requireAuth,
+  validate(updateCommentSchema),
+  userQuota("post_edit", POST_EDIT_QUOTA),
+  requireActive,
+  asyncHandler(posts.updateComment),
+);
+
+
+
+
+
+
+
+
+
