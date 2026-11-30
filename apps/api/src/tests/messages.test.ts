@@ -164,12 +164,55 @@ describe("message routes", () => {
     const res = await request(app).get(`/api/messages/${convoId}?limit=2`).set(auth);
     expect(res.status).toBe(200);
     expect(res.body.items.map((m: { text: string }) => m.text)).toEqual(["m2", "m3"]);
-    expect(res.body.nextCursor).toBe(new Date(base + 2000).toISOString());
+    expect(res.body.nextCursor).toBe(rows[1]!._id.toString());
     // reading the latest page clears the unread counter
     expect(update).toHaveBeenCalledWith(
       { _id: convoId.toString() },
       { $set: { [`unread.${ME}`]: 0 } },
     );
+  });
+
+  it("walks every page without skipping when messages share a timestamp", async () => {
+    const convoId = oid();
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: {},
+      })) as never);
+    // Seven messages, all with the same millisecond. Ids increase in creation order.
+    const sameTime = new Date("2026-10-26T10:00:00Z");
+    const all = Array.from({ length: 7 }, (_, i) => ({
+      _id: oid(),
+      conversation: convoId,
+      sender: OTHER,
+      text: `m${i}`,
+      createdAt: sameTime,
+    }));
+    // A small stand-in for the database: honours the _id cursor and the newest-first sort.
+    type Filter = { _id?: { $lt: mongoose.Types.ObjectId } };
+    const byId = (a: { _id: mongoose.Types.ObjectId }, b: { _id: mongoose.Types.ObjectId }) =>
+      b._id.toString().localeCompare(a._id.toString());
+    vi.spyOn(Message, "find").mockImplementation(((filter: Filter) => {
+      const older = all.filter(
+        (m) => !filter._id || m._id.toString() < filter._id.$lt.toString(),
+      );
+      const newestFirst = [...older].sort(byId);
+      return { sort: () => ({ limit: (n: number) => leanOf(newestFirst.slice(0, n)) }) };
+    }) as never);
+
+    const texts: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const url = `/api/messages/${convoId}?limit=3${cursor ? `&cursor=${cursor}` : ""}`;
+      const res = await request(app).get(url).set(auth);
+      expect(res.status).toBe(200);
+      texts.push(...res.body.items.map((m: { text: string }) => m.text));
+      cursor = res.body.nextCursor;
+      if (!cursor) break;
+    }
+    expect(texts.sort()).toEqual(all.map((m) => m.text).sort());
   });
 });
 
