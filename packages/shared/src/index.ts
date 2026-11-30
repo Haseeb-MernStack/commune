@@ -78,6 +78,7 @@ export const communityListSchema = z.object({
 export const MIN_PRICE_CENTS = 100;
 export const MAX_PRICE_CENTS = 50000;
 export const MAX_PREMIUM_LENGTH = 5000;
+export const BIO_MAX_LENGTH = 160;
 
 /** Free accounts can write 500 characters per post; Commune Plus members 2000. */
 export const FREE_POST_LENGTH = 500;
@@ -125,7 +126,7 @@ export const createCommentSchema = z.object({
 });
 
 export const updateProfileSchema = z.object({
-  bio: z.string().trim().max(160).optional(),
+  bio: z.string().trim().max(BIO_MAX_LENGTH).optional(),
   avatarUrl: uploadUrlSchema.nullable().optional(),
 });
 
