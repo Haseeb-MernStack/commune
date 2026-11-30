@@ -143,6 +143,9 @@ export const paginationSchema = z.object({
 /** GET /users/:username/followers and /following: a page of people, newest first. */
 export const followListQuerySchema = paginationSchema.omit({ feed: true });
 
+/** GET /posts/:id/comments: a page of comments, oldest first. */
+export const commentListQuerySchema = paginationSchema.omit({ feed: true });
+
 // ---- Moderation ----
 
 export const REPORT_REASONS = ["spam", "harassment", "hate", "violence", "other"] as const;

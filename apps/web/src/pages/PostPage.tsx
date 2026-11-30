@@ -33,6 +33,7 @@ export default function PostPage() {
       : null,
   );
   const remove = useDeleteComment(id);
+  const commentItems = comments.data?.pages.flatMap((page) => page.items) ?? [];
   const [content, setContent] = useState("");
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const submit = (e: FormEvent) => {
@@ -82,7 +83,7 @@ export default function PostPage() {
           {remove.error.message}
         </p>
       )}
-      {comments.data?.map((c) => {
+      {commentItems.map((c) => {
         const canDelete =
           !isPendingComment(c) &&
           (user?.id === c.author.id || user?.id === post.data?.author.id || user?.role === "admin");
@@ -137,6 +138,15 @@ export default function PostPage() {
           </div>
         );
       })}
+      {comments.hasNextPage && (
+        <button
+          className="btn btn-outline load-more"
+          onClick={() => void comments.fetchNextPage()}
+          disabled={comments.isFetchingNextPage}
+        >
+          {comments.isFetchingNextPage ? "Loading…" : "Show more comments"}
+        </button>
+      )}
     </>
   );
 }

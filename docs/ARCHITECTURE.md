@@ -74,7 +74,7 @@ Commune is an npm-workspaces monorepo with three packages:
 | GET    | /api/posts/:id            | yes  | Single post               |
 | DELETE | /api/posts/:id            | yes  | Delete own post           |
 | POST   | /api/posts/:id/like       | yes  | Toggle like               |
-| GET    | /api/posts/:id/comments   | yes  | List comments             |
+| GET    | /api/posts/:id/comments?cursor&limit | yes | Cursor-paginated comments |
 | POST   | /api/posts/:id/comments   | yes  | Add comment               |
 ### Trending posts
 

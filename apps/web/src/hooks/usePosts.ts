@@ -44,9 +44,12 @@ export function usePost(id: string, pollWhileLocked = false) {
 }
 
 export function useComments(id: string) {
-  return useQuery({
+  return useInfiniteQuery({
     queryKey: ["comments", id],
-    queryFn: () => api<CommentDTO[]>(`/posts/${id}/comments`),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      api<Page<CommentDTO>>(withQuery(`/posts/${id}/comments`, { cursor: pageParam })),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
 
@@ -190,6 +193,36 @@ export const PENDING_COMMENT_PREFIX = "pending-";
 
 export const isPendingComment = (c: CommentDTO) => c.id.startsWith(PENDING_COMMENT_PREFIX);
 
+type CommentPages = InfiniteData<Page<CommentDTO>>;
+
+/** Rewrites the items of every loaded page of a post's comments. */
+const editCommentPages = (
+  qc: QueryClient,
+  key: unknown[],
+  change: (items: CommentDTO[]) => CommentDTO[],
+) =>
+  qc.setQueryData<CommentPages>(
+    key,
+    (data) => data && { ...data, pages: data.pages.map((p) => ({ ...p, items: change(p.items) })) },
+  );
+
+/**
+ * Puts a comment at the end of the last loaded page. Comments are listed oldest first, so a new
+ * one belongs last; if later pages are not loaded yet it still reads in the right order, and the
+ * refetch after a successful send settles the list anyway.
+ */
+const appendComment = (qc: QueryClient, key: unknown[], comment: CommentDTO) =>
+  qc.setQueryData<CommentPages>(key, (data) => {
+    if (!data || data.pages.length === 0) {
+      return { pageParams: [undefined], pages: [{ items: [comment], nextCursor: null }] };
+    }
+    const last = data.pages.length - 1;
+    return {
+      ...data,
+      pages: data.pages.map((p, i) => (i === last ? { ...p, items: [...p.items, comment] } : p)),
+    };
+  });
+
 const changeCommentCount = (qc: QueryClient, postId: string, by: number) =>
   patchPost(qc, postId, (post) => ({
     ...post,
@@ -216,25 +249,26 @@ export function useAddComment(postId: string, author: AuthorDTO | null) {
         author,
         createdAt: new Date().toISOString(),
       };
-      // Comments are listed oldest first, so a new one goes at the end.
-      qc.setQueryData<CommentDTO[]>(key, (list) => [...(list ?? []), pending]);
+      appendComment(qc, key, pending);
       changeCommentCount(qc, postId, 1);
       return { pendingId: pending.id };
     },
     onError: (_error, _content, context) => {
       if (!context) return;
-      qc.setQueryData<CommentDTO[]>(key, (list) => list?.filter((c) => c.id !== context.pendingId));
+      editCommentPages(qc, key, (items) => items.filter((c) => c.id !== context.pendingId));
       changeCommentCount(qc, postId, -1);
     },
     onSuccess: (saved, _content, context) => {
       // Replace the pending copy, and never list the saved comment twice.
-      qc.setQueryData<CommentDTO[]>(key, (list) => {
-        const rest = (list ?? []).filter((c) => c.id !== saved.id);
-        return context
-          ? rest.map((c) => (c.id === context.pendingId ? saved : c))
-          : [...rest, saved];
-      });
-      if (!context) changeCommentCount(qc, postId, 1);
+      editCommentPages(qc, key, (items) => items.filter((c) => c.id !== saved.id));
+      if (context) {
+        editCommentPages(qc, key, (items) =>
+          items.map((c) => (c.id === context.pendingId ? saved : c)),
+        );
+      } else {
+        appendComment(qc, key, saved);
+        changeCommentCount(qc, postId, 1);
+      }
       void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: ["post", postId] });
       void qc.invalidateQueries({ queryKey: ["feed"] });
@@ -249,7 +283,7 @@ export function useDeleteComment(postId: string) {
   return useMutation({
     mutationFn: (id: string) => api<void>(`/comments/${id}`, { method: "DELETE" }),
     onSuccess: (_data, id) => {
-      qc.setQueryData<CommentDTO[]>(key, (list) => list?.filter((c) => c.id !== id));
+      editCommentPages(qc, key, (items) => items.filter((c) => c.id !== id));
       changeCommentCount(qc, postId, -1);
     },
   });
