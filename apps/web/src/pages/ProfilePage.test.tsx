@@ -1,4 +1,4 @@
-import type { ProfileDTO, PublicUser } from "@commune/shared";
+import { BIO_MAX_LENGTH, type ProfileDTO, type PublicUser } from "@commune/shared";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -198,5 +198,47 @@ describe("ProfilePage Share button", () => {
     expect(share).toHaveBeenCalledTimes(1);
     expect(writeText).not.toHaveBeenCalled();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+
+  it("updates the bio character counter and announces the remaining characters", async () => {
+    const user = userEvent.setup();
+
+    mockUseProfile.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: makeProfile({
+        id: "user-1",
+        username: "viewer",
+        bio: "Hello from Commune",
+      }),
+    });
+
+    renderProfile("viewer");
+
+    await user.click(screen.getByRole("button", { name: "Edit profile" }));
+
+    const textarea = screen.getByPlaceholderText("Tell the community about yourself");
+
+    expect(textarea).toHaveAttribute("maxLength", String(BIO_MAX_LENGTH));
+    expect(textarea).toHaveAttribute("aria-describedby", "profile-bio-count");
+
+    await user.clear(textarea);
+    await user.type(textarea, "x".repeat(BIO_MAX_LENGTH - 20));
+
+    const nearLimitCounter = screen
+      .getByText(`${BIO_MAX_LENGTH - 20}/${BIO_MAX_LENGTH}`)
+      .closest("#profile-bio-count");
+
+    expect(nearLimitCounter).toHaveClass("composer-count--near");
+    expect(screen.getByText("20 characters remaining.")).toHaveAttribute("aria-live", "polite");
+
+    await user.type(textarea, "x".repeat(20));
+
+    const atLimitCounter = screen
+      .getByText(`${BIO_MAX_LENGTH}/${BIO_MAX_LENGTH}`)
+      .closest("#profile-bio-count");
+
+    expect(atLimitCounter).toHaveClass("composer-count--at-limit");
+    expect(screen.getByText("0 characters remaining.")).toBeInTheDocument();
   });
 });

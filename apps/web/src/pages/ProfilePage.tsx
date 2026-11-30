@@ -15,6 +15,7 @@ import { useRemoveBlock, useSetBlock } from "../hooks/useBlocks";
 import { hueFor } from "../lib/hue";
 import { shareContent } from "../lib/share";
 import { useAuth } from "../store/auth";
+import { BIO_MAX_LENGTH } from "@commune/shared";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
@@ -33,6 +34,12 @@ export default function ProfilePage() {
   const photo = useProfilePhoto(allowance.data);
   const [editing, setEditing] = useState(false);
   const [bio, setBio] = useState("");
+
+  const bioRemaining = BIO_MAX_LENGTH - bio.length;
+
+  const bioCountState = bioRemaining <= 0 ? "at-limit" : bioRemaining <= 20 ? "near" : "normal";
+
+  const bioCountHint = bioRemaining <= 20 ? `${bioRemaining} characters remaining.` : "";
 
   if (profile.isLoading) return <ProfileSkeleton />;
   if (profile.isError || !profile.data) return <p className="error center">User not found.</p>;
@@ -169,14 +176,24 @@ export default function ProfilePage() {
           {editing ? (
             <form onSubmit={save} className="profile-edit">
               <textarea
+                id="profile-bio"
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                maxLength={160}
+                maxLength={BIO_MAX_LENGTH}
                 rows={3}
                 placeholder="Tell the community about yourself"
+                aria-describedby="profile-bio-count"
               />
               <div className="composer-footer">
-                <span className="muted">{bio.length}/160</span>
+                <span
+                  id="profile-bio-count"
+                  className={`composer-count composer-count--${bioCountState}`}
+                >
+                  {bio.length}/{BIO_MAX_LENGTH}
+                  <span className="sr-only" aria-live="polite">
+                    {bioCountHint}
+                  </span>
+                </span>
                 <span className="row">
                   <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)}>
                     Done
