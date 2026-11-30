@@ -375,7 +375,6 @@ export async function listComments(req: Request, res: Response) {
 export async function addComment(req: Request, res: Response) {
   const id = param(req, "id");
   const target = await Post.findById(id).select("author").lean();
-  const hidden = await hiddenAuthorIds(req.userId!);
   if (!target) throw notFound("Post not found");
   await assertNotBlockedBy(req.userId!, target.author);
 
@@ -383,10 +382,7 @@ export async function addComment(req: Request, res: Response) {
   await Post.updateOne({ _id: id }, { $inc: { commentCount: 1 } });
   await notify({ user: target.author, actor: req.userId!, type: "comment", post: id });
 
-  const comment = (await Comment.findById({
-    post: id,
-    ...(hidden.length > 0 ? { author: { $nin: hidden } } : {}),
-  })
+  const comment = (await Comment.findById(created._id)
     .populate("author", AUTHOR_FIELDS)
     .lean()) as unknown as PopulatedComment;
   res.status(201).json(toCommentDTO(comment));
