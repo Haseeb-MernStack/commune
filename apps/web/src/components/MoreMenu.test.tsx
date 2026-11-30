@@ -32,7 +32,7 @@ describe("More menu", () => {
     expect(screen.getAllByRole("menuitem").map((i) => i.textContent)).toEqual([
       "Saved",
       "Keyboard shortcuts",
-      "Star on GitHubgh",
+      "ghStar on GitHub",
     ]);
     expect(screen.getByRole("menuitem", { name: "Saved" })).toHaveAttribute("href", "/saved");
   });
