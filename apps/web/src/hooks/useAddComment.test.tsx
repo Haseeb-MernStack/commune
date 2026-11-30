@@ -1,8 +1,8 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, type InfiniteData } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AuthorDTO, CommentDTO, PostDTO } from "@commune/shared";
+import type { AuthorDTO, CommentDTO, Page, PostDTO } from "@commune/shared";
 import { isPendingComment, useAddComment } from "./usePosts";
 
 const h = vi.hoisted(() => ({ api: vi.fn() }));
@@ -32,13 +32,19 @@ function setup() {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } },
   });
-  qc.setQueryData<CommentDTO[]>(["comments", "p1"], [old]);
+  qc.setQueryData<InfiniteData<Page<CommentDTO>>>(["comments", "p1"], {
+    pageParams: [undefined],
+    pages: [{ items: [old], nextCursor: null }],
+  });
   qc.setQueryData(["post", "p1"], { id: "p1", commentCount: 1 } as PostDTO);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={qc}>{children}</QueryClientProvider>
   );
   const { result } = renderHook(() => useAddComment("p1", me), { wrapper });
-  const comments = () => qc.getQueryData<CommentDTO[]>(["comments", "p1"]) ?? [];
+  const comments = () =>
+    qc
+      .getQueryData<InfiniteData<Page<CommentDTO>>>(["comments", "p1"])
+      ?.pages.flatMap((page) => page.items) ?? [];
   const count = () => qc.getQueryData<PostDTO>(["post", "p1"])?.commentCount;
   return { result, comments, count };
 }
@@ -63,7 +69,7 @@ describe("useAddComment", () => {
     const saved: CommentDTO = { ...pending, id: "c2", createdAt: "2026-01-02T00:00:00.000Z" };
     await waitFor(() => expect(h.api).toHaveBeenCalledTimes(1));
     // Refetches after success answer with the server's list.
-    h.api.mockResolvedValue([old, saved]);
+    h.api.mockResolvedValue({ items: [old, saved], nextCursor: null } satisfies Page<CommentDTO>);
     await act(async () => request.resolve(saved));
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));

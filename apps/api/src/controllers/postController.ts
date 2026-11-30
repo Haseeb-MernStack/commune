@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import type { Request, Response } from "express";
 import { FREE_POST_LENGTH } from "@commune/shared";
-import type { Page, PostDTO } from "@commune/shared";
+import type { CommentDTO, Page, PostDTO } from "@commune/shared";
 import { Comment } from "../models/Comment.js";
 import { Follow } from "../models/Follow.js";
 import { Community } from "../models/Community.js";
@@ -357,19 +357,33 @@ export async function listSaved(req: Request, res: Response) {
   res.json(body);
 }
 
+/**
+ * One cursor-paginated page of a post's comments, oldest first, walking the
+ * { post: 1, _id: 1 } index. The cursor is the last id of the previous page.
+ */
 export async function listComments(req: Request, res: Response) {
   const id = param(req, "id");
+  const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
+  if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
   const hidden = await hiddenAuthorIds(req.userId!);
 
-  const comments = (await Comment.find({
+  const rows = (await Comment.find({
     post: id,
+    ...(cursor ? { _id: { $gt: cursor } } : {}),
     ...(hidden.length > 0 ? { author: { $nin: hidden } } : {}),
   })
     .sort({ _id: 1 })
-    .limit(200)
+    .limit(limit + 1)
     .populate("author", AUTHOR_FIELDS)
     .lean()) as unknown as PopulatedComment[];
-  res.json(comments.map(toCommentDTO));
+
+  const hasMore = rows.length > limit;
+  const comments = hasMore ? rows.slice(0, limit) : rows;
+  const body: Page<CommentDTO> = {
+    items: comments.map(toCommentDTO),
+    nextCursor: hasMore ? (comments[comments.length - 1]?._id.toString() ?? null) : null,
+  };
+  res.json(body);
 }
 
 export async function addComment(req: Request, res: Response) {

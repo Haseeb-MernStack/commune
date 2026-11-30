@@ -14,6 +14,7 @@ import {
   createCommentSchema,
   createCommunitySchema,
   createPostSchema,
+  commentListQuerySchema,
   followListQuerySchema,
   memberListQuerySchema,
   updatePostSchema,
@@ -390,7 +391,12 @@ router.post(
   asyncHandler(payments.checkout),
 );
 router.post("/posts/:id/view", requireAuth, viewLimiter, asyncHandler(posts.trackView));
-router.get("/posts/:id/comments", requireAuth, asyncHandler(posts.listComments));
+router.get(
+  "/posts/:id/comments",
+  requireAuth,
+  validate(commentListQuerySchema, "query"),
+  asyncHandler(posts.listComments),
+);
 router.post(
   "/posts/:id/comments",
   requireAuth,

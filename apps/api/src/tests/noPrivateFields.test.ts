@@ -175,8 +175,8 @@ describe("GET /api/posts/:id/comments", () => {
 
     const res = await request(app).get(`/api/posts/${POST_ID.toString()}/comments`).set(auth);
     expect(res.status).toBe(200);
-    expect(res.body).toHaveLength(1);
-    expect(res.body[0].content).toBe("nice post");
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0].content).toBe("nice post");
     expectNoKeys(res.body, PRIVATE_KEYS);
   });
 });
