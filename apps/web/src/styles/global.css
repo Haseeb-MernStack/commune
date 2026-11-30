@@ -8,7 +8,12 @@
   --accent-hover: #185a4a;
   --danger: #b3382c;
   --radius: 12px;
-  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-family:
+    "Inter",
+    system-ui,
+    -apple-system,
+    "Segoe UI",
+    sans-serif;
   color: var(--text);
   background: var(--bg);
 }
@@ -874,26 +879,112 @@ body {
 }
 
 /* ---- Commune Plus ---- */
-.plus-badge{display:inline-flex;align-items:center;justify-content:center;margin-left:4px;padding:0 6px;border-radius:999px;font-size:.7rem;font-weight:700;line-height:1.5;color:#fff;background:linear-gradient(135deg,#7c3aed,#db2777);vertical-align:middle}
-.plus-link{font-weight:600}
-.plus-hero{display:flex;flex-direction:column;gap:.75rem;align-items:flex-start}
-.plus-hero h1{margin:0}
-.plus-price{font-size:1.6rem;font-weight:700;margin:0}
-.plus-features{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:12px 0}
-.plus-features .card{display:flex;flex-direction:column;gap:4px}
-.plus-features p{margin:0}
-.plus-icon{font-size:1.4rem}
-.notice{padding:8px 12px;border-radius:8px;background:rgba(124,58,237,.12);margin:0}
-.center{text-align:center}
-.small{font-size:.8rem}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-bottom:12px}
-.stat{display:flex;flex-direction:column;gap:2px}
-.stat strong{font-size:1.5rem}
-.bars{display:flex;align-items:flex-end;gap:3px;height:120px;margin:12px 0}
-.bar{flex:1;min-height:2px;border-radius:3px 3px 0 0;background:linear-gradient(#7c3aed,#db2777)}
-.top-post{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-top:1px solid rgba(128,128,128,.25);color:inherit;text-decoration:none}
-.top-post>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row{display:flex;gap:8px;flex-wrap:wrap}
+.plus-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #fff;
+  background: linear-gradient(135deg, #7c3aed, #db2777);
+  vertical-align: middle;
+}
+.plus-link {
+  font-weight: 600;
+}
+.plus-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  align-items: flex-start;
+}
+.plus-hero h1 {
+  margin: 0;
+}
+.plus-price {
+  font-size: 1.6rem;
+  font-weight: 700;
+  margin: 0;
+}
+.plus-features {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+  margin: 12px 0;
+}
+.plus-features .card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.plus-features p {
+  margin: 0;
+}
+.plus-icon {
+  font-size: 1.4rem;
+}
+.notice {
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(124, 58, 237, 0.12);
+  margin: 0;
+}
+.center {
+  text-align: center;
+}
+.small {
+  font-size: 0.8rem;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.stat strong {
+  font-size: 1.5rem;
+}
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 120px;
+  margin: 12px 0;
+}
+.bar {
+  flex: 1;
+  min-height: 2px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(#7c3aed, #db2777);
+}
+.top-post {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 0;
+  border-top: 1px solid rgba(128, 128, 128, 0.25);
+  color: inherit;
+  text-decoration: none;
+}
+.top-post > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
 /* =====================================================================
    Responsive layout, navigation drawer and auth pages
@@ -2305,37 +2396,37 @@ button.side-link {
 
 /* Pull to refresh on the feed (installed app mode only). */
 .pull-refresh {
-    display: flex;
-    align-items: flex-end;
-    justify-content: center;
-    overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: hidden;
 }
 .pull-refresh-inner {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 48px;
-    color: var(--muted);
-    font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 48px;
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 .pull-refresh-spinner {
-    width: 20px;
-    height: 20px;
-    flex: none;
-    border: 2px solid var(--border);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: pull-refresh-spin 0.8s linear infinite;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: pull-refresh-spin 0.8s linear infinite;
 }
 @keyframes pull-refresh-spin {
-    to {
-          transform: rotate(360deg);
-    }
+  to {
+    transform: rotate(360deg);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-    .pull-refresh-spinner {
-          animation: none;
-    }
+  .pull-refresh-spinner {
+    animation: none;
+  }
 }
 
 .empty-state {
@@ -2458,7 +2549,6 @@ button.side-link {
   color: rgb(255 255 255 / 0.85);
 }
 
-
 /* Back-to-top button (closes #99). Rendered only after about two
    screens of scrolling; see BackToTop.tsx. On phones it sits above
    the bottom bar instead of covering it. */
@@ -2520,4 +2610,57 @@ button.side-link {
     transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* The More menu of the left column: a popover beside the button, with every secondary page. */
+.side-link[aria-haspopup="menu"] {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.side-link[aria-haspopup="menu"]:hover,
+.side-link[aria-haspopup="menu"].active {
+  background: var(--surface-2);
+}
+
+.more-menu {
+  width: 280px;
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.more-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.more-item:hover,
+.more-item:focus-visible {
+  outline: none;
+  background: var(--surface-2);
+}
+
+.more-icon {
+  display: inline-flex;
+  width: 24px;
+  justify-content: center;
 }
