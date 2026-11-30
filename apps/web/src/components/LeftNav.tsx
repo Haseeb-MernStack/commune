@@ -5,9 +5,11 @@ import { useUnreadCount } from "../hooks/useSocial";
 import { useUnreadMessages } from "../hooks/useMessages";
 import Avatar from "./Avatar";
 import Brand from "./BrandMark";
-import GitHubLink from "./GitHubLink";
+import { GitHubMark } from "./GitHubLink";
 import Icon, { type IconName } from "./Icon";
+import MoreMenu, { type MoreItem } from "./MoreMenu";
 import PlusBadge from "./PlusBadge";
+import { REPO_URL } from "../lib/links";
 
 /** Left column for members on wide screens: brand, navigation, and the account at the bottom. */
 export default function LeftNav({ onOpenShortcuts }: { onOpenShortcuts: () => void }) {
@@ -39,6 +41,23 @@ export default function LeftNav({ onOpenShortcuts }: { onOpenShortcuts: () => vo
     </NavLink>
   );
 
+  // Everything that is not a main tab lives under More.
+  const moreItems: MoreItem[] = [
+    { key: "communities", label: "Communities", icon: "users", to: "/communities" },
+    { key: "saved", label: "Saved", icon: "bookmark", to: "/saved" },
+    user.plus
+      ? { key: "insights", label: "Insights", icon: "chart", to: "/insights" }
+      : { key: "plus", label: "Commune Plus", icon: "sparkle", to: "/plus" },
+    ...(user.role === "admin"
+      ? [{ key: "admin", label: "Admin", icon: "shield", to: "/admin" } satisfies MoreItem]
+      : []),
+    { key: "settings", label: "Settings", icon: "gear", to: "/settings" },
+    { key: "help", label: "Help", icon: "help", to: "/help" },
+    { key: "contact", label: "Contact", icon: "contact", to: "/contact" },
+    { key: "shortcuts", label: "Keyboard shortcuts", icon: "help", onSelect: onOpenShortcuts },
+    { key: "github", label: "Star on GitHub", icon: <GitHubMark size={22} />, href: REPO_URL },
+  ];
+
   return (
     <aside className="left-nav" aria-label="Primary">
       <Link to="/" className="side-brand" aria-label="Commune home">
@@ -48,27 +67,15 @@ export default function LeftNav({ onOpenShortcuts }: { onOpenShortcuts: () => vo
         {link("/", "home", "Home", 0, true)}
         {link("/explore", "compass", "Explore")}
         {link("/news", "news", "News")}
-        {link("/communities", "users", "Communities")}
         {link("/notifications", "bell", "Notifications", n)}
         {link("/messages", "mail", "Messages", m)}
         {link(`/u/${user.username}`, "user", "Profile")}
-        {link(
-          user.plus ? "/insights" : "/plus",
-          user.plus ? "chart" : "sparkle",
-          user.plus ? "Insights" : "Commune Plus",
-        )}
-        {user.role === "admin" && link("/admin", "shield", "Admin")}
-        {link("/saved", "bookmark", "Saved")}
-        {link("/settings", "gear", "Settings")}
-        {link("/help", "help", "Help")}
-        {link("/contact", "contact", "Contact")}
-        <button type="button" className="side-link" onClick={onOpenShortcuts}>
+        <MoreMenu items={moreItems}>
           <span className="side-icon">
-            <Icon name="help" size={24} />
+            <Icon name="dots" size={24} />
           </span>
-          <span className="side-label">Keyboard shortcuts</span>
-        </button>
-        <GitHubLink className="side-link" size={22} label="Star on GitHub" />
+          <span className="side-label">More</span>
+        </MoreMenu>
       </nav>
       <Link to="/" className="btn side-post" aria-label="Write a post">
         <Icon name="pencil" size={20} />
