@@ -38,7 +38,8 @@ test("join, post, sign out and sign back in", async ({ page }) => {
     await page.goto("/register");
     await page.getByLabel("Username").fill(user.username);
     await page.getByLabel("Email").fill(user.email);
-    await page.locator("input[autocomplete$=password]").fill(user.password);
+    await page.getByLabel(/^password/i).fill(user.password);
+    await page.getByLabel(/^confirm password/i).fill(user.password);
     await page.getByRole("button", { name: "Create account" }).click();
     await expect(page.getByRole("textbox", { name: "Write a post" })).toBeVisible();
   });

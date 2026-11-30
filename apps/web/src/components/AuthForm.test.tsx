@@ -46,6 +46,7 @@ const ui = {
   email: () => screen.getByLabelText(/^email/i),
   // The label also wraps the Show/Hide button, so ask for the input explicitly.
   password: () => screen.getByLabelText(/^password/i, { selector: "input" }),
+  confirmPassword: () => screen.getByLabelText(/^confirm password/i, { selector: "input" }),
   submit: (name: string) => screen.getByRole("button", { name }),
 };
 
@@ -71,6 +72,7 @@ describe("AuthForm in log-in mode", () => {
     expect(ui.email()).toBeInTheDocument();
     expect(ui.password()).toBeInTheDocument();
     expect(screen.queryByLabelText(/^username/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^confirm password/i)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Forgot your password?" })).toHaveAttribute(
       "href",
       "/forgot-password",
@@ -182,6 +184,54 @@ describe("AuthForm in log-in mode", () => {
 });
 
 describe("AuthForm in register mode", () => {
+  it("blocks an empty confirmation", async () => {
+    const user = userEvent.setup();
+    renderForm("register", "/register");
+    await user.type(ui.username(), "sam_dev");
+    await user.type(ui.email(), "sam@example.com");
+    await user.type(ui.password(), "correct-horse");
+    expect(ui.submit("Create account")).toBeDisabled();
+    await user.click(ui.submit("Create account"));
+    expect(h.register).not.toHaveBeenCalled();
+  });
+
+  it("validates mismatches live in either field and enables matching passwords", async () => {
+    const user = userEvent.setup();
+    renderForm("register", "/register");
+    await user.type(ui.password(), "correct-horse");
+    await user.type(ui.confirmPassword(), "wrong-password");
+    expect(screen.getByText("Passwords do not match")).toBeVisible();
+    expect(ui.submit("Create account")).toBeDisabled();
+    await user.click(ui.submit("Create account"));
+    expect(h.register).not.toHaveBeenCalled();
+    await user.clear(ui.confirmPassword());
+    await user.type(ui.confirmPassword(), "correct-horse");
+    expect(screen.queryByText("Passwords do not match")).not.toBeInTheDocument();
+    expect(ui.submit("Create account")).toBeEnabled();
+    await user.type(ui.password(), "x");
+    expect(screen.getByText("Passwords do not match")).toBeVisible();
+    expect(ui.submit("Create account")).toBeDisabled();
+  });
+
+  it("supports password managers, pasting and independent visibility toggles", async () => {
+    const user = userEvent.setup();
+    renderForm("register", "/register");
+    expect(ui.password()).toHaveAttribute("autocomplete", "new-password");
+    expect(ui.confirmPassword()).toHaveAttribute("autocomplete", "new-password");
+    await user.click(ui.password());
+    await user.paste("correct-horse");
+    await user.click(ui.confirmPassword());
+    await user.paste("correct-horse");
+    expect(ui.submit("Create account")).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Show confirm password" }));
+    expect(ui.confirmPassword()).toHaveAttribute("type", "text");
+    expect(ui.password()).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("button", { name: "Show password" }));
+    await user.click(screen.getByRole("button", { name: "Hide confirm password" }));
+    expect(ui.confirmPassword()).toHaveAttribute("type", "password");
+    expect(ui.password()).toHaveAttribute("type", "text");
+  });
+
   it("shows the username field and the password hint", () => {
     renderForm("register", "/register");
     expect(screen.getByRole("heading", { name: "Join Commune" })).toBeInTheDocument();
@@ -206,6 +256,7 @@ describe("AuthForm in register mode", () => {
     await user.type(ui.username(), "ab");
     await user.type(ui.email(), "sam@example.com");
     await user.type(ui.password(), "correct-horse");
+    await user.type(ui.confirmPassword(), "correct-horse");
     await user.click(ui.submit("Create account"));
     expect(await screen.findByRole("alert")).toHaveTextContent(/3 characters/);
     expect(h.register).not.toHaveBeenCalled();
@@ -217,6 +268,7 @@ describe("AuthForm in register mode", () => {
     await user.type(ui.username(), "no spaces!");
     await user.type(ui.email(), "sam@example.com");
     await user.type(ui.password(), "correct-horse");
+    await user.type(ui.confirmPassword(), "correct-horse");
     await user.click(ui.submit("Create account"));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Lowercase letters, numbers and underscores only",
@@ -230,6 +282,7 @@ describe("AuthForm in register mode", () => {
     await user.type(ui.username(), "sam_dev");
     await user.type(ui.email(), "sam@example.com");
     await user.type(ui.password(), "short");
+    await user.type(ui.confirmPassword(), "short");
     await user.click(ui.submit("Create account"));
     expect(await screen.findByRole("alert")).toHaveTextContent(/8 characters/);
     expect(h.register).not.toHaveBeenCalled();
@@ -242,6 +295,7 @@ describe("AuthForm in register mode", () => {
     await user.type(ui.username(), "sam_dev");
     await user.type(ui.email(), "Sam@Example.com");
     await user.type(ui.password(), "correct-horse");
+    await user.type(ui.confirmPassword(), "correct-horse");
     await user.click(ui.submit("Create account"));
     expect(h.register).toHaveBeenCalledWith({
       username: "sam_dev",
@@ -259,6 +313,7 @@ describe("AuthForm in register mode", () => {
     expect(ui.username()).toHaveValue("sam_dev");
     await user.type(ui.email(), "sam@example.com");
     await user.type(ui.password(), "correct-horse");
+    await user.type(ui.confirmPassword(), "correct-horse");
     await user.click(ui.submit("Create account"));
     expect(h.register).toHaveBeenCalledWith(expect.objectContaining({ username: "sam_dev" }));
   });
@@ -271,6 +326,7 @@ describe("AuthForm in register mode", () => {
     await user.type(ui.username(), "sam_dev");
     await user.type(ui.email(), "sam@example.com");
     await user.type(ui.password(), "plainwords");
+    await user.type(ui.confirmPassword(), "plainwords");
     expect(screen.getByText(/Password strength:/i).closest("[aria-live='polite']")).toBeTruthy();
     expect(screen.getByText("Weak")).toBeInTheDocument();
 
@@ -290,6 +346,7 @@ describe("AuthForm in register mode", () => {
     await user.type(ui.username(), "sam_dev");
     await user.type(ui.email(), "sam@example.com");
     await user.type(ui.password(), "correct-horse");
+    await user.type(ui.confirmPassword(), "correct-horse");
     await user.click(ui.submit("Create account"));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Email or username is already taken",
