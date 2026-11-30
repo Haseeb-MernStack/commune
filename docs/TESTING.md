@@ -28,12 +28,12 @@ Run everything from the repository root:
 npm test
 ```
 
-Note: `npm test` runs the API and realtime tests only. Run the web tests
-separately from `apps/web`:
+Run an individual workspace suite from the repository root:
 
 ```bash
-cd apps/web
-npx vitest run
+npm test -w @commune/api
+npm test -w @commune/realtime
+npm test -w @commune/web
 ```
 
 Run a single test file. From the repository root:
@@ -77,7 +77,7 @@ CI runs on every push to `main` and every pull request.
 | Check | Workflow | What it does | Reproduce locally |
 | --- | --- | --- | --- |
 | Typecheck | `.github/workflows/ci.yml` | `npm run typecheck` — TypeScript check for shared, api, web and realtime | `npm run typecheck` |
-| Tests | `.github/workflows/ci.yml` | `npm test` — API and realtime Vitest suites | `npm test` |
+| Tests | `.github/workflows/ci.yml` | `npm test` — API, realtime and web Vitest suites | `npm test` |
 | Build | `.github/workflows/ci.yml` | `npm run build` — production build of api, web and realtime | `npm run build` |
 | Lint | `.github/workflows/quality.yml` | `npm run lint` — ESLint, blocks merging | `npm run lint` |
 | Format | `.github/workflows/quality.yml` | `npm run format:check` — Prettier check, reports only for now | `npm run format:check` |
@@ -89,8 +89,7 @@ Fix formatting with `npm run format` before opening a pull request.
 ## My test fails only in CI
 
 - Run the exact command CI runs (see the table above) instead of a
-  workspace shortcut. `npm test` from the root only covers the API and
-  realtime suites; the web tests need `npx vitest run` from `apps/web`.
+  workspace shortcut. `npm test` from the root covers all three suites.
 - Make sure MongoDB is running for the API and end-to-end tests:
   `docker compose up -d mongo`. The API unit tests mock the models and
   need no database.

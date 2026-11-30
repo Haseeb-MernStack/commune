@@ -89,6 +89,6 @@ describe("useToggleBookmark", () => {
     });
     expect(h.api).toHaveBeenCalledWith("/posts/p1/bookmark", { method: "POST" });
     expect(bookmarked()).toBe(true);
-    expect(result.current.isSuccess).toBe(true);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
   });
 });

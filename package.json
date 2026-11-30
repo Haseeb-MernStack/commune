@@ -16,7 +16,7 @@
     "build": "npm run build -w @commune/api && npm run build -w @commune/web && npm run build -w @commune/realtime",
     "doctor": "node scripts/doctor.mjs",
     "typecheck": "npm run typecheck -w @commune/shared && npm run typecheck -w @commune/api && npm run typecheck -w @commune/web && npm run typecheck -w @commune/realtime",
-    "test": "npm run test -w @commune/api && npm run test -w @commune/realtime",
+    "test": "npm run test -w @commune/api && npm run test -w @commune/realtime && npm run test -w @commune/web",
     "format": "prettier --write .",
     "lint": "eslint .",
     "format:check": "prettier --check .",

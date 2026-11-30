@@ -24,7 +24,7 @@ describe("isTypingTarget", () => {
     expect(isTypingTarget(document.createElement("textarea"))).toBe(true);
     expect(isTypingTarget(document.createElement("select"))).toBe(true);
     const editable = document.createElement("div");
-    editable.contentEditable = "true";
+    Object.defineProperty(editable, "isContentEditable", { value: true });
     expect(isTypingTarget(editable)).toBe(true);
   });
 });
