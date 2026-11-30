@@ -8,7 +8,7 @@
     "build": "node scripts/check-deploy.mjs && tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "test": "npm run test -w @commune/api && npm run test -w @commune/realtime && npm run test -w @commune/web"
+    "test": "vitest run"
   },
   "dependencies": {
     "@commune/shared": "*",

@@ -69,9 +69,10 @@ describe("PostCard picture", () => {
         <PostCard post={post} />
       </MemoryRouter>,
     );
-    await userEvent.keyboard("{Control>}");
-    await userEvent.click(screen.getByRole("button", { name: /full screen/ }));
-    await userEvent.keyboard("{/Control}");
+    const user = userEvent.setup();
+    await user.keyboard("{Control>}");
+    await user.click(screen.getByRole("button", { name: /full screen/ }));
+    await user.keyboard("{/Control}");
     expect(screen.getByRole("button", { name: "Close image" })).toBeInTheDocument();
   });
 });
