@@ -22,6 +22,7 @@ import { prefetchLikelyRoutes } from "./lib/prefetch";
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import ScrollRestorer from "./components/ScrollRestorer";
 import { handleShortcutKey } from "./lib/shortcuts";
+import { applyRobotsMeta } from "./lib/indexing";
 
 const PostPage = lazy(() => import("./pages/PostPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
@@ -95,6 +96,7 @@ function RouteMeta() {
               ? "Post"
               : "Page not found");
     applyRouteMeta(pathname, name);
+    applyRobotsMeta(pathname);
 
     let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!link) {
