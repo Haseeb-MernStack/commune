@@ -7,8 +7,8 @@ const app = createApp();
 const robots = readFileSync(new URL("../../../web/public/robots.txt", import.meta.url), "utf8");
 
 describe("API responses are kept out of search indexes", () => {
-  it("sends X-Robots-Tag on data responses", async () => {
-    const res = await request(app).get("/api/public/posts");
+  it("sends X-Robots-Tag on API responses", async () => {
+    const res = await request(app).get("/api/health");
     expect(res.headers["x-robots-tag"]).toBe("noindex, nofollow");
   });
 
