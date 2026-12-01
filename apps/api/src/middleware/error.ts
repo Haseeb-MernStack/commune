@@ -33,7 +33,6 @@ function isDatabaseUnavailableError(err: unknown): boolean {
     );
 }
 
-
   export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   const requestId = validRequestId(req.id);
   if (err instanceof AppError) {
