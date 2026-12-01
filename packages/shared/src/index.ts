@@ -198,8 +198,11 @@ export const sendMessageSchema = z.object({
   text: z.string().trim().min(1, "Write a message").max(MESSAGE_MAX_LENGTH),
 });
 export const messagesQuerySchema = z.object({
-  /** ISO timestamp of the oldest message already loaded; returns older ones. */
-  cursor: z.string().datetime().optional(),
+  /**
+   * Id of the oldest message already loaded; returns older ones. An ISO timestamp is still
+   * accepted from clients that loaded their cursor before ids were used.
+   */
+  cursor: z.union([z.string().regex(/^[a-f0-9]{24}$/i), z.string().datetime()]).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(30),
 });
 

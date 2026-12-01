@@ -165,24 +165,31 @@ export async function getMessages(req: Request, res: Response) {
   const { convo, otherId } = await loadConversation(req.params.id, me);
   const { cursor, limit } = res.locals.query as { cursor?: string; limit: number };
 
-  const before = cursor ? new Date(cursor) : null;
+  // New cursors are message ids. An old cursor (an ISO timestamp from a tab opened before this
+  // change) keeps the previous timestamp paging so that tab still loads its older messages.
+  const idCursor = cursor && /^[a-f0-9]{24}$/i.test(cursor) ? cursor : null;
+  const before = cursor && !idCursor ? new Date(cursor) : null;
   if (before && Number.isNaN(before.getTime())) throw badRequest("Invalid cursor");
+
+  const conversationFilter = { conversation: str(convo._id) };
+  const pageQuery = idCursor
+    ? Message.find({
+        ...conversationFilter,
+        _id: { $lt: new mongoose.Types.ObjectId(idCursor) },
+      }).sort({ _id: -1 })
+    : before
+      ? Message.find({ ...conversationFilter, createdAt: { $lt: before } }).sort({ createdAt: -1 })
+      : Message.find(conversationFilter).sort({ _id: -1 });
 
   // The page of messages and the other person's profile do not depend on each other.
   const [rows, other] = await Promise.all([
-    Message.find({
-      conversation: str(convo._id),
-      ...(before ? { createdAt: { $lt: before } } : {}),
-    })
-      .sort({ createdAt: -1 })
-      .limit(limit + 1)
-      .lean() as unknown as Promise<LeanMessage[]>,
+    pageQuery.limit(limit + 1).lean() as unknown as Promise<LeanMessage[]>,
     User.findById(otherId).select(USER_FIELDS).lean() as unknown as Promise<LeanUser | null>,
   ]);
 
   const hasMore = rows.length > limit;
   const page = rows.slice(0, limit); // newest first
-  const nextCursor = hasMore ? page[page.length - 1]!.createdAt.toISOString() : null;
+  const nextCursor = hasMore ? String(page[page.length - 1]!._id) : null;
 
   // Opening the latest page counts as reading the conversation.
   if (!cursor && Number(convo.unread?.[me] ?? 0) > 0) {
