@@ -47,6 +47,9 @@ export default function PrivacyPage() {
             Lemon Squeezy, which sells Commune Plus and paid posts and handles payment details.
           </li>
           <li>Google, for sign-in with Google, Google Analytics and Google AdSense.</li>
+          <li>
+            Cloudflare, for privacy-friendly visit statistics that use no cookies and no profiles.
+          </li>
         </ul>
         <p>We do not sell your personal data.</p>
       </Section>
