@@ -195,9 +195,7 @@ describe("message routes", () => {
     const byId = (a: { _id: mongoose.Types.ObjectId }, b: { _id: mongoose.Types.ObjectId }) =>
       b._id.toString().localeCompare(a._id.toString());
     vi.spyOn(Message, "find").mockImplementation(((filter: Filter) => {
-      const older = all.filter(
-        (m) => !filter._id || m._id.toString() < filter._id.$lt.toString(),
-      );
+      const older = all.filter((m) => !filter._id || m._id.toString() < filter._id.$lt.toString());
       const newestFirst = [...older].sort(byId);
       return { sort: () => ({ limit: (n: number) => leanOf(newestFirst.slice(0, n)) }) };
     }) as never);
@@ -205,10 +203,13 @@ describe("message routes", () => {
     const texts: string[] = [];
     let cursor: string | null = null;
     for (let page = 0; page < 10; page++) {
-      const url = `/api/messages/${convoId}?limit=3${cursor ? `&cursor=${cursor}` : ""}`;
-      const res = await request(app).get(url).set(auth);
+      const url: string = `/api/messages/${convoId}?limit=3${cursor ? `&cursor=${cursor}` : ""}`;
+      const res: {
+        status: number;
+        body: { items: { text: string }[]; nextCursor: string | null };
+      } = await request(app).get(url).set(auth);
       expect(res.status).toBe(200);
-      texts.push(...res.body.items.map((m: { text: string }) => m.text));
+      texts.push(...res.body.items.map((m) => m.text));
       cursor = res.body.nextCursor;
       if (!cursor) break;
     }

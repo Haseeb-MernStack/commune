@@ -202,9 +202,7 @@ export const messagesQuerySchema = z.object({
    * Id of the oldest message already loaded; returns older ones. An ISO timestamp is still
    * accepted from clients that loaded their cursor before ids were used.
    */
-  cursor: z
-    .union([z.string().regex(/^[a-f0-9]{24}$/i), z.string().datetime()])
-    .optional(),
+  cursor: z.union([z.string().regex(/^[a-f0-9]{24}$/i), z.string().datetime()]).optional(),
   limit: z.coerce.number().int().min(1).max(50).default(30),
 });
 
