@@ -43,7 +43,7 @@ describe("conditional requests on public lists", () => {
 
       const first = await request(app).get(path);
       expect(first.status).toBe(200);
-      const etag = first.headers.etag;
+      const etag = String(first.headers.etag);
       expect(etag).toMatch(/^W\//);
       expect(first.headers["cache-control"]).toMatch(/^public/);
       expect(first.headers.vary).toMatch(/Authorization/);
@@ -61,7 +61,7 @@ describe("conditional requests on public lists", () => {
     vi.spyOn(Post, "find").mockReturnValueOnce(chain([row("Hello, edited")]));
     const changed = await request(app)
       .get("/api/public/posts")
-      .set("If-None-Match", first.headers.etag);
+      .set("If-None-Match", String(first.headers.etag));
 
     expect(changed.status).toBe(200);
     expect(changed.headers.etag).not.toBe(first.headers.etag);
@@ -80,7 +80,9 @@ describe("conditional requests on public lists", () => {
     expect(first.status).toBe(200);
     expect(first.headers.vary).toMatch(/Authorization/);
 
-    const again = await request(app).get("/api/news").set("If-None-Match", first.headers.etag);
+    const again = await request(app)
+      .get("/api/news")
+      .set("If-None-Match", String(first.headers.etag));
     expect(again.status).toBe(304);
   });
 });
