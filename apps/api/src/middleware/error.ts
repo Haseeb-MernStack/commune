@@ -16,7 +16,6 @@ export const notFoundHandler: RequestHandler = (req, res) => {
   res.status(404).json({ error: `Route not found: ${req.method} ${path}` });
 };
 
-
 // Server-selection and network errors from the MongoDB driver mean the
 // database is unreachable: answer like the dbAvailable middleware.
 function isDatabaseUnavailableError(err: unknown): boolean {
