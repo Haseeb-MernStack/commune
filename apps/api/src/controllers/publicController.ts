@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import type { Page, PostDTO } from "@commune/shared";
 import { Post } from "../models/Post.js";
 import { badRequest } from "../utils/errors.js";
+import { setPublicCache } from "../utils/publicCache.js";
 import { toPostDTO, type PopulatedPost } from "../utils/serializers.js";
 import { TRENDING_MAX_CANDIDATES, TRENDING_WINDOW_MS, sortTrending } from "../utils/trending.js";
 
@@ -29,7 +30,7 @@ export async function listPosts(_req: Request, res: Response) {
     nextCursor: hasMore ? (posts[posts.length - 1]?._id.toString() ?? null) : null,
   };
   // Everyone gets the same answer, so the CDN may serve it for a minute and refresh in the background.
-  res.set("Cache-Control", "public, max-age=30, s-maxage=60, stale-while-revalidate=300");
+  setPublicCache(res, "public, max-age=30, s-maxage=60, stale-while-revalidate=300");
   res.json(body);
 }
 
@@ -55,6 +56,6 @@ export async function listTrendingPosts(_req: Request, res: Response) {
     nextCursor: null,
   };
   // Everyone gets the same answer, so the CDN may serve it for a minute.
-  res.set("Cache-Control", "public, max-age=60, s-maxage=60, stale-while-revalidate=300");
+  setPublicCache(res, "public, max-age=60, s-maxage=60, stale-while-revalidate=300");
   res.json(body);
 }

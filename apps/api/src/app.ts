@@ -19,6 +19,9 @@ export function createApp() {
   const app = express();
 
   app.disable("x-powered-by");
+  // Weak ETags on every body, so an unchanged public list is answered with 304 and no body
+  // when the client sends its ETag back. This is Express's default, set here so it is not lost.
+  app.set("etag", "weak");
   // Needed for correct client IPs (rate limiting) behind reverse proxies. Set TRUST_PROXY to
   // the number of proxies in front of the API (2 for a Vercel rewrite in front of Render).
   app.set("trust proxy", env.TRUST_PROXY);
