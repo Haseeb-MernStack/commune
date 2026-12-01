@@ -9,12 +9,14 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { installErrorReporting } from "./lib/report";
 import { registerServiceWorker } from "./lib/pwa";
 import { armSoundUnlock } from "./lib/sound";
+import { loadAnalytics } from "./lib/analytics";
 import "@fontsource-variable/bricolage-grotesque";
 import "./styles/global.css";
 import "./styles/theme.css";
 import "./styles/skeleton.css";
 
 armSoundUnlock();
+loadAnalytics();
 
 const queryClient = new QueryClient({
   defaultOptions: {
