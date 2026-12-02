@@ -7,6 +7,10 @@ See the [README](../README.md#getting-started). In short: `docker compose up -d 
 
 If something fails, run `npm run doctor` first: it checks the Node version, `.env`, MongoDB and the API and web ports, and tells you how to fix each problem.
 
+## Shared components
+
+Before you build a menu, modal, avatar or loading placeholder for the web app, look in the [component catalogue](COMPONENTS.md). It lists the shared components in `apps/web/src/components`, their props and where they are used.
+
 ## Dev container / GitHub Codespaces
 
 `.devcontainer/` gives every contributor the same Node 22 + MongoDB setup with the editor extensions already
