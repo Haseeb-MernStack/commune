@@ -93,7 +93,12 @@ const toAuthor = (a: PopulatedAuthor) => ({
   plus: isPlusActive(a.plusUntil),
 });
 
-export function toPublicUser(u: UserLike): PublicUser {
+export interface PublicUserOptions {
+    /** Include emailVerified. Only for the signed-in person's own account. */
+    includeEmailVerified?: boolean;
+}
+
+export function toPublicUser(u: UserLike, options: PublicUserOptions = {}): PublicUser {
   return {
     id: u._id.toString(),
     username: handle(u.username),
@@ -101,9 +106,16 @@ export function toPublicUser(u: UserLike): PublicUser {
     avatarUrl: u.avatarUrl ?? null,
     role: u.role === "admin" ? "admin" : "user",
     plus: isPlusActive(u.plusUntil),
-    emailVerified: Boolean(u.emailVerified),
+    ...(options.includeEmailVerified
+              ? { emailVerified: Boolean(u.emailVerified) }
+              : {}),
     createdAt: u.createdAt.toISOString(),
   };
+}
+
+export interface ProfileDTOOptions extends PublicUserOptions {
+    /** Include banned. Only for admin requests. */
+    includeBanned?: boolean;
 }
 
 export function toProfileDTO(
@@ -112,12 +124,13 @@ export function toProfileDTO(
   followedByMe: boolean,
   connectionsHidden = false,
   blockKind: BlockKind | null = null,
+  options: ProfileDTOOptions = {},
 ): ProfileDTO {
   return {
-    ...toPublicUser(u),
+    ...toPublicUser(u, options),
     ...counts,
     followedByMe,
-    banned: Boolean(u.banned),
+    ...(options.includeBanned ? { banned: Boolean(u.banned) } : {}),
     connectionsHidden,
     blockKind,
   };

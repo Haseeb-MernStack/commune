@@ -39,7 +39,7 @@ async function issueSession(res: Response, user: Parameters<typeof toPublicUser>
   });
   setRefreshCookie(res, token);
   const body: AuthResponse = {
-    user: toPublicUser(user),
+    user: toPublicUser(user, { includeEmailVerified: true }),
     accessToken: signAccessToken(user._id.toString()),
   };
   return body;
