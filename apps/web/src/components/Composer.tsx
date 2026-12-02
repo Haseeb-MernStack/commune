@@ -248,7 +248,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
             className="btn btn-ghost"
             onClick={() => fileRef.current?.click()}
             disabled={upload.isPending}
-            aria-label="Attach an image"
+            aria-label="Attach a photo"
           >
             <Icon name="image" size={20} /> Photo
           </button>
