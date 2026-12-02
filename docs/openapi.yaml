@@ -62,6 +62,12 @@ tags:
     description: Find, create, join and leave communities, and read their posts and members. Requires sign-in.
   - name: Messages
     description: Direct messages between two people. Requires sign-in.
+  - name: Health
+    description: Check that the server and its database are running. No sign-in needed. Meant for uptime monitors.
+  - name: News and contact
+    description: The news headlines and the contact form. No sign-in needed.
+  - name: Push notifications
+    description: Turn browser notifications on and off, and choose which kinds you get. Requires sign-in.
   - name: Uploads
     description: Upload an image for a post or profile photo. Requires sign-in.
   - name: Users
@@ -1753,6 +1759,309 @@ paths:
                 error: Conversation not found
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Check that the server is running
+      description: |
+        Answers `{"status":"ok"}` while the server process is up. It does not look at the database, so it says nothing about whether the site can really serve people. Use `GET /health/ready` for that. It reveals no versions, paths or settings.
+
+        **Rate limit:** site-wide limit only.
+      security: []
+      responses:
+        "200":
+          description: The server is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: ok
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: getHealthReady
+      summary: Check that the server and database are ready
+      description: |
+        Checks that the database answers within 3 seconds. This is the route to point an uptime monitor at. It reveals no versions, paths or settings.
+
+        **Rate limit:** site-wide limit only.
+      security: []
+      responses:
+        "200":
+          description: The server and the database are working.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: ok
+        "503":
+          description: The database did not answer in time or is not connected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: degraded
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /news:
+    get:
+      tags: [News and contact]
+      operationId: listNews
+      summary: List the latest news headlines
+      description: |
+        Returns recent headlines on one topic, collected from news publishers. Anyone can call it, with or without signing in. Each item links to the publisher's own page.
+
+        The answer can be cached for 60 seconds by browsers and 10 minutes by shared caches such as a CDN. It carries a weak ETag, so a repeat request with `If-None-Match` gets 304 with no body while nothing has changed.
+
+        **Rate limit:** 60 requests per minute per IP address, on top of the site-wide limit.
+      security: []
+      parameters:
+        - name: topic
+          in: query
+          required: false
+          description: Which headlines to return.
+          schema:
+            type: string
+            enum: [top, world, technology, business, sport]
+            default: top
+      responses:
+        "200":
+          description: The headlines.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewsList"
+        "400":
+          description: The topic is not one of the allowed values.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: 'Invalid option: expected one of "top"|"world"|"technology"|"business"|"sport"'
+        "503":
+          description: The news publishers could not be reached and no recent copy is held.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: News is unavailable right now, try again in a few minutes.
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /contact:
+    post:
+      tags: [News and contact]
+      operationId: sendContactMessage
+      summary: Send a message to the site owners
+      description: |
+        Sends a message from the contact form. Anyone can call it, with or without signing in. The message is stored, and emailed to the site owners when the server has an address set for that.
+
+        The form has a hidden field called `website` that real people never fill in. If it has any value, the message is thrown away without a trace, but the answer still says it worked, so spam bots learn nothing. Leave it out.
+
+        **Rate limit:** 5 requests per hour per IP address. In addition, 5 messages per day per IP address and 30 per day for the whole site, on top of the site-wide limit. Going over any of them answers 429.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactRequest"
+            example:
+              name: Sam Rivera
+              email: sam@example.com
+              message: Hello, I found a typo on the About page.
+      responses:
+        "201":
+          description: The message was received.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResult"
+              example:
+                ok: true
+        "400":
+          description: A field is missing or not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Enter a valid email address
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /push/status:
+    get:
+      tags: [Push notifications]
+      operationId: getPushStatus
+      summary: Get your push notification settings
+      description: |
+        Tells the web app whether push notifications are set up on this server, gives it the public key the browser needs to subscribe, and returns the signed-in person's two preferences. Both preferences are on until the person turns them off.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The push settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /push/subscribe:
+    post:
+      tags: [Push notifications]
+      operationId: subscribePush
+      summary: Turn on push notifications for a device
+      description: |
+        Registers a browser to receive notifications while the site is closed. The `endpoint` and `keys` come from the browser's own push subscription (`PushManager.subscribe`).
+
+        Only the push services of the main browsers are accepted: Chrome and Edge (Google), Firefox, Safari and iPhone, and Edge on Windows. The address must be `https` with no port. If the same device was subscribed by another account, the subscription moves to this account. Each account keeps its 10 newest devices, and older ones are dropped.
+
+        **Rate limit:** 30 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushSubscribeRequest"
+            example:
+              endpoint: https://fcm.googleapis.com/fcm/send/example-device-id
+              keys:
+                p256dh: B3m9ylXYBebN4QCLRIfejaJbTIDDj0WeLYrO4IKETyRDhHAUnYglhLYM_YGRe8fNr8thBFy_hpO3eDs4nQrbgCM
+                auth: vvAfvx-5MAKaX3HLAUfr5p
+      responses:
+        "204":
+          description: The device will get notifications. There is no response body.
+        "400":
+          description: The endpoint is not from a supported push service, or a key is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This browser's push service is not supported
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: Push notifications are not set up on this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Push notifications are not set up
+  /push/unsubscribe:
+    post:
+      tags: [Push notifications]
+      operationId: unsubscribePush
+      summary: Turn off push notifications for a device
+      description: |
+        Removes a device's subscription from the signed-in person's account. Removing a device that is not subscribed is not an error.
+
+        **Rate limit:** 30 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushUnsubscribeRequest"
+            example:
+              endpoint: https://fcm.googleapis.com/fcm/send/example-device-id
+      responses:
+        "204":
+          description: The device is no longer subscribed. There is no response body.
+        "400":
+          description: The endpoint is missing or too long.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: "Invalid input: expected string, received undefined"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /push/preferences:
+    put:
+      tags: [Push notifications]
+      operationId: updatePushPreferences
+      summary: Choose which push notifications you get
+      description: |
+        Saves which kinds of notification the signed-in person wants on all of their devices: new messages, and social activity (likes, comments and new followers). Both values must be sent.
+
+        **Rate limit:** 30 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushPreferences"
+            example:
+              messages: true
+              social: false
+      responses:
+        "204":
+          description: The preferences are saved. There is no response body.
+        "400":
+          description: A value is missing or is not true or false.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: "Invalid input: expected boolean, received undefined"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /push/test:
+    post:
+      tags: [Push notifications]
+      operationId: sendTestPush
+      summary: Send yourself a test notification
+      description: |
+        Sends a test notification to all of the signed-in person's own devices, to check that push notifications work.
+
+        **Rate limit:** 3 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: The test notification was sent. There is no response body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: Push notifications are not set up on this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Push notifications are not set up
   /uploads:
     post:
       tags: [Uploads]
@@ -3671,3 +3980,98 @@ components:
           type: string
         message:
           $ref: "#/components/schemas/Message"
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+    NewsItem:
+      type: object
+      required: [id, title, link, source, publishedAt]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        link:
+          type: string
+          description: The address of the article on the publisher's site.
+        source:
+          type: string
+          description: The name of the publisher.
+        publishedAt:
+          type: string
+          format: date-time
+    NewsList:
+      type: array
+      items:
+        $ref: "#/components/schemas/NewsItem"
+    ContactRequest:
+      type: object
+      required: [name, email, message]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+        email:
+          type: string
+          format: email
+          maxLength: 120
+        message:
+          type: string
+          minLength: 10
+          maxLength: 2000
+        website:
+          type: string
+          maxLength: 200
+          description: A hidden spam trap. Leave it out. If it has any value the message is thrown away, and the answer still says it worked.
+    PushPreferences:
+      type: object
+      required: [messages, social]
+      properties:
+        messages:
+          type: boolean
+          description: Notify about new direct messages.
+        social:
+          type: boolean
+          description: Notify about likes, comments and new followers.
+    PushStatus:
+      type: object
+      required: [enabled, publicKey, preferences]
+      properties:
+        enabled:
+          type: boolean
+          description: False when the server has no push keys. The web app hides the feature then.
+        publicKey:
+          type: [string, "null"]
+          description: The public key a browser needs to subscribe. Null when push notifications are not set up.
+        preferences:
+          $ref: "#/components/schemas/PushPreferences"
+    PushSubscribeRequest:
+      type: object
+      required: [endpoint, keys]
+      properties:
+        endpoint:
+          type: string
+          maxLength: 600
+          description: The address of the browser's push service. It must be `https` with no port, on one of the supported services.
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh:
+              type: string
+              pattern: "^[A-Za-z0-9_-]{60,120}$"
+            auth:
+              type: string
+              pattern: "^[A-Za-z0-9_-]{16,40}$"
+    PushUnsubscribeRequest:
+      type: object
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          maxLength: 600
