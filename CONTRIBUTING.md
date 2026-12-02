@@ -9,6 +9,12 @@ New to open source? Start with the [first-contribution walkthrough](docs/FIRST_C
 4. Run `npm run typecheck`, `npm test` and `npm run lint` before opening a pull request. `npm run format` tidies the formatting. See [docs/TESTING.md](docs/TESTING.md) for how to run every kind of test.
 5. Open a PR describing what changed and why. The pull request template lists what to check.
 
+### Draft pull requests
+
+Open a pull request as a **draft** only while the work is still in progress. Drafts are not reviewed. When the checks pass and you are happy with it, click **Ready for review**.
+
+To keep the list easy to follow for new contributors, a draft or a pull request with failing checks and no activity for 7 days is closed with a note. Closing never loses your work: you can reopen it at any time.
+
 ## Issue labels
 
 Pick an issue by its labels. Start with `good first issue`, comment on the issue to claim it, and ask questions in the issue. Every label in the repo is listed below.
