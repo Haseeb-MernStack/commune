@@ -36,3 +36,40 @@ npx playwright test --ui        # watch it step by step
 The tests live in `e2e/`. Keep them few and stable: one test that proves a visitor can join, post, sign out and sign
 back in catches more breakage than twenty small ones. In CI they run in the **E2E** workflow and attach a report
 (screenshots and a trace) when something fails.
+
+## Troubleshooting
+
+### MongoDB is not running, or `MONGODB_URI` is wrong
+
+If the API cannot connect to the database (for example `MongooseServerSelectionError` or `ECONNREFUSED 127.0.0.1:27017`):
+
+- Start the local database with `docker compose up -d mongo` (see `docker-compose.yml`).
+- Check that it answers: `docker compose exec mongo mongosh --eval "db.runCommand({ ping: 1 })"`.
+- Check `apps/api/.env`: the default from `.env.example` is `MONGODB_URI=mongodb://localhost:27017/commune`. Do not wrap the value in quotes and do not leave trailing spaces.
+- Restart `npm run dev` after changing `.env`.
+
+### Missing `.env`
+
+- Copy the example file: `cp .env.example apps/api/.env`, then fill in the values you need. Without it the API starts with missing configuration.
+- Never commit `.env`; it holds secrets.
+
+### A port is already in use
+
+If you see `EADDRINUSE` for port 4000 (API) or 5173 (web):
+
+- On macOS/Linux, find the process with `lsof -i :4000` (or `:5173`) and stop it with `kill <PID>`.
+- On Windows PowerShell, find it with `Get-Process -Id (Get-NetTCPConnection -LocalPort 4000).OwningProcess` and stop it with `Stop-Process -Id <PID>`.
+- Or change `PORT` in `apps/api/.env` and restart.
+
+### Windows / PowerShell differences
+
+- Run the commands in PowerShell, not `cmd`. `cp` works in PowerShell as an alias for `Copy-Item`.
+- To set an environment variable for one command, PowerShell uses `$env:PORT=4001; npm run dev`, while macOS/Linux use `PORT=4001 npm run dev`.
+- Keep line endings as LF. On Windows, `git config --global core.autocrlf true` avoids line-ending noise in diffs.
+- Use `docker compose` (v2), not the older `docker-compose`.
+
+### Wrong Node version
+
+- This project needs Node 22 (see `.nvmrc`). Check with `node --version`.
+- With nvm, run `nvm install` then `nvm use`. With nvm-windows, run `nvm install 22` then `nvm use 22`.
+- After switching to another Node major version, run `npm install` again.
