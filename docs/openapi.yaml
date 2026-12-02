@@ -264,6 +264,7 @@ paths:
 
         This route has no limit of its own beyond the site-wide limit.
       security:
+        - {}
         - refreshCookie: []
       responses:
         "204":
