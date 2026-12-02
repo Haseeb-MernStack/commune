@@ -367,6 +367,7 @@ See `apps/api/src/routes/index.ts` for the full list.
 | [Scaling](docs/SCALING.md) | Preparing for traffic spikes |
 | [Content Security Policy](docs/CSP.md) | Report-only CSP rollout |
 | [Backups](docs/BACKUPS.md) | Database backups |
+| [Database](docs/DATABASE.md) | Collections, fields, indexes and retention |
 | [Development](docs/DEVELOPMENT.md) | Working on the code |
 | [First contribution](docs/FIRST_CONTRIBUTION.md) | Your first pull request, step by step. |
 | [Testing](docs/TESTING.md) | How to run unit, component and end-to-end tests, and what CI checks |
