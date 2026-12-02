@@ -66,20 +66,20 @@ Run locally with `MONGODB_URI` pointed at Atlas:
 npm run make-admin -w @commune/api -- you@example.com
 ```
 
-## Lowercase usernames (one-time step)
+## Database migrations
 
-Usernames are always lowercase (`@sam_dev`, never `@Sam_Dev`). New accounts are saved that way, and
-the site already shows older accounts in lowercase and sends addresses like `/u/Sam` to `/u/sam`.
-To also fix the saved data, run the migration once against your production database:
+Pending migrations in `apps/api/src/migrations/` run in numbered order and are recorded in the
+`migrations` collection so each one runs once:
 
 ```bash
-# Shows what would change. Nothing is written.
-npm run lowercase-usernames -w @commune/api
+# Dry run: lists pending migrations. Nothing is written.
+npm run migrate -w @commune/api
 
-# Makes the change. Safe to run again.
-npm run lowercase-usernames -w @commune/api -- --apply
+# Applies pending migrations in order (with an expiring lock to prevent concurrent runs).
+npm run migrate -w @commune/api -- --apply
 ```
 
+The first migration (`0001-lowercase-usernames`) lowers any older mixed-case usernames in place.
 It cannot create a duplicate, because usernames were already unique ignoring case.
 
 ## Troubleshooting
