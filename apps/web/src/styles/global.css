@@ -31,7 +31,7 @@
     --bg: #141412;
     --surface: #1d1d1a;
     --text: #efede6;
-    --muted: #9a978d;
+    --muted: #b0aa9e;
     --border: #2c2b27;
     --accent: #4fb89c;
     --accent-hover: #6cc9b0;
@@ -1860,7 +1860,7 @@ video {
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --muted: #a6a398;
+    --muted: #b0aa9e;
   }
 }
 
