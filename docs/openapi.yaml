@@ -68,6 +68,10 @@ tags:
     description: The news headlines and the contact form. No sign-in needed.
   - name: Push notifications
     description: Turn browser notifications on and off, and choose which kinds you get. Requires sign-in.
+  - name: Billing and payments
+    description: |
+      Commune Plus billing, buying a paid post, creator insights (Plus only), and the webhook that the
+      payment provider calls. The earnings summary is under Users, at `GET /users/me/earnings`.
   - name: Uploads
     description: Upload an image for a post or profile photo. Requires sign-in.
   - name: Users
@@ -2062,6 +2066,297 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: Push notifications are not set up
+  /billing:
+    get:
+      tags: [Billing and payments]
+      operationId: getBilling
+      summary: Get your Commune Plus subscription
+      description: |
+        Returns the signed-in person's Commune Plus status: whether Plus is active, when access ends, whether the subscription was cancelled, and whether the last renewal payment failed. It also says whether payments are set up on this server at all (`available`).
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The subscription status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Billing"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /billing/checkout:
+    post:
+      tags: [Billing and payments]
+      operationId: startPlusCheckout
+      summary: Start buying Commune Plus
+      description: |
+        Starts a Commune Plus purchase. The answer holds a `url` for the payment provider's checkout page: send the person's browser there. Nothing is charged by this call itself. Plus is switched on afterwards, when the provider confirms the payment (see `POST /webhooks/lemonsqueezy`).
+
+        A person who already has an active Plus subscription that is not cancelled cannot buy it again. A cancelled subscription can be bought again while the paid period is still running.
+
+        On a development server that uses mock payments, nothing is charged: Plus is switched on straight away and the `url` points back to the site.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address. In addition, 10 checkouts per hour and 30 per day per account. These daily and hourly counts are shared with `POST /posts/{id}/checkout`. All of this is on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The address of the checkout page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutUrl"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: The account no longer exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "409":
+          description: The person already has Commune Plus.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You already have Commune Plus
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: The payment provider could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Payments are unavailable right now, try again later
+        "503":
+          description: Commune Plus is not set up on this server, or the payment provider is not open to real payments yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Commune Plus isn't available yet
+  /billing/portal:
+    post:
+      tags: [Billing and payments]
+      operationId: openBillingPortal
+      summary: Open the payment provider's customer portal
+      description: |
+        Returns a `url` for the payment provider's customer portal, where the person can update their card or cancel the subscription. It needs an existing subscription.
+
+        On a development server that uses mock payments, this call cancels the mock subscription and the `url` points back to the site.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address. In addition, 10 per hour and 30 per day per account (this count is separate from the checkout count). All of this is on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The address of the customer portal.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutUrl"
+        "400":
+          description: The person has no subscription.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You don't have a subscription
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: The payment provider could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Billing portal is unavailable right now, try again later
+  /insights:
+    get:
+      tags: [Billing and payments]
+      operationId: getInsights
+      summary: Get your creator insights
+      description: |
+        Returns numbers about the signed-in person's own posts and followers: totals, views per day for the last 30 days, and their five most viewed posts. Commune Plus only.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The insights.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Insights"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person does not have an active Commune Plus subscription.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Commune Plus is required
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/checkout:
+    post:
+      tags: [Billing and payments]
+      operationId: startPostCheckout
+      summary: Start buying a paid post
+      description: |
+        Starts the purchase of one paid post. The answer holds a `url` for the payment provider's checkout page: send the person's browser there. The post is unlocked afterwards, when the provider confirms the payment (see `POST /webhooks/lemonsqueezy`). A free post, your own post, and a post you have already unlocked cannot be bought.
+
+        On a development server that uses mock payments, nothing is charged and the post is unlocked straight away.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address. In addition, 10 checkouts per hour and 30 per day per account, shared with `POST /billing/checkout`. All of this is on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The address of the checkout page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutUrl"
+        "400":
+          description: The id is not valid, the post is free, or the post is your own.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This post is free
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "409":
+          description: The person has already unlocked this post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You have already unlocked this post
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: The payment provider could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Payments are unavailable right now, try again later
+        "503":
+          description: Payments are not set up on this server, or the payment provider is not open to real payments yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Payments are not set up yet
+  /webhooks/lemonsqueezy:
+    post:
+      tags: [Billing and payments]
+      operationId: receiveLemonSqueezyWebhook
+      summary: Receive a payment event from Lemon Squeezy
+      description: |
+        Called by the payment provider, Lemon Squeezy, after a payment event. It is not meant to be called by people or by the web app. A call is accepted only if it carries a valid `X-Signature` header: the provider signs the exact request body with a shared secret (HMAC-SHA256, written as hex text).
+
+        Events that change things: a paid order unlocks a post for the buyer and records the sale for the creator (`order_created`), a refund removes the purchase and the sale (`order_refunded`), and every `subscription_*` event updates the person's Commune Plus status. Every other event is accepted and ignored, and so are test-mode events when the server does not accept test payments. These answer 200, so that the provider does not keep trying again.
+
+        The request body can be up to 200 KB. Only the fields shown in the example are read.
+
+        **Rate limit:** site-wide limit only, counted by the sender's IP address.
+      security:
+        - lemonSqueezySignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LemonSqueezyEvent"
+              example:
+                meta:
+                  event_name: order_created
+                  test_mode: false
+                  custom_data:
+                    user_id: 665f1d7ab0e4a1d2c3b4a111
+                    post_id: 665f1d7ab0e4a1d2c3b4a600
+                data:
+                  id: "1234567"
+                  type: orders
+                  attributes:
+                    status: paid
+                    subtotal: 500
+                    discount_total: 0
+                    currency: USD
+      responses:
+        "200":
+          description: The event was received, and either handled or deliberately ignored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookReceipt"
+              example:
+                received: true
+        "400":
+          description: The body is not valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid JSON
+        "401":
+          description: The signature is missing or does not match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid signature
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: Payments through Lemon Squeezy are not set up on this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Payments are not configured
   /uploads:
     post:
       tags: [Uploads]
@@ -3036,6 +3331,13 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
 components:
   securitySchemes:
+    lemonSqueezySignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: |
+        Used only by the payment provider. The hex HMAC-SHA256 of the raw request body, made with the
+        shared webhook secret. It is not something an app or a person can create.
     bearerAuth:
       type: http
       scheme: bearer
@@ -4075,3 +4377,153 @@ components:
         endpoint:
           type: string
           maxLength: 600
+    CheckoutUrl:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          description: The address to send the person's browser to.
+    Billing:
+      type: object
+      required:
+        [
+          plus,
+          plusUntil,
+          cancelled,
+          status,
+          renewsAt,
+          endsAt,
+          pastDue,
+          testMode,
+          priceLabel,
+          available,
+        ]
+      properties:
+        plus:
+          type: boolean
+          description: The person has Commune Plus right now.
+        plusUntil:
+          type: [string, "null"]
+          format: date-time
+          description: When Plus access ends, including any grace period after a failed renewal. Null if the person never subscribed.
+        cancelled:
+          type: boolean
+          description: The subscription was cancelled. Access continues until `plusUntil`, then stops.
+        status:
+          type: [string, "null"]
+          description: The subscription's status as reported by the payment provider. Null if the person never subscribed.
+        renewsAt:
+          type: [string, "null"]
+          format: date-time
+          description: The next charge, or the end of the paid period. Null if the person never subscribed.
+        endsAt:
+          type: [string, "null"]
+          format: date-time
+        pastDue:
+          type: boolean
+          description: The last renewal payment failed and the card needs updating.
+        testMode:
+          type: boolean
+          description: This server accepts test-mode payments, so nothing real is charged.
+        priceLabel:
+          type: string
+          description: The price text set in the server's settings, for example "$5 / month".
+        available:
+          type: boolean
+          description: False when payments are not set up on this server.
+    Insights:
+      type: object
+      required: [totals, daily, topPosts]
+      properties:
+        totals:
+          type: object
+          required: [posts, views, likes, comments, followers, newFollowers30d]
+          properties:
+            posts:
+              type: integer
+            views:
+              type: integer
+            likes:
+              type: integer
+            comments:
+              type: integer
+            followers:
+              type: integer
+            newFollowers30d:
+              type: integer
+              description: New followers in the last 30 days.
+        daily:
+          type: array
+          description: One entry for each of the last 30 days (UTC), oldest first.
+          items:
+            type: object
+            required: [day, views]
+            properties:
+              day:
+                type: string
+                format: date
+              views:
+                type: integer
+        topPosts:
+          type: array
+          description: The five most viewed posts, most viewed first.
+          items:
+            type: object
+            required: [id, content, views, likes, comments, createdAt]
+            properties:
+              id:
+                type: string
+              content:
+                type: string
+                description: The first 120 characters of the post.
+              views:
+                type: integer
+              likes:
+                type: integer
+              comments:
+                type: integer
+              createdAt:
+                type: string
+                format: date-time
+    LemonSqueezyEvent:
+      type: object
+      description: An event from Lemon Squeezy. Only the fields named here are read.
+      properties:
+        meta:
+          type: object
+          properties:
+            event_name:
+              type: string
+              description: For example `order_created`, `order_refunded` or `subscription_updated`.
+            test_mode:
+              type: boolean
+            custom_data:
+              type: object
+              description: Values this server attached when it created the checkout.
+              properties:
+                user_id:
+                  type: string
+                post_id:
+                  type: string
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+            type:
+              type: string
+            attributes:
+              type: object
+              additionalProperties: true
+    WebhookReceipt:
+      type: object
+      required: [received]
+      properties:
+        received:
+          type: boolean
+          const: true
+        ignored:
+          type: string
+          enum: [test_mode]
+          description: Present when the event was a test-mode event and the server does not accept those.
