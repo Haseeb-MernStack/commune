@@ -9,6 +9,16 @@ New to open source? Start with the [first-contribution walkthrough](docs/FIRST_C
 4. Run `npm run typecheck`, `npm test` and `npm run lint` before opening a pull request. `npm run format` tidies the formatting. See [docs/TESTING.md](docs/TESTING.md) for how to run every kind of test.
 5. Open a PR describing what changed and why. The pull request template lists what to check.
 
+### Draft pull requests
+
+Open a pull request as a **draft** only while the work is still in progress. Drafts are not reviewed. When the checks pass and you are happy with it, click **Ready for review**.
+
+To keep the list easy to follow for new contributors, a draft or a pull request with failing checks and no activity for 7 days is closed with a note. Closing never loses your work: you can reopen it at any time.
+
+## Pre-commit hook
+
+`npm install` sets up a Git hook (husky) that runs Prettier and ESLint on the files you staged, every time you commit, and fixes what it can. If it reports an error it cannot fix, correct it and commit again. The hook does nothing when the `CI` environment variable is set. In an emergency you can skip it with `git commit --no-verify`, but CI will still check your pull request.
+
 ## Issue labels
 
 Pick an issue by its labels. Start with `good first issue`, comment on the issue to claim it, and ask questions in the issue. Every label in the repo is listed below.
@@ -44,6 +54,7 @@ Pick an issue by its labels. Start with `good first issue`, comment on the issue
 - TypeScript strict mode everywhere.
 - Validation schemas live in `packages/shared` so web and API stay in sync.
 - Controllers stay thin; business logic goes in `apps/api/src/services`.
+- - Adding a model? Follow the [new-model checklist](docs/DATABASE.md#adding-a-new-model) in the database guide.
 - Pull request titles follow Conventional Commits (`feat: add hashtags`, `fix(api): stop duplicates`). They become the commit message and drive the changelog and version number; a check enforces it. See [docs/RELEASING.md](docs/RELEASING.md).
 
 ## Community
