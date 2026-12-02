@@ -60,6 +60,8 @@ tags:
       read and write comments. Comments are a part of this group. Requires sign-in.
   - name: Communities
     description: Find, create, join and leave communities, and read their posts and members. Requires sign-in.
+  - name: Messages
+    description: Direct messages between two people. Requires sign-in.
   - name: Uploads
     description: Upload an image for a post or profile photo. Requires sign-in.
   - name: Users
@@ -1504,6 +1506,253 @@ paths:
                 error: Community not found
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /messages:
+    get:
+      tags: [Messages]
+      operationId: listConversations
+      summary: List your conversations
+      description: |
+        Returns your direct-message conversations, the one with the latest message first, up to 50. This list is not paged. Conversations with banned accounts, and with people you have blocked, are left out. Each one carries the other person, a preview of the last message, and how many messages you have not read.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Up to 50 conversations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages/unread-count:
+    get:
+      tags: [Messages]
+      operationId: getUnreadConversationCount
+      summary: Count conversations with unread messages
+      description: |
+        Returns how many of your conversations have at least one message you have not read. The count is of conversations, not of messages. The web app uses it for the badge on the Messages link.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The number of conversations with unread messages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadCount"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages/with/{username}:
+    post:
+      tags: [Messages]
+      operationId: startConversation
+      summary: Send a message to a person
+      description: |
+        Sends a message to a person. If you have no conversation with them yet, one is created. If you do, the message is added to it. The answer holds the conversation's id, so use `POST /messages/{id}` for later replies.
+
+        You cannot message yourself, a banned account, or a person who has blocked you. If you have blocked the person, you must unblock them first. The error for a block by the other person is deliberately vague and does not mention blocking.
+
+        The path looks like `POST /messages/{id}/read`, so a username such as `read` could be mistaken
+        for a conversation id. The server checks this route first, so the username always wins. A real
+        conversation id is 24 letters and numbers, so it can never be the word `with`. The API
+        linter reports the two paths as ambiguous for this reason. It is expected.
+
+        **Rate limit:** 20 requests per hour per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+            example:
+              text: Hi Sam, are you coming on Friday?
+      responses:
+        "201":
+          description: The message was sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartConversationResponse"
+        "400":
+          description: The message is empty or too long, or the person is you.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can't message yourself
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, the other account is banned, the other person has blocked you, or you have blocked them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Unblock this person to message them
+        "404":
+          description: No person has that username.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages/{id}:
+    get:
+      tags: [Messages]
+      operationId: getMessages
+      summary: Read the messages in a conversation
+      description: |
+        Returns the messages in one of your conversations, 30 at a time by default, the newest page first. Inside a page the messages are in order, oldest first. To get older messages, send the `nextCursor` from the previous answer as `cursor`.
+
+        When you leave out `cursor` (the first request), the answer also carries the `conversation` itself, and opening the newest page marks the conversation as read for you.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+        - name: cursor
+          in: query
+          required: false
+          description: The `nextCursor` from the previous page. Leave it out to get the newest messages. A time in ISO 8601 format is still accepted from older versions of the web app.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: How many messages to return per page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 30
+      responses:
+        "200":
+          description: One page of messages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessagePage"
+        "400":
+          description: The cursor or limit is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No conversation has that id, or you are not one of its two people. The answer is the same in both cases on purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Conversation not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Messages]
+      operationId: sendMessage
+      summary: Reply in a conversation
+      description: |
+        Sends a message in a conversation you already have. Messages are plain text, 1 to 1,000 characters. The other person gets it live if they are on the site, and a push notification if they have turned those on.
+
+        **Rate limit:** 60 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+            example:
+              text: Yes, see you there.
+      responses:
+        "201":
+          description: The message was sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          description: The message is empty or too long.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Write a message
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, the other account is banned, the other person has blocked you, or you have blocked them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can't message this account
+        "404":
+          description: No conversation has that id, or you are not one of its two people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Conversation not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages/{id}/read:
+    post:
+      tags: [Messages]
+      operationId: markConversationRead
+      summary: Mark a conversation as read
+      description: |
+        Marks a conversation as read for you, and tells the other person's open tabs that you have seen their messages. Calling it when nothing is unread changes nothing. The web app calls it when someone is looking at a conversation.
+
+        **Rate limit:** 300 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+      responses:
+        "204":
+          description: The conversation is marked as read. There is no response body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No conversation has that id, or you are not one of its two people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Conversation not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /uploads:
     post:
       tags: [Uploads]
@@ -2575,6 +2824,14 @@ components:
         type: string
         pattern: "^[a-z0-9_]{3,24}$"
       example: bookclub
+    ConversationId:
+      name: id
+      in: path
+      required: true
+      description: The conversation's id.
+      schema:
+        type: string
+      example: 665f1d7ab0e4a1d2c3b4a800
   responses:
     SignedIn:
       description: |
@@ -3334,3 +3591,83 @@ components:
         nextCursor:
           type: [string, "null"]
           description: The `cursor` to send for the next page, or null when there are no more members.
+    SendMessageRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    Message:
+      type: object
+      required: [id, conversationId, senderId, text, createdAt]
+      properties:
+        id:
+          type: string
+        conversationId:
+          type: string
+        senderId:
+          type: string
+        text:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    Conversation:
+      type: object
+      description: A conversation between the signed-in person and one other person.
+      required: [id, other, lastMessage, lastMessageAt, unread, seenByOther]
+      properties:
+        id:
+          type: string
+        other:
+          $ref: "#/components/schemas/UserSummary"
+        lastMessage:
+          type: [object, "null"]
+          description: A preview of the latest message, cut to 120 characters. Null when there are no messages.
+          required: [text, senderId, createdAt]
+          properties:
+            text:
+              type: string
+            senderId:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+        lastMessageAt:
+          type: string
+          format: date-time
+        unread:
+          type: integer
+          description: How many messages the signed-in person has not read.
+        seenByOther:
+          type: boolean
+          description: True when the other person has read everything and the latest message is yours.
+    ConversationList:
+      type: array
+      items:
+        $ref: "#/components/schemas/Conversation"
+    MessagePage:
+      type: object
+      description: A page of messages. The `conversation` field is present only on the first request, when no `cursor` was sent.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: The messages on this page, oldest first.
+          items:
+            $ref: "#/components/schemas/Message"
+        nextCursor:
+          type: [string, "null"]
+          description: The `cursor` to send for older messages, or null when there are no more.
+        conversation:
+          $ref: "#/components/schemas/Conversation"
+    StartConversationResponse:
+      type: object
+      required: [conversationId, message]
+      properties:
+        conversationId:
+          type: string
+        message:
+          $ref: "#/components/schemas/Message"
