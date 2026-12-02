@@ -322,7 +322,7 @@ All routes are under `/api`.
 | Admin | Reports, user moderation and the error log |
 | Operations | `GET /health`, `GET /health/ready`, `POST /client-errors` |
 
-See `apps/api/src/routes/index.ts` for the full list.
+The full reference, with every route's sign-in rules, request and response formats and rate limits, is in [docs/openapi.yaml](docs/openapi.yaml). The routes themselves are in `apps/api/src/routes/index.ts`.
 
 ## Roadmap
 
@@ -354,6 +354,7 @@ See `apps/api/src/routes/index.ts` for the full list.
 | Guide | Topic |
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md) | How the pieces fit together |
+| [API reference](docs/openapi.yaml) | Every route, in OpenAPI format |
 | [Deployment](docs/DEPLOYMENT.md) | Vercel, MongoDB Atlas and environment variables |
 | [Real time](docs/REALTIME.md) | The Socket.IO service and how to deploy it |
 | [Push notifications](docs/PUSH.md) | VAPID keys, browsers and iPhone |
