@@ -160,3 +160,29 @@ describe("PostCard sharing", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Link copied");
   });
 });
+
+describe("PostCard counts", () => {
+  it("shows large like and comment counts in a short form with the exact number kept", () => {
+    renderPost(makePost({ likeCount: 1534, commentCount: 2_100_000 }));
+
+    expect(screen.getByText("1.5K likes")).toBeInTheDocument();
+    expect(screen.getByText("1,534 likes")).toHaveClass("sr-only");
+    expect(screen.getByText("1,534 likes").closest("strong")).toHaveAttribute(
+      "title",
+      "1,534 likes",
+    );
+
+    const comments = screen.getByRole("link", { name: "2,100,000 comments" });
+    expect(comments).toHaveTextContent("2.1M comments");
+    expect(comments).toHaveAttribute("title", "2,100,000 comments");
+  });
+
+  it("keeps small counts exact and uses the singular for one", () => {
+    renderPost(makePost({ likeCount: 1, commentCount: 1 }));
+    expect(screen.getAllByText("1 like")).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "1 comment" })).toHaveTextContent("1 comment");
+
+    renderPost(makePost({ id: "post-2", likeCount: 999, commentCount: 0 }));
+    expect(screen.getAllByText("999 likes")).toHaveLength(2);
+  });
+});
