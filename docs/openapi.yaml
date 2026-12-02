@@ -38,6 +38,11 @@ info:
     Many routes have a tighter limit of their own, which is stated in the route description. When a
     limit is reached the API answers with status 429.
 
+    ## Search engines
+
+    API answers are not meant to be indexed. They carry an `X-Robots-Tag` header that tells search
+    engines to keep them out of their indexes.
+
     All data in the examples is made up.
   license:
     name: MIT
