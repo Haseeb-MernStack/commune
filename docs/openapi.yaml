@@ -58,6 +58,8 @@ tags:
     description: |
       Create, read, edit and delete posts, like and save them, pin one to your profile, report one, and
       read and write comments. Comments are a part of this group. Requires sign-in.
+  - name: Communities
+    description: Find, create, join and leave communities, and read their posts and members. Requires sign-in.
   - name: Uploads
     description: Upload an image for a post or profile photo. Requires sign-in.
   - name: Users
@@ -1216,6 +1218,292 @@ paths:
                 error: Comment not found
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /communities:
+    get:
+      tags: [Communities]
+      operationId: listCommunities
+      summary: List communities
+      description: |
+        Returns up to 30 communities, the ones with the most members first. This list is not paged. Use `q` to look for text in a community's address or name (capital letters do not matter), or `mine=1` to list only the communities you belong to.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Text to look for in the community's address or name. At most 30 characters.
+          schema:
+            type: string
+            maxLength: 30
+          example: book
+        - name: mine
+          in: query
+          required: false
+          description: Send `1` to list only the communities you belong to.
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "200":
+          description: Up to 30 communities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommunityList"
+        "400":
+          description: A query value is not valid, for example `q` is longer than 30 characters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: "Too big: expected string to have <=30 characters"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Communities]
+      operationId: createCommunity
+      summary: Create a community
+      description: |
+        Creates a community. You become its owner and its first member. The `slug` is the community's address and cannot be changed later. It must be 3 to 24 letters, numbers or underscores, and capital letters are turned into lowercase.
+
+        An account can create up to 5 communities, or up to 20 with Commune Plus.
+
+        **Rate limit:** 10 requests per hour per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommunityRequest"
+            example:
+              slug: bookclub
+              name: Book Club
+              description: A place to talk about what we are reading.
+      responses:
+        "201":
+          description: The community was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Community"
+        "400":
+          description: The address, name or description is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Name needs at least 3 characters
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account already has the most communities it may create, or it is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can create up to 5 communities. Commune Plus raises this to 20.
+        "409":
+          description: Another community already uses that address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: That community address is already taken
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /communities/{slug}:
+    get:
+      tags: [Communities]
+      operationId: getCommunity
+      summary: Get one community
+      description: |
+        Returns one community, and whether the signed-in person belongs to it.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommunitySlug"
+      responses:
+        "200":
+          description: The community.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Community"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No community has that address. An address that is not valid is answered the same way.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /communities/{slug}/posts:
+    get:
+      tags: [Communities]
+      operationId: listCommunityPosts
+      summary: List the posts in a community
+      description: |
+        Returns the posts made in a community, newest first, one page at a time. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommunitySlug"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: The cursor or limit is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No community has that address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /communities/{slug}/members:
+    get:
+      tags: [Communities]
+      operationId: listCommunityMembers
+      summary: List the members of a community
+      description: |
+        Returns the people in a community, one page at a time. The owner comes first, on the first page only. Everyone else follows, newest member first. Accounts that have been banned, and people you have blocked, are left out, so a page can hold fewer people than `limit`. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommunitySlug"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of members.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommunityMemberPage"
+        "400":
+          description: The cursor or limit is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No community has that address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /communities/{slug}/join:
+    post:
+      tags: [Communities]
+      operationId: joinCommunity
+      summary: Join a community
+      description: |
+        Makes the signed-in person a member. Joining a community you already belong to is not an error: nothing changes and the answer is the same.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommunitySlug"
+      responses:
+        "204":
+          description: You are a member. There is no response body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No community has that address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      tags: [Communities]
+      operationId: leaveCommunity
+      summary: Leave a community
+      description: |
+        Removes the signed-in person from a community. Leaving a community you do not belong to is not an error: nothing changes and the answer is the same. The owner cannot leave their own community.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommunitySlug"
+      responses:
+        "204":
+          description: You are no longer a member. There is no response body.
+        "400":
+          description: The person is the owner of the community.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Owners can't leave their own community
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No community has that address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /uploads:
     post:
       tags: [Uploads]
@@ -2278,6 +2566,15 @@ components:
         type: string
         enum: [all, following]
         default: all
+    CommunitySlug:
+      name: slug
+      in: path
+      required: true
+      description: The community's address, in lowercase.
+      schema:
+        type: string
+        pattern: "^[a-z0-9_]{3,24}$"
+      example: bookclub
   responses:
     SignedIn:
       description: |
@@ -2972,3 +3269,68 @@ components:
         ok:
           type: boolean
           const: true
+    CreateCommunityRequest:
+      type: object
+      required: [slug, name]
+      properties:
+        slug:
+          type: string
+          pattern: "^[a-z0-9_]{3,24}$"
+          description: The community's address. Capital letters are turned into lowercase. It cannot be changed later.
+        name:
+          type: string
+          minLength: 3
+          maxLength: 40
+        description:
+          type: string
+          maxLength: 280
+          default: ""
+    Community:
+      type: object
+      required: [id, slug, name, description, memberCount, joinedByMe, myRole, createdAt]
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        memberCount:
+          type: integer
+        joinedByMe:
+          type: boolean
+          description: The signed-in person is a member.
+        myRole:
+          type: [string, "null"]
+          enum: [owner, member, null]
+          description: "`owner` for the person who created the community, `member` for everyone else who joined, or null if the signed-in person is not a member."
+        createdAt:
+          type: string
+          format: date-time
+    CommunityList:
+      type: array
+      items:
+        $ref: "#/components/schemas/Community"
+    CommunityMember:
+      description: A member of a community, as seen by the signed-in viewer.
+      allOf:
+        - $ref: "#/components/schemas/FollowListItem"
+        - type: object
+          required: [role]
+          properties:
+            role:
+              type: string
+              enum: [owner, member]
+    CommunityMemberPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CommunityMember"
+        nextCursor:
+          type: [string, "null"]
+          description: The `cursor` to send for the next page, or null when there are no more members.
