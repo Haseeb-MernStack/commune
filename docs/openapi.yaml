@@ -15,8 +15,8 @@ info:
 
     ## Signing in
 
-    Routes marked with a padlock need an access token. Get one from `POST /auth/login`, `POST /auth/register`
-    or `POST /auth/google`, then send it on every request:
+    Routes that list `bearerAuth` under Security need an access token. Get one from `POST /auth/login`,
+    `POST /auth/register` or `POST /auth/google`, then send it on every request:
 
     ```
     Authorization: Bearer <access token>
