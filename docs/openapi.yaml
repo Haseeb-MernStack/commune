@@ -50,10 +50,22 @@ tags:
     description: |
       Create an account, sign in and out, keep a session alive, verify an email address and reset a
       password. None of these routes need an access token, except `POST /auth/resend-verification`.
+  - name: Public
+    description: |
+      Pages that do not need sign-in: the latest and trending posts, and the link-preview pages that chat
+      apps and social sites read.
+  - name: Posts
+    description: |
+      Create, read, edit and delete posts, like and save them, pin one to your profile, report one, and
+      read and write comments. Comments are a part of this group. Requires sign-in.
+  - name: Uploads
+    description: Upload an image for a post or profile photo. Requires sign-in.
   - name: Users
     description: |
       Accounts and profiles: your own account, privacy, photo allowance, data export and deletion, other
       people's profiles, following, and muting or blocking. Requires sign-in.
+  - name: Notifications
+    description: Likes, comments and new followers. Requires sign-in.
   - name: Search
     description: Find people and posts. Requires sign-in.
 paths:
@@ -376,6 +388,973 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /public/posts:
+    get:
+      tags: [Public]
+      operationId: listPublicPosts
+      summary: List the latest public posts
+      description: |
+        Returns the newest free posts, one page at a time, for visitors who are not signed in. Paid posts are left out completely, not even as teasers. Nothing in the answer depends on who is asking, so `likedByMe` and `bookmarkedByMe` are always false. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        The answer can be cached for 30 seconds by browsers and 60 seconds by shared caches. It carries a weak ETag, so a repeat request with `If-None-Match` gets 304 with no body while nothing has changed.
+
+        **Rate limit:** 60 requests per minute per IP address, on top of the site-wide limit.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+              example:
+                items:
+                  - id: 665f1d7ab0e4a1d2c3b4a600
+                    content: My sourdough starter finally doubled overnight.
+                    imageUrl: null
+                    author:
+                      id: 665f1c2ab0e4a1d2c3b4a5f6
+                      username: sam
+                      avatarUrl: null
+                      plus: false
+                    likeCount: 3
+                    commentCount: 1
+                    likedByMe: false
+                    bookmarkedByMe: false
+                    community: null
+                    priceCents: null
+                    locked: false
+                    premiumContent: null
+                    createdAt: "2026-12-01T09:30:00.000Z"
+                    editedAt: null
+                nextCursor: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /public/posts/trending:
+    get:
+      tags: [Public]
+      operationId: listTrendingPosts
+      summary: List trending public posts
+      description: |
+        Returns the free posts from the last 24 hours with the highest scores, best first. Paid posts and posts by suspended accounts are left out. The list is not paged: `nextCursor` is always null, and only `limit` has an effect.
+
+        The answer can be cached for 60 seconds. It carries a weak ETag, so a repeat request with `If-None-Match` gets 304 with no body while nothing has changed.
+
+        **Rate limit:** 60 requests per minute per IP address, on top of the site-wide limit.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: The trending posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+              example:
+                items:
+                  - id: 665f1d7ab0e4a1d2c3b4a600
+                    content: My sourdough starter finally doubled overnight.
+                    imageUrl: null
+                    author:
+                      id: 665f1c2ab0e4a1d2c3b4a5f6
+                      username: sam
+                      avatarUrl: null
+                      plus: false
+                    likeCount: 3
+                    commentCount: 1
+                    likedByMe: false
+                    bookmarkedByMe: false
+                    community: null
+                    priceCents: null
+                    locked: false
+                    premiumContent: null
+                    createdAt: "2026-12-01T09:30:00.000Z"
+                    editedAt: null
+                nextCursor: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /share/post/{id}:
+    get:
+      tags: [Public]
+      operationId: getPostPreview
+      summary: Get the link preview of a post
+      description: |
+        Returns the link-preview page for a post. Paid posts show only a generic description. If the post does not exist, or its author is suspended, the answer is status 404 with a generic preview page.
+
+        This route is meant for chat apps and social sites, not for API clients: the web host sends link-preview bots here. It answers with a small HTML page that holds the title, description and image used in link previews, and a link to the real page. The answer can be cached for 5 minutes by browsers and 10 minutes by shared caches.
+
+        **Rate limit:** 60 requests per minute per IP address, on top of the site-wide limit.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: An HTML page with link-preview tags.
+          content:
+            text/html:
+              schema: { type: string }
+        "404":
+          description: The post was not found. The body is a generic HTML preview page.
+          content:
+            text/html:
+              schema: { type: string }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /share/user/{username}:
+    get:
+      tags: [Public]
+      operationId: getUserPreview
+      summary: Get the link preview of a person
+      description: |
+        Returns the link-preview page for a person's profile. If the person does not exist, is suspended, or the username is longer than 24 characters, the answer is status 404 with a generic preview page.
+
+        This route is meant for chat apps and social sites, not for API clients: the web host sends link-preview bots here. It answers with a small HTML page that holds the title, description and image used in link previews, and a link to the real page. The answer can be cached for 5 minutes by browsers and 10 minutes by shared caches.
+
+        **Rate limit:** 60 requests per minute per IP address, on top of the site-wide limit.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "200":
+          description: An HTML page with link-preview tags.
+          content:
+            text/html:
+              schema: { type: string }
+        "404":
+          description: The person was not found. The body is a generic HTML preview page.
+          content:
+            text/html:
+              schema: { type: string }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /posts:
+    get:
+      tags: [Posts]
+      operationId: listPosts
+      summary: List the feed
+      description: |
+        Returns posts, newest first, one page at a time. With `feed=all` (the default) this is every post, except posts by people you have muted or blocked. With `feed=following` it is only your own posts and posts by people you follow. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Feed"
+      responses:
+        "200":
+          description: One page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: The cursor or another query value is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Posts]
+      operationId: createPost
+      summary: Create a post
+      description: |
+        Publishes a post as the signed-in person. A post needs text, an image, or both. To attach an image, upload it first (see `POST /uploads`) and send the `imageUrl` it returns.
+
+        Posts longer than 500 characters need Commune Plus, up to 2,000 characters. To make a post paid, send `priceCents` together with `premiumContent`: the `content` stays visible to everyone as a free teaser, and `premiumContent` is shown only to people who buy the post (see `POST /posts/{id}/checkout`). To post in a community, send its `community` slug; you must be a member.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePostRequest"
+            example:
+              content: Looking for feedback on my first draft.
+              imageUrl: /uploads/0123456789abcdef0123456789abcdef.png
+              imageWidth: 1200
+              imageHeight: 800
+              community: bookclub
+      responses:
+        "201":
+          description: The post was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: The post is not valid, for example it has no text and no image, or a price without paid content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Write something or attach an image
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, the post is over 500 characters and the account does not have Commune Plus, or the person is not a member of the community.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Join this community to post in it
+        "404":
+          description: No community has that slug.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/saved:
+    get:
+      tags: [Posts]
+      operationId: listSavedPosts
+      summary: List your saved posts
+      description: |
+        Returns the posts the signed-in person saved (bookmarked), newest save first, one page at a time. Posts that no longer exist, and posts by people you have muted or blocked, are left out, so a page can hold fewer posts than `limit`. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of saved posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: The cursor or limit is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}:
+    get:
+      tags: [Posts]
+      operationId: getPost
+      summary: Get one post
+      description: |
+        Returns one post. For a paid post, `premiumContent` is included only if the viewer is the author or has bought the post; otherwise `locked` is true and `premiumContent` is null.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    patch:
+      tags: [Posts]
+      operationId: updatePost
+      summary: Edit your post
+      description: |
+        Changes the text of one of your own posts. The image, the price and the paid content cannot be changed. Saving the same text again changes nothing and does not add an "edited" label. A post that has no image cannot be left empty. The same 500-character limit for accounts without Commune Plus applies as when creating a post.
+
+        **Rate limit:** 30 edits per hour and 100 per day, per account. These are counted in addition to the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePostRequest"
+            example:
+              content: Looking for feedback on my first draft (now with a title).
+      responses:
+        "200":
+          description: The post after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: The id or the text is not valid, or the text is empty on a post without an image.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Write something or keep the image
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The post is not yours, the account is suspended or not verified yet, or the new text is over 500 characters and the account does not have Commune Plus.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can only edit your own posts
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      tags: [Posts]
+      operationId: deletePost
+      summary: Delete a post
+      description: |
+        Deletes a post, together with its comments, likes, saves and notifications. The author can delete their own post. An admin can delete any post, and so can the owner of the community the post was made in. Open reports about the post are marked as resolved.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "204":
+          description: The post was deleted. There is no response body.
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The post is not yours and you are not an admin or the owner of its community, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can only delete your own posts
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/pin:
+    put:
+      tags: [Posts]
+      operationId: pinPost
+      summary: Pin a post to your profile
+      description: |
+        Pins one of your own posts to the top of your profile. It replaces the post you pinned before, so only one post is pinned at a time. Pinning a post that is already pinned changes nothing.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The post is pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PinState"
+              example:
+                pinned: true
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The post is not yours, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can only pin your own posts
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      tags: [Posts]
+      operationId: unpinPost
+      summary: Unpin a post
+      description: |
+        Removes the pin, but only if this post is the one currently pinned. Calling it for any other post changes nothing, so an out-of-date browser tab cannot unpin a different post. The answer is the same either way.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The post is no longer pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PinState"
+              example:
+                pinned: false
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/like:
+    post:
+      tags: [Posts]
+      operationId: toggleLike
+      summary: Like or unlike a post
+      description: |
+        Likes the post if you have not liked it, and removes your like if you have. Calling it twice undoes the first call. The author is notified of a new like.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The post after the change, with `likedByMe` and `bookmarkedByMe` up to date.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, or the author has blocked you. The message for a block is the same neutral text on purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This action isn't available
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/bookmark:
+    post:
+      tags: [Posts]
+      operationId: toggleBookmark
+      summary: Save or unsave a post
+      description: |
+        Saves the post to your list of saved posts (see `GET /posts/saved`) if it is not saved, and removes it if it is. Calling it twice undoes the first call. Saves are private to you.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The post after the change, with `likedByMe` and `bookmarkedByMe` up to date.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, or the author has blocked you. The message for a block is the same neutral text on purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This action isn't available
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/view:
+    post:
+      tags: [Posts]
+      operationId: trackPostView
+      summary: Count a view of a post
+      description: |
+        Counts one view of a post. The web app calls it when someone opens a post page. A person is counted once per post per day, and never for their own posts. The counts feed the Insights page (see `GET /insights`).
+
+        **Rate limit:** 200 requests per 15 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "204":
+          description: The view was recorded, or ignored because it did not count. There is no response body.
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/comments:
+    get:
+      tags: [Posts]
+      operationId: listComments
+      summary: List the comments on a post
+      description: |
+        Returns the comments on a post, oldest first, one page at a time. Comments by people you have muted or blocked are left out. To get the next page, send the `nextCursor` from the previous answer as `cursor`. A post that does not exist gives an empty page, not an error.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of comments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentPage"
+        "400":
+          description: The post id, the cursor or the limit is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Posts]
+      operationId: addComment
+      summary: Comment on a post
+      description: |
+        Adds a comment to a post as the signed-in person. Comments are plain text, 1 to 300 characters. The post's author is notified.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommentRequest"
+            example:
+              content: Nice work, thank you for sharing this.
+      responses:
+        "201":
+          description: The comment was added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          description: The id or the comment is not valid, for example the comment is empty or over 300 characters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, or the post's author has blocked you. The message for a block is neutral on purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This action isn't available
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/report:
+    post:
+      tags: [Posts]
+      operationId: reportPost
+      summary: Report a post
+      description: |
+        Reports a post to the moderators. You cannot report your own post, and you can report a post only once. Admins see reports under `GET /admin/reports`.
+
+        **Rate limit:** 10 reports per 15 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReportRequest"
+            example:
+              reason: spam
+              details: Repeated advertising links.
+      responses:
+        "201":
+          description: The report was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResult"
+              example:
+                ok: true
+        "400":
+          description: The id or the report is not valid, or the post is your own.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can't report your own post
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "409":
+          description: You already reported this post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You already reported this post
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /comments/{id}:
+    delete:
+      tags: [Posts]
+      operationId: deleteComment
+      summary: Delete a comment
+      description: |
+        Deletes a comment. The comment's author can delete it, and so can the author of the post it is on, and so can an admin. The post's comment count goes down by one.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommentId"
+      responses:
+        "204":
+          description: The comment was deleted. There is no response body.
+        "400":
+          description: The id is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: You wrote neither the comment nor the post, and you are not an admin, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can only delete your own comments
+        "404":
+          description: No comment has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Comment not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /uploads:
+    post:
+      tags: [Uploads]
+      operationId: uploadImage
+      summary: Upload an image through the API
+      description: |
+        Uploads one image and returns the path to store on a post or profile. Send it as a multipart form with the image in a field named `file`. The image must be 4 MB or smaller. PNG, JPEG, GIF and WebP are accepted, and the real type is checked from the file's contents, not its name.
+
+        Use this route when `POST /uploads/sign` answers with mode `server`. When it answers with mode `direct`, upload to the storage service instead and then call `POST /uploads/complete`.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limits:** 30 requests per 15 minutes per IP address, shared by the three upload routes. In addition, each account may start 20 uploads an hour and 60 a day (counted by `POST /uploads` and `POST /uploads/sign` together).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: The image file. Up to 4 MB.
+      responses:
+        "201":
+          description: The image was saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+              example:
+                url: /uploads/0123456789abcdef0123456789abcdef.png
+        "400":
+          description: No file was sent, the file is over 4 MB, or it is not a PNG, JPEG, GIF or WebP image.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Only PNG, JPEG, GIF and WebP images are allowed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: The image storage service could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Image storage is unavailable, try again later
+
+  /uploads/sign:
+    post:
+      tags: [Uploads]
+      operationId: signUpload
+      summary: Ask how to upload an image
+      description: |
+        Tells the app how to upload an image. In mode `server`, send the file to `POST /uploads`. In mode `direct`, the file goes straight to the storage service with the signed details in the answer, and the app then calls `POST /uploads/complete`. Send no body.
+
+        Asking counts as one upload against the account's daily allowance.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limits:** 30 requests per 15 minutes per IP address, shared by the three upload routes. In addition, each account may start 20 uploads an hour and 60 a day (counted by `POST /uploads` and `POST /uploads/sign` together).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The upload details. Use `mode` to see which kind it is.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadTicket"
+              example:
+                mode: direct
+                uploadUrl: https://api.example.com/v1_1/example-cloud/image/upload
+                apiKey: example-api-key
+                timestamp: "1796198400"
+                publicId: commune/0123456789abcdef0123456789abcdef
+                allowedFormats: png,jpg,gif,webp
+                signature: example-signature
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /uploads/complete:
+    post:
+      tags: [Uploads]
+      operationId: completeUpload
+      summary: Confirm an image that was uploaded directly
+      description: |
+        Confirms an image that the app sent straight to the storage service, and returns the path to store on a post or profile. Only works when the server uses direct uploads.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limit:** 30 requests per 15 minutes per IP address, shared by the three upload routes. This route does not use the daily allowance.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteUploadRequest"
+            example:
+              id: 0123456789abcdef0123456789abcdef
+              format: png
+      responses:
+        "201":
+          description: The image was confirmed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+              example:
+                url: /uploads/0123456789abcdef0123456789abcdef.png
+        "400":
+          description: Direct uploads are not enabled, the id or format is not valid, or the image could not be found in storage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: We could not find the uploaded image, please try again
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /users/me:
@@ -1058,6 +2037,72 @@ paths:
                 error: User not found
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: List your notifications
+      description: |
+        Returns the signed-in person's 30 newest notifications, newest first. The list is not paged. Notifications caused by people the signed-in person has muted or blocked are left out.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The notifications.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /notifications/unread-count:
+    get:
+      tags: [Notifications]
+      operationId: getUnreadNotificationCount
+      summary: Count your unread notifications
+      description: |
+        Returns how many notifications the signed-in person has not read yet. Muted and blocked people are not counted.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The number of unread notifications.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadCount"
+              example:
+                count: 2
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /notifications/read:
+    post:
+      tags: [Notifications]
+      operationId: markNotificationsRead
+      summary: Mark all notifications as read
+      description: |
+        Marks every unread notification as read. Send no body.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: All notifications are now read. No content.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /search/users:
     get:
       tags: [Search]
@@ -1171,6 +2216,14 @@ components:
         maxLength: 24
         pattern: "^[a-z0-9_]+$"
       example: sam
+    PostId:
+      name: id
+      in: path
+      required: true
+      description: The post's id.
+      schema:
+        type: string
+      example: 665f1d7ab0e4a1d2c3b4a600
     Cursor:
       name: cursor
       in: query
@@ -1208,6 +2261,23 @@ components:
         minimum: 1
         maximum: 10
         default: 1
+    CommentId:
+      name: id
+      in: path
+      required: true
+      description: The comment's id.
+      schema:
+        type: string
+      example: 665f1d7ab0e4a1d2c3b4a700
+    Feed:
+      name: feed
+      in: query
+      required: false
+      description: "`all` for every post, or `following` for your own posts and posts by people you follow."
+      schema:
+        type: string
+        enum: [all, following]
+        default: all
   responses:
     SignedIn:
       description: |
@@ -1364,6 +2434,90 @@ components:
         createdAt:
           type: string
           format: date-time
+    UploadResponse:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          description: The path to store on a post or profile, for example `/uploads/<32 characters>.png`.
+    UploadTicket:
+      description: How to upload an image. Check `mode` to see which kind it is.
+      oneOf:
+        - type: object
+          description: Send the file to `POST /uploads`.
+          required: [mode]
+          properties:
+            mode:
+              type: string
+              enum: [server]
+        - type: object
+          description: Upload to the storage service with these signed details, then call `POST /uploads/complete`.
+          required: [mode, uploadUrl, apiKey, timestamp, publicId, allowedFormats, signature]
+          properties:
+            mode:
+              type: string
+              enum: [direct]
+            uploadUrl:
+              type: string
+              format: uri
+            apiKey:
+              type: string
+            timestamp:
+              type: string
+            publicId:
+              type: string
+            allowedFormats:
+              type: string
+            signature:
+              type: string
+    CompleteUploadRequest:
+      type: object
+      required: [id, format]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-f0-9]{32}$"
+          description: The 32-character id from the `publicId` that `POST /uploads/sign` returned (the part after the folder name).
+        format:
+          type: string
+          enum: [png, jpg, jpeg, gif, webp]
+    Notification:
+      type: object
+      required: [id, type, actor, postId, read, createdAt]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [like, comment, follow]
+        actor:
+          type: object
+          description: The person who caused the notification.
+          required: [id, username]
+          properties:
+            id:
+              type: string
+            username:
+              type: string
+        postId:
+          type: [string, "null"]
+          description: The post it is about. Null for a new follower.
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    NotificationList:
+      type: array
+      items:
+        $ref: "#/components/schemas/Notification"
+    UnreadCount:
+      type: object
+      required: [count]
+      properties:
+        count:
+          type: integer
     UpdateProfileRequest:
       type: object
       description: Send only the fields you want to change.
@@ -1716,4 +2870,105 @@ components:
             $ref: "#/components/schemas/Post"
         nextCursor:
           type: [string, "null"]
-          description: The page number to ask for next, or null when there are no more results.
+          description: What to send to get the next page, or null when there are no more posts. Send it as `cursor` on routes that take a cursor, or as `page` on `GET /search/posts`.
+    CreatePostRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          maxLength: 2000
+          description: The text of the post. For a paid post this is the free teaser. Empty is allowed only when there is an image. Over 500 characters needs Commune Plus.
+        imageUrl:
+          type: [string, "null"]
+          pattern: "^/uploads/[a-f0-9]{32}\\.(png|jpg|gif|webp)$"
+          description: The `url` returned by an upload.
+        imageWidth:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 20000
+          description: Image width in pixels. Only kept together with `imageHeight`.
+        imageHeight:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 20000
+          description: Image height in pixels. Only kept together with `imageWidth`.
+        community:
+          type: [string, "null"]
+          pattern: "^[a-z0-9_]{3,24}$"
+          description: The slug of a community you belong to. Capital letters are turned into lowercase.
+        priceCents:
+          type: [integer, "null"]
+          minimum: 100
+          maximum: 50000
+          description: Price in US cents. Setting it makes the post paid, and then `premiumContent` is required.
+        premiumContent:
+          type: [string, "null"]
+          maxLength: 5000
+          description: The content people pay to unlock. Allowed only together with `priceCents`.
+    UpdatePostRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          maxLength: 2000
+          description: The new text. Over 500 characters needs Commune Plus.
+    CreateCommentRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 300
+    CreateReportRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [spam, harassment, hate, violence, other]
+        details:
+          type: string
+          maxLength: 300
+          description: Optional extra detail for the moderators.
+    Comment:
+      type: object
+      required: [id, postId, content, author, createdAt]
+      properties:
+        id:
+          type: string
+        postId:
+          type: string
+        content:
+          type: string
+        author:
+          $ref: "#/components/schemas/Author"
+        createdAt:
+          type: string
+          format: date-time
+    CommentPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comment"
+        nextCursor:
+          type: [string, "null"]
+          description: The value to send as `cursor` to get the next page, or null when there are no more comments.
+    PinState:
+      type: object
+      required: [pinned]
+      properties:
+        pinned:
+          type: boolean
+    OkResult:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          const: true
