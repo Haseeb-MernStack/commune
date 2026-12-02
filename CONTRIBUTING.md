@@ -15,6 +15,10 @@ Open a pull request as a **draft** only while the work is still in progress. Dra
 
 To keep the list easy to follow for new contributors, a draft or a pull request with failing checks and no activity for 7 days is closed with a note. Closing never loses your work: you can reopen it at any time.
 
+## Pre-commit hook
+
+`npm install` sets up a Git hook (husky) that runs Prettier and ESLint on the files you staged, every time you commit, and fixes what it can. If it reports an error it cannot fix, correct it and commit again. The hook does nothing when the `CI` environment variable is set. In an emergency you can skip it with `git commit --no-verify`, but CI will still check your pull request.
+
 ## Issue labels
 
 Pick an issue by its labels. Start with `good first issue`, comment on the issue to claim it, and ask questions in the issue. Every label in the repo is listed below.
