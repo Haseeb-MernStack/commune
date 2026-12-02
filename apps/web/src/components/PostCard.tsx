@@ -23,6 +23,7 @@ import Icon from "./Icon";
 import PlusBadge from "./PlusBadge";
 import ImageViewer from "./ImageViewer";
 import PostImage from "./PostImage";
+import { formatCount, formatExactCount } from "../lib/format";
 import { hueFor } from "../lib/hue";
 import { timeAgo } from "../lib/time";
 import { previewText } from "../lib/preview";
@@ -61,6 +62,8 @@ export default function PostCard({
   const [expanded, setExpanded] = useState(false);
   const preview = useMemo(() => previewText(post.content), [post.content]);
   const collapsed = !fullText && preview.truncated && !expanded;
+  const likeWord = post.likeCount === 1 ? "like" : "likes";
+  const commentWord = post.commentCount === 1 ? "comment" : "comments";
   useEffect(() => {
     setExpanded(false);
   }, [post.content]);
@@ -431,12 +434,22 @@ export default function PostCard({
         </button>
       </div>
       <p className="ig-stats">
-        <strong>
-          {post.likeCount} {post.likeCount === 1 ? "like" : "likes"}
+        <strong title={`${formatExactCount(post.likeCount)} ${likeWord}`}>
+          <span aria-hidden="true">
+            {formatCount(post.likeCount)} {likeWord}
+          </span>
+          <span className="sr-only">
+            {formatExactCount(post.likeCount)} {likeWord}
+          </span>
         </strong>
         {post.commentCount > 0 && (
-          <Link to={`/posts/${post.id}`} className="muted">
-            {post.commentCount} {post.commentCount === 1 ? "comment" : "comments"}
+          <Link
+            to={`/posts/${post.id}`}
+            className="muted"
+            title={`${formatExactCount(post.commentCount)} ${commentWord}`}
+            aria-label={`${formatExactCount(post.commentCount)} ${commentWord}`}
+          >
+            {formatCount(post.commentCount)} {commentWord}
           </Link>
         )}
       </p>

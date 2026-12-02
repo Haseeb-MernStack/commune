@@ -12,12 +12,11 @@ import { useBanUser, useUnbanUser } from "../hooks/useModeration";
 import { useAvatarAllowance, useProfilePhoto } from "../hooks/useProfilePhoto";
 import { useProfile, useToggleFollow, useUpdateProfile, useUserPosts } from "../hooks/useSocial";
 import { useRemoveBlock, useSetBlock } from "../hooks/useBlocks";
+import { formatCount } from "../lib/format";
 import { hueFor } from "../lib/hue";
 import { shareContent } from "../lib/share";
 import { useAuth } from "../store/auth";
 import { BIO_MAX_LENGTH } from "@commune/shared";
-
-const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
 export default function ProfilePage() {
   const { username = "" } = useParams();
@@ -247,7 +246,7 @@ export default function ProfilePage() {
         <dl className="profile-stats">
           <div>
             <dt>Posts</dt>
-            <dd>{compact.format(p.postCount ?? 0)}</dd>
+            <dd>{formatCount(p.postCount ?? 0)}</dd>
           </div>
           <div>
             <dt>
@@ -257,7 +256,7 @@ export default function ProfilePage() {
                 <Link to={`/u/${p.username}/followers`}>Followers</Link>
               )}
             </dt>
-            <dd>{compact.format(p.followerCount)}</dd>
+            <dd>{formatCount(p.followerCount)}</dd>
           </div>
           <div>
             <dt>
@@ -267,7 +266,7 @@ export default function ProfilePage() {
                 <Link to={`/u/${p.username}/following`}>Following</Link>
               )}
             </dt>
-            <dd>{compact.format(p.followingCount)}</dd>
+            <dd>{formatCount(p.followingCount)}</dd>
           </div>
         </dl>
 
