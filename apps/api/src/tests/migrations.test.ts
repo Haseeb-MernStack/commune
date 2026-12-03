@@ -295,6 +295,7 @@ describe("migration runner", () => {
 
   it("applies 0001-lowercase-usernames once through assertMigrationIdempotent", async () => {
     const { db } = createMemoryDb();
+    await assertMigrationIdempotent(db, {
      id: "0001-lowercase-usernames",
       up: lowercaseUsernamesUp,
     });
