@@ -120,7 +120,7 @@ describe("GET /api/search/posts", () => {
     expect(res.status).toBe(200);
     expect(find).toHaveBeenCalledWith(
       { $text: { $search: "hello" } },
-      { score: { $meta: "textScore" } },
+      { score: { $meta: "textScore" }, premiumContent: 0 },
     );
     expect(res.body.items).toHaveLength(2);
     expect(JSON.stringify(res.body)).not.toContain("TOP SECRET TEXT");
