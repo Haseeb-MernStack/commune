@@ -68,7 +68,11 @@ export function queryTimeLimit(schema: Schema): void {
       const query = this as Query<unknown, unknown>;
       next(
         isQueryTimeout(error)
-          ? queryTimeoutError(query.model?.collection?.name, query.op)
+          ? queryTimeoutError(
+              query.model?.collection?.name,
+              // Set at run time by Mongoose; not part of the public Query type.
+              (query as unknown as { op?: string }).op,
+            )
           : (error as Error),
       );
     },

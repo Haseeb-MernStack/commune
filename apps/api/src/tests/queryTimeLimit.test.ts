@@ -24,7 +24,8 @@ describe("query time limit (#413)", () => {
     const names = mongoose.modelNames();
     expect(names.length).toBeGreaterThan(5);
     for (const name of names) {
-      const plugins = mongoose.model(name).schema.plugins as { fn: unknown }[];
+      // `plugins` lists the plugins applied to a schema; it is not in Mongoose's public types.
+      const { plugins } = mongoose.model(name).schema as unknown as { plugins: { fn: unknown }[] };
       expect(
         plugins.some((p) => p.fn === queryTimeLimit),
         name,
