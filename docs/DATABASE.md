@@ -12,7 +12,6 @@ same pull request as any model change.
 To change data that already exists, write a database migration instead of
 editing a model: see [Database migrations](MIGRATIONS.md).
 
-
 ## Collections at a glance
 
 | Collection | Model | What it holds | Retention |
