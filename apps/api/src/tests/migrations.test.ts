@@ -9,6 +9,7 @@ import {
   loadMigrations,
   runMigrations,
 } from "../migrations/runner.js";
+import { assertMigrationIdempotent } from "./migration-helpers.js";
 
 type Doc = Record<string, unknown>;
 
@@ -89,6 +90,8 @@ function createMemoryDb() {
         rows.splice(idx, 1);
         return { deletedCount: 1 };
       },
+      updateMany: async () => ({ modifiedCount: 0, matchedCount: 0 }),
+      
     }),
   };
 
@@ -289,4 +292,10 @@ describe("migration runner", () => {
     expect(db.collection).toHaveBeenCalledWith("users");
     expect(updateMany).toHaveBeenCalledTimes(1);
   });
-});
+
+  it("applies 0001-lowercase-usernames once through assertMigrationIdempotent", async () => {
+    const { db } = createMemoryDb();
+     id: "0001-lowercase-usernames",
+      up: lowercaseUsernamesUp,
+    });
+  })});
