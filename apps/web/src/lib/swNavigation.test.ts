@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 
-const source = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
+// Tests run from apps/web (the workspace folder), where vitest.config.ts lives.
+const source = readFileSync(resolve(process.cwd(), "public/sw.js"), "utf8");
 
 type Listener = (event: Record<string, unknown>) => void;
 
