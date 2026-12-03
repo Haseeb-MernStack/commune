@@ -66,18 +66,20 @@ username that is not already lowercase:
 ```ts
 import type { Db } from "./runner.js";
 
+const notLowercase = { $expr: { $ne: ["$username", { $toLower: "$username" }] } };
+
 export async function up(db: Db): Promise<void> {
-  await db.collection("users").updateMany(
-    { $expr: { $ne: ["$username", { $toLower: "$username" }] } },
-    [{ $set: { username: { $toLower: "$username" } } }],
-  );
+  await db
+    .collection("users")
+    .updateMany(notLowercase, [{ $set: { username: { $toLower: "$username" } } }]);
 }
 ```
 
 The `$expr` filter only matches rows whose username is not already
 lowercase, so running it a second time matches nothing and changes
 nothing. That is the pattern to copy: guard the update so rows that are
-already in the wanted state are left alone.
+already in the wanted state are left alone. Usernames were already
+unique ignoring case, so lowercasing them cannot create a duplicate.
 
 ## Idempotence
 
@@ -127,9 +129,9 @@ npm run migrate -w @commune/api -- --apply
 Applying a migration first takes a lock in the `migration_locks`
 collection (`_id: "migration-lock"`), so two runs cannot apply at the
 same time. If another migration is already running, the run fails with
-`MigrationFailedError: Another migration is already running`. The
-runner applies pending migrations in id order and records each one in
-the `migrations` collection when it succeeds.
+`MigrationLockError: Another migration run is already in progress.`
+The runner applies pending migrations in id order and records each one
+in the `migrations` collection when it succeeds.
 
 ## After a failure
 
@@ -156,18 +158,19 @@ import { assertMigrationIdempotent } from "./migration-helpers.js";
 import { up as myMigrationUp } from "../migrations/0002-my-change.js";
 
 test("0002-my-change is idempotent", async () => {
-  await assertMigrationIdempotent(createMemoryDb(), {
+  const { db } = createMemoryDb();
+  await assertMigrationIdempotent(db, {
     id: "0002-my-change",
     up: myMigrationUp,
   });
 });
 ```
 
-`createMemoryDb()` is the local mock in `migrations.test.ts`; pass it
-in as the `db` argument — the helper takes the `db` as a parameter so
-the test supplies the mock. The helper proves the runner records the
-migration and skips it on a second run. It does not re-run `up`
-itself, so writing an idempotent `up` (see
+`createMemoryDb()` is the local mock in `migrations.test.ts`; it
+returns `{ db, getRows }`, so pass its `db` — the helper takes the
+`db` as a parameter so the test supplies the mock. The helper proves
+the runner records the migration and skips it on a second run. It does
+not re-run `up` itself, so writing an idempotent `up` (see
 [Idempotence](#idempotence)) is still what keeps a re-run after a
 failure safe. The worked example is the test for
 `0001-lowercase-usernames` in `migrations.test.ts`.
