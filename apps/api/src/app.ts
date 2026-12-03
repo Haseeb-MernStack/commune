@@ -1,3 +1,5 @@
+// First: registers the query time limit before the routes load the models.
+import "./config/queryTimeLimit.js";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
