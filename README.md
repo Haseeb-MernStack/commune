@@ -265,7 +265,7 @@ The realtime service has its own small set (`JWT_ACCESS_SECRET`, `REALTIME_SECRE
 | `npm run e2e` | Playwright end-to-end tests |
 | `npm run doctor` | Checks your local setup (Node, `.env`, MongoDB, ports) and says how to fix problems |
 | `npm run make-admin -w @commune/api -- you@example.com` | Make an account an admin |
-| `npm run lowercase-usernames -w @commune/api` | Dry run of the one-time username migration; add `-- --apply` to write changes ([details](docs/DEPLOYMENT.md)) |
+| `npm run migrate -w @commune/api` | Dry run of pending database migrations; add `-- --apply` to apply them ([details](docs/DEPLOYMENT.md)) |
 
 ## Testing and CI
 
