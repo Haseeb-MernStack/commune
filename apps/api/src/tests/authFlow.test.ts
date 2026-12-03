@@ -184,7 +184,10 @@ describe("POST /api/auth/login", () => {
 
     expect(wrongPassword.status).toBe(401);
     expect(unknownEmail.status).toBe(401);
-    expect(wrongPassword.body).toEqual(unknownEmail.body);
+    // Same answer apart from the request id, which is unique to each request.
+    const { requestId: _w, ...wrongPasswordBody } = wrongPassword.body;
+    const { requestId: _u, ...unknownEmailBody } = unknownEmail.body;
+    expect(wrongPasswordBody).toEqual(unknownEmailBody);
     expect(cookieOf(wrongPassword)).toBe("");
   });
 
