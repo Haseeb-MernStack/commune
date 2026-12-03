@@ -15,7 +15,7 @@ Run these from the repository root. Copy `.env.example` to `.env` first and star
 | `npm test -w @commune/api`                              | Vitest and Supertest tests with mocked models (no database needed) |
 | `npm run make-admin -w @commune/api -- you@example.com` | Make an existing account an admin                                  |
 
-`npm run build:vercel` also writes `public/index.html`, which Vercel needs. `npm run lowercase-usernames -w @commune/api` is a one-time migration, see [docs/DEPLOYMENT.md](../../docs/DEPLOYMENT.md).
+`npm run build:vercel` also writes `public/index.html`, which Vercel needs. `npm run migrate -w @commune/api` lists pending database migrations (add `-- --apply` to run them), see [docs/DEPLOYMENT.md](../../docs/DEPLOYMENT.md).
 
 The API reads `.env` from the repository root. It needs `MONGODB_URI`, `CLIENT_ORIGIN` and a `JWT_ACCESS_SECRET` of 32 or more characters, and it exits with a list of problems if one is missing. `PORT` defaults to 4000. The optional variables are listed in `src/config/env.ts` and in the [root README](../../README.md#environment-variables).
 
