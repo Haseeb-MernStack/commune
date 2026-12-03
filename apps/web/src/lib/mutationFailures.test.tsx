@@ -67,14 +67,30 @@ describe("shared failure banner", () => {
     ).toHaveLength(1);
   });
 
-  it("stays silent for errors the screen already explains, and when asked to", async () => {
-    const unauthorized = setup(
-      { failureTitle: "Could not update your like" },
-      vi.fn().mockRejectedValue(new ApiError(401, "Sign in")),
-    );
-    act(() => unauthorized.result.current.mutation.mutate());
-    await waitFor(() => expect(unauthorized.result.current.mutation.isError).toBe(true));
+  it("still explains a 401, 400 or 422, without a Retry that would fail the same way", async () => {
+    const cases: [number, RegExp][] = [
+      [401, /Sign in again/],
+      [400, /could not be done/],
+      [422, /could not be done/],
+    ];
+    for (const [status, body] of cases) {
+      const { result, unmount } = setup(
+        { failureTitle: `Could not update your like (${status})` },
+        vi.fn().mockRejectedValue(new ApiError(status, "server text")),
+      );
+      act(() => result.current.mutation.mutate());
+      await waitFor(() =>
+        expect(result.current.toasts.some((t) => t.title.endsWith(`(${status})`))).toBe(true),
+      );
+      const toast = result.current.toasts.find((t) => t.title.endsWith(`(${status})`))!;
+      expect(toast.body).toMatch(body);
+      expect(toast.body).not.toContain("server text");
+      expect(toast.action).toBeUndefined();
+      unmount();
+    }
+  });
 
+  it("stays silent when asked to, and for mutations without a title", async () => {
     const silent = setup(
       { failureTitle: "Could not update your like", silent: true },
       vi.fn().mockRejectedValue(new Error("x")),
@@ -87,6 +103,18 @@ describe("shared failure banner", () => {
     await waitFor(() => expect(untitled.result.current.mutation.isError).toBe(true));
 
     expect(untitled.result.current.toasts).toHaveLength(0);
+  });
+
+  it("keeps one banner per post, so a second failed like does not hide the first one's Retry", async () => {
+    const { result } = setup(
+      { failureTitle: "Could not update your like" },
+      vi.fn().mockRejectedValue(new Error("offline")),
+    );
+    act(() => result.current.mutation.mutate("post-a" as never));
+    await waitFor(() => expect(result.current.toasts).toHaveLength(1));
+    act(() => result.current.mutation.mutate("post-b" as never));
+    await waitFor(() => expect(result.current.toasts).toHaveLength(2));
+    expect(result.current.toasts.every((t) => t.action?.label === "Retry")).toBe(true);
   });
 
   it("asks to slow down on a rate limit", async () => {

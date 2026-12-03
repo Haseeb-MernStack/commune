@@ -4,8 +4,8 @@ import { dismissToast, isToastShown, showToast } from "./toast";
 
 /**
  * Per-mutation wording for the shared failure banner. A hook sets `meta: { failureTitle }` to get
- * a banner with Retry when the action fails; `silent: true` opts out for errors the screen
- * already explains. Mutations without a `failureTitle` show nothing, as before.
+ * a banner whenever the action fails; `silent: true` opts out for a form that explains its own
+ * errors on screen. Mutations without a `failureTitle` show nothing, as before.
  */
 export interface MutationFailureMeta extends Record<string, unknown> {
   failureTitle?: string;
@@ -21,12 +21,32 @@ declare module "@tanstack/react-query" {
 const GENERIC_BODY = "Check your connection and try again.";
 const OFFLINE_BODY = "You are offline. We will not be able to do that until you reconnect.";
 const RATE_LIMITED_BODY = "Slow down for a moment, then try again.";
+const SIGNED_OUT_BODY = "Your session has ended. Sign in again to do that.";
+const REFUSED_BODY = "That could not be done. Reload the page and try again.";
 
-/** Statuses the screen already handles: validation messages and the sign-in flow. */
-const EXPLAINED_STATUSES = new Set([400, 401, 422]);
+/**
+ * Failures that the same request would hit again: no Retry, but still a message. The optimistic
+ * change has already been rolled back, so without one nothing would say why it undid itself.
+ */
+const NOT_RETRYABLE = new Map([
+  [400, REFUSED_BODY],
+  [401, SIGNED_OUT_BODY],
+  [422, REFUSED_BODY],
+]);
 
-/** The failure banner currently shown for each action, so one action never stacks banners. */
-const shownByTitle = new Map<string, number>();
+/**
+ * The failure banner currently shown for each action instance (title and variables), so a
+ * repeated failure replaces its own banner without hiding another post's Retry.
+ */
+const shownByAction = new Map<string, number>();
+
+function actionKey(title: string, variables: unknown): string {
+  try {
+    return `${title}|${JSON.stringify(variables) ?? ""}`;
+  } catch {
+    return title;
+  }
+}
 
 /** Runs the same action again, once, with the options the hook gave it. */
 function retry(
@@ -56,21 +76,26 @@ export function reportMutationFailure(
   const meta = mutation.options.meta;
   const title = meta?.failureTitle;
   if (!title || meta?.silent) return;
-  if (error instanceof ApiError && EXPLAINED_STATUSES.has(error.status)) return;
 
-  const previous = shownByTitle.get(title);
+  const key = actionKey(title, variables);
+  const previous = shownByAction.get(key);
   if (previous !== undefined && isToastShown(previous)) dismissToast(previous);
 
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
-  const rateLimited = error instanceof ApiError && error.status === 429;
+  const status = error instanceof ApiError ? error.status : undefined;
+  const notRetryable = status !== undefined ? NOT_RETRYABLE.get(status) : undefined;
+  const body = offline
+    ? OFFLINE_BODY
+    : (notRetryable ?? (status === 429 ? RATE_LIMITED_BODY : GENERIC_BODY));
+  const canRetry = !offline && notRetryable === undefined;
   const id = showToast({
     title,
-    body: offline ? OFFLINE_BODY : rateLimited ? RATE_LIMITED_BODY : GENERIC_BODY,
-    ...(offline
-      ? {}
-      : { action: { label: "Retry", onClick: () => retry(client, mutation, variables) } }),
+    body,
+    ...(canRetry
+      ? { action: { label: "Retry", onClick: () => retry(client, mutation, variables) } }
+      : {}),
   });
-  shownByTitle.set(title, id);
+  shownByAction.set(key, id);
 }
 
 /** The app's mutation cache: every failed action with a `failureTitle` gets the shared banner. */
