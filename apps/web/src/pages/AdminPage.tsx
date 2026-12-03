@@ -8,6 +8,7 @@ import { useErrorEvents, useResolveError } from "../hooks/useErrors";
 import { useAdminReports, useDismissReport, useResolveReport } from "../hooks/useModeration";
 import { assetUrl } from "../lib/api";
 import { useAuth } from "../store/auth";
+import { confirm } from "../lib/confirm";
 
 const TABS: Array<{ id: ReportStatus; label: string }> = [
   { id: "open", label: "Open" },
@@ -21,18 +22,25 @@ function ReportItem({ report, actionable }: { report: ReportDTO; actionable: boo
   const busy = dismiss.isPending || resolve.isPending;
   const error = dismiss.error ?? resolve.error;
 
-  const removePost = () => {
-    if (window.confirm("Remove this post?")) {
-      resolve.mutate({ id: report.id, action: "remove_post" });
-    }
+  const removePost = async () => {
+    const ok = await confirm({
+      title: "Remove this post?",
+      body: "It will be removed for everyone. This can't be undone.",
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (ok) resolve.mutate({ id: report.id, action: "remove_post" });
   };
-  const removeAndSuspend = () => {
-    if (
-      report.post &&
-      window.confirm(`Remove this post and suspend @${report.post.author.username}?`)
-    ) {
-      resolve.mutate({ id: report.id, action: "remove_post_and_ban" });
-    }
+  const removeAndSuspend = async () => {
+    if (!report.post) return;
+    const name = report.post.author.username;
+    const ok = await confirm({
+      title: `Remove this post and suspend @${name}?`,
+      body: `The post will be removed and @${name} will be logged out and unable to post until unsuspended.`,
+      confirmLabel: "Remove and suspend",
+      danger: true,
+    });
+    if (ok) resolve.mutate({ id: report.id, action: "remove_post_and_ban" });
   };
 
   return (

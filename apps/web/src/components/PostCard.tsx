@@ -12,6 +12,7 @@ import {
   useUpdatePost,
 } from "../hooks/usePosts";
 import { useHiddenPosts } from "../lib/pendingDeletes";
+import { confirm } from "../lib/confirm";
 import { useToggleBookmark } from "../hooks/useBookmarks";
 import { useDoubleTap } from "../hooks/useDoubleTap";
 import { formatPrice, useCheckout } from "../hooks/usePayments";
@@ -158,9 +159,15 @@ export default function PostCard({
         icon: "block",
         danger: true,
         disabled: setBlock.isPending,
-        onSelect: () =>
-          window.confirm(`Block @${post.author.username}?`) &&
-          setBlock.mutate({ username: post.author.username, kind: "block" }),
+        onSelect: async () => {
+          const ok = await confirm({
+            title: `Block @${post.author.username}?`,
+            body: "They won't be able to see your posts or message you, and you won't see theirs. You can unblock them later from Settings.",
+            confirmLabel: "Block",
+            danger: true,
+          });
+          if (ok) setBlock.mutate({ username: post.author.username, kind: "block" });
+        },
       },
     );
   }
@@ -172,10 +179,16 @@ export default function PostCard({
       danger: true,
       disabled: del.isPending,
       // Your own post: deleted after a short Undo window. An admin removal keeps its confirm.
-      onSelect: () =>
-        mine
-          ? deleteWithUndo(post.id)
-          : window.confirm("Remove this post as an admin?") && del.mutate(post.id),
+      onSelect: async () => {
+        if (mine) return deleteWithUndo(post.id);
+        const ok = await confirm({
+          title: "Remove this post?",
+          body: "It will be removed for everyone. This can't be undone.",
+          confirmLabel: "Remove",
+          danger: true,
+        });
+        if (ok) del.mutate(post.id);
+      },
     });
   }
 

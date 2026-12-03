@@ -45,6 +45,20 @@ export default [
     rules: {
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
+      // The browser's confirm box can be silently suppressed and cannot be styled: use
+      // `confirm` from src/lib/confirm.ts, which opens the app's ConfirmDialog.
+      "no-restricted-globals": [
+        "error",
+        { name: "confirm", message: "Use confirm() from src/lib/confirm.ts instead." },
+      ],
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "window",
+          property: "confirm",
+          message: "Use confirm() from src/lib/confirm.ts instead.",
+        },
+      ],
     },
   },
 

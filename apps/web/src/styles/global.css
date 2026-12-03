@@ -2664,3 +2664,43 @@ button.side-link {
   width: 24px;
   justify-content: center;
 }
+
+/* The app's confirmation dialog (components/ConfirmDialog.tsx). */
+.confirm-dialog {
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 10px);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.3);
+}
+.confirm-dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+.confirm-dialog-content {
+  padding: 20px;
+}
+.confirm-dialog h2 {
+  margin: 0 0 8px;
+  font-size: 1.1rem;
+  overflow-wrap: anywhere;
+}
+.confirm-dialog p {
+  margin: 0 0 16px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.confirm-dialog-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0 0 16px;
+}
+.confirm-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
