@@ -166,7 +166,11 @@ describe("request id", () => {
       vi.fn(),
     );
     expect(status).toHaveBeenCalledWith(502);
-    expect(json).toHaveBeenCalledWith({ error: "Upstream unavailable", requestId: "req-502-id" });
+    expect(json).toHaveBeenCalledWith({
+      error: "Upstream unavailable",
+      code: "BAD_GATEWAY",
+      requestId: "req-502-id",
+    });
     expect(logError).toHaveBeenCalledWith(
       expect.objectContaining({ requestId: "req-502-id" }),
       "Server error",
