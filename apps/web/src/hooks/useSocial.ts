@@ -79,6 +79,7 @@ function flipInLists(qc: ReturnType<typeof useQueryClient>, username: string) {
 export function useToggleFollow(username: string) {
   const qc = useQueryClient();
   return useMutation({
+    meta: { failureTitle: `Could not update your follow for @${username}` },
     mutationFn: () =>
       api<ProfileDTO>(`/users/${encodeURIComponent(username)}/follow`, { method: "POST" }),
     // Lists react at once; if the request fails they go back to what they showed.

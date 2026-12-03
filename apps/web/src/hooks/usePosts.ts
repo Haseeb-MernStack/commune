@@ -87,6 +87,7 @@ export function patchPost(qc: QueryClient, id: string, change: (post: PostDTO) =
 export function useToggleLike() {
   const qc = useQueryClient();
   return useMutation({
+    meta: { failureTitle: "Could not update your like" },
     mutationFn: (id: string) => api<PostDTO>(`/posts/${id}/like`, { method: "POST" }),
     onMutate: async (id) => {
       await Promise.all([

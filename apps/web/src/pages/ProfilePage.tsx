@@ -216,7 +216,6 @@ export default function ProfilePage() {
             <PhotoNotice allowance={allowance.data} photo={photo} hasPhoto={!!p.avatarUrl} />
           )}
 
-          {follow.isError && <p className="error">{follow.error.message}</p>}
           {(setBlock.isError || removeBlock.isError) && (
             <p className="error">{(setBlock.error ?? removeBlock.error)?.message}</p>
           )}
