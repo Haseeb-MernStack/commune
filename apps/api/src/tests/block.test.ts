@@ -157,7 +157,7 @@ describe("feeds, search and notifications hide muted and blocked people", () => 
     vi.spyOn(Like, "find").mockReturnValue(chain([]));
     vi.spyOn(Bookmark, "find").mockReturnValue(chain([]));
     await call(app, "get", "/api/search/posts?q=hello", token);
-    const pipeline = aggregate.mock.calls[0]![0] as Record<string, unknown>[];
+    const pipeline = aggregate.mock.calls[0]![0] as unknown as Record<string, unknown>[];
     expect(pipeline[0]).toEqual({
       $match: { $text: { $search: "hello" }, author: { $nin: [OTHER] } },
     });

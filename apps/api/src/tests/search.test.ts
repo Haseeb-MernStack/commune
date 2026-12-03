@@ -161,7 +161,7 @@ describe("GET /api/search/posts", () => {
 
     const res = await request(app).get("/api/search/posts?q=hello").set(auth);
     expect(res.status).toBe(200);
-    const pipeline = aggregate.mock.calls[0]![0] as Record<string, unknown>[];
+    const pipeline = aggregate.mock.calls[0]![0] as unknown as Record<string, unknown>[];
     expect(pipeline[0]).toEqual({ $match: { $text: { $search: "hello" } } });
     expect(pipeline).toContainEqual({ $sort: { score: -1, _id: -1 } });
     expect(pipeline).toContainEqual({ $project: { premiumContent: 0 } });
@@ -201,7 +201,7 @@ describe("GET /api/search/posts paging", () => {
     await request(app).get(`/api/search/posts?q=hello&cursor=${first.body.nextCursor}`).set(auth);
 
     const lastShown = rows[19]!;
-    const pipeline = aggregate.mock.calls[1]![0] as Record<string, unknown>[];
+    const pipeline = aggregate.mock.calls[1]![0] as unknown as Record<string, unknown>[];
     expect(pipeline[2]).toEqual({
       $match: {
         $or: [
