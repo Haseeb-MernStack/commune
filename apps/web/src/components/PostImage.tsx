@@ -10,7 +10,7 @@ import { assetUrl } from "../lib/api";
 export default function PostImage({
   post,
 }: {
-  post: Pick<PostDTO, "imageUrl" | "imageWidth" | "imageHeight" | "author">;
+  post: Pick<PostDTO, "imageUrl" | "imageWidth" | "imageHeight" | "imageAlt" | "author">;
 }) {
   const [loaded, setLoaded] = useState(false);
   if (!post.imageUrl) return null;
@@ -25,7 +25,7 @@ export default function PostImage({
     <img
       className={className}
       src={assetUrl(post.imageUrl)}
-      alt={`Post by @${post.author.username}`}
+      alt={post.imageAlt || `Post by @${post.author.username}`}
       width={width}
       height={height}
       style={sized ? { aspectRatio: `${width} / ${height}` } : undefined}

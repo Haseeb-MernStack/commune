@@ -9,6 +9,8 @@ const postSchema = new Schema(
     // posts and for posts made without the size.
     imageWidth: { type: Number, default: null, min: 1 },
     imageHeight: { type: Number, default: null, min: 1 },
+    // The author's description of the image, for screen readers.
+    imageAlt: { type: String, default: null, trim: true, maxlength: 300 },
     // Set when the post was made inside a community.
     community: { type: Schema.Types.ObjectId, ref: "Community", default: null, index: true },
     // Paid posts: price in US cents and the content that is hidden until purchase.

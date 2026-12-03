@@ -2808,3 +2808,13 @@ button.side-link {
   flex: 1 1 auto;
   justify-content: center;
 }
+/* "Describe this image" under an attached or edited image. */
+.image-alt-field {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+  font-size: 0.9rem;
+}
+.image-alt-field span {
+  color: var(--muted);
+}

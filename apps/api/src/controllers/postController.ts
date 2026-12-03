@@ -218,6 +218,8 @@ export async function createPost(req: Request, res: Response) {
     ...(req.body.imageUrl && req.body.imageWidth && req.body.imageHeight
       ? { imageWidth: req.body.imageWidth, imageHeight: req.body.imageHeight }
       : {}),
+    // A description only makes sense with an image.
+    ...(req.body.imageUrl && req.body.imageAlt ? { imageAlt: req.body.imageAlt } : {}),
     priceCents: req.body.priceCents ?? null,
     premiumContent: req.body.priceCents != null ? req.body.premiumContent : null,
   });
@@ -229,8 +231,8 @@ export async function createPost(req: Request, res: Response) {
 /** The author changes the text of their own post. The image, price and paid content are fixed. */
 export async function updatePost(req: Request, res: Response) {
   const id = param(req, "id");
-  const content = (req.body as { content: string }).content;
-  const post = await Post.findById(id).select("author content imageUrl").lean();
+  const { content, imageAlt } = req.body as { content: string; imageAlt?: string | null };
+  const post = await Post.findById(id).select("author content imageUrl imageAlt").lean();
   if (!post) throw notFound("Post not found");
   if (post.author.toString() !== req.userId) throw forbidden("You can only edit your own posts");
   if (!content && !post.imageUrl) throw badRequest("Write something or keep the image");
@@ -243,10 +245,14 @@ export async function updatePost(req: Request, res: Response) {
     }
   }
 
-  // Saving the same text is not an edit, so it never shows an "edited" label.
-  if (content !== post.content) {
-    await Post.updateOne({ _id: id }, { $set: { content, editedAt: new Date() } });
+  // Saving the same text is not an edit, so it never shows an "edited" label. Describing the
+  // image better is not an edit of what was said either, so it does not set one.
+  const changes: Record<string, unknown> = {};
+  if (content !== post.content) Object.assign(changes, { content, editedAt: new Date() });
+  if (imageAlt !== undefined && post.imageUrl && imageAlt !== (post.imageAlt ?? null)) {
+    changes.imageAlt = imageAlt;
   }
+  if (Object.keys(changes).length > 0) await Post.updateOne({ _id: id }, { $set: changes });
   const oid = new mongoose.Types.ObjectId(id);
   const [updated, liked, saved] = await Promise.all([
     loadPost(id),

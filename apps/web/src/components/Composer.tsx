@@ -6,6 +6,7 @@ import { assetUrl } from "../lib/api";
 import { measureImage, validateImage, type ImageSize } from "../lib/images";
 import {
   FREE_POST_LENGTH,
+  IMAGE_ALT_LENGTH,
   MAX_PREMIUM_LENGTH,
   MAX_PRICE_CENTS,
   MIN_PRICE_CENTS,
@@ -32,6 +33,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const [imageError, setImageError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null); // local copy, shown instantly
   const [imageSize, setImageSize] = useState<ImageSize | null>(null);
+  const [imageAlt, setImageAlt] = useState("");
   const [lastFile, setLastFile] = useState<File | null>(null);
   const [dragging, setDragging] = useState(false);
   const attempt = useRef(0); // ignores the result of an upload the person has already cancelled
@@ -110,6 +112,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
     attempt.current++;
     setImageUrl(null);
     setImageSize(null);
+    setImageAlt("");
     setPreview(null);
     setLastFile(null);
     setImageError(null);
@@ -127,6 +130,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       {
         content,
         imageUrl,
+        ...(imageUrl && imageAlt.trim() ? { imageAlt: imageAlt.trim() } : {}),
         ...(imageUrl && imageSize
           ? { imageWidth: imageSize.width, imageHeight: imageSize.height }
           : {}),
@@ -138,6 +142,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           setContent("");
           setImageUrl(null);
           setImageSize(null);
+          setImageAlt("");
           setPreview(null);
           setPaid(false);
           setPremium("");
@@ -218,6 +223,18 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
             ×
           </button>
         </div>
+      )}
+      {(preview || imageUrl) && (
+        <label className="image-alt-field">
+          <span>Describe this image</span>
+          <input
+            className="input"
+            value={imageAlt}
+            onChange={(e) => setImageAlt(e.target.value)}
+            maxLength={IMAGE_ALT_LENGTH}
+            placeholder="What does it show? Read aloud by screen readers."
+          />
+        </label>
       )}
       {upload.isPending && (
         <p className="muted small" role="status">

@@ -53,4 +53,15 @@ describe("PostImage", () => {
     const { container } = render(<PostImage post={{ author, imageUrl: null }} />);
     expect(container).toBeEmptyDOMElement();
   });
+
+  it("uses the author's description as alt text, and the fallback without one (#343)", () => {
+    const { unmount } = render(
+      <PostImage post={{ author, imageUrl, imageAlt: "A red bicycle against a wall" }} />,
+    );
+    expect(screen.getByRole("img")).toHaveAttribute("alt", "A red bicycle against a wall");
+    unmount();
+
+    render(<PostImage post={{ author, imageUrl, imageAlt: null }} />);
+    expect(screen.getByRole("img")).toHaveAttribute("alt", "Post by @sam");
+  });
 });
