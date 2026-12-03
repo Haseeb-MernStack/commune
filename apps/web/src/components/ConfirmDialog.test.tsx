@@ -6,7 +6,7 @@ import { confirm } from "../lib/confirm";
 
 function renderWithOpener() {
   const opener = document.createElement("button");
-  opener.textContent = "Block";
+  opener.textContent = "Open menu";
   document.body.append(opener);
   opener.focus();
   render(<ConfirmDialog />);
