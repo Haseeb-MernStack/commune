@@ -17,7 +17,7 @@ export interface QuotaRule {
 
 export class QuotaError extends AppError {
   constructor(message = "Too many requests, please try again later.") {
-    super(429, message);
+    super(429, message, "QUOTA_EXCEEDED");
   }
 }
 

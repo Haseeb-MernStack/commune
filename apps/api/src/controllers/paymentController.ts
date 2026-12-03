@@ -82,13 +82,13 @@ export const rawBody = express.raw({ type: "*/*", limit: "200kb" });
  */
 export async function lemonSqueezyWebhook(req: Request, res: Response) {
   if (paymentsMode !== "lemonsqueezy") {
-    res.status(503).json({ error: "Payments are not configured" });
+    res.status(503).json({ error: "Payments are not configured", code: "SERVICE_UNAVAILABLE" });
     return;
   }
   const body = req.body as Buffer;
   const signature = req.get("X-Signature");
   if (!Buffer.isBuffer(body) || !verifyWebhookSignature(body, signature)) {
-    res.status(401).json({ error: "Invalid signature" });
+    res.status(401).json({ error: "Invalid signature", code: "UNAUTHORIZED" });
     return;
   }
 
@@ -96,7 +96,7 @@ export async function lemonSqueezyWebhook(req: Request, res: Response) {
   try {
     payload = JSON.parse(body.toString("utf8"));
   } catch {
-    res.status(400).json({ error: "Invalid JSON" });
+    res.status(400).json({ error: "Invalid JSON", code: "INVALID_JSON" });
     return;
   }
 

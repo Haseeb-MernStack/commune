@@ -28,8 +28,28 @@ info:
 
     ## Errors
 
-    Every error has the same shape: `{ "error": "A short message" }`. The most common ones are
-    described under **Components > Responses** and are referenced from each route.
+    Every error has the same shape: `{ "error": "A short message", "code": "NOT_FOUND", "requestId": "…" }`.
+    `error` is for people and may change; `code` is stable, so clients should branch on it.
+    `requestId` matches the server log for support, and a validation error also names the `field`.
+    The most common errors are described under **Components > Responses** and are referenced from
+    each route.
+
+    | Code | Status | Meaning |
+    | --- | --- | --- |
+    | `BAD_REQUEST` | 400 | The request is not valid. |
+    | `VALIDATION_FAILED` | 400 | A field breaks a rule; `field` names it. |
+    | `INVALID_JSON` | 400 | The body is not valid JSON. |
+    | `UNAUTHORIZED` | 401 | Sign-in is missing or has expired. |
+    | `FORBIDDEN` | 403 | Signed in, but not allowed to do this. |
+    | `NOT_FOUND` | 404 | No such resource, or not one you can see. |
+    | `CONFLICT` | 409 | It already exists or was already done. |
+    | `EMAIL_TAKEN` | 409 | The email or username is already used by another account. |
+    | `PAYLOAD_TOO_LARGE` | 413 | The body or file is too large. |
+    | `RATE_LIMITED` | 429 | Too many requests in a short time; wait and try again. |
+    | `QUOTA_EXCEEDED` | 429 | An account quota (uploads, checkouts) is used up for now. |
+    | `INTERNAL` | 500 | Something went wrong on the server. |
+    | `BAD_GATEWAY` | 502 | A service the API depends on did not answer. |
+    | `SERVICE_UNAVAILABLE` | 503 | A feature is not available right now. |
 
     ## Rate limits
 

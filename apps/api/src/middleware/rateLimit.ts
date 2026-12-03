@@ -1,7 +1,17 @@
-import type { Request } from "express";
+import type { Request, RequestHandler } from "express";
 import rateLimit from "express-rate-limit";
 import { env } from "../config/env.js";
+import { AppError } from "../utils/errors.js";
 import { verifyAccessToken } from "../utils/tokens.js";
+
+/**
+ * A limiter's answer goes through the error middleware like every other error, so it has the
+ * same body: the message, the RATE_LIMITED code and the request id.
+ */
+const limited =
+  (message: string): RequestHandler =>
+  (_req, _res, next) =>
+    next(new AppError(429, message, "RATE_LIMITED"));
 
 const skip = () => env.NODE_ENV === "test";
 
@@ -37,7 +47,7 @@ export const globalLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many requests, slow down." },
+  handler: limited("Too many requests, slow down."),
 });
 
 export const uploadLimiter = rateLimit({
@@ -46,7 +56,7 @@ export const uploadLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many uploads, try again later." },
+  handler: limited("Too many uploads, try again later."),
 });
 
 export const reportLimiter = rateLimit({
@@ -55,7 +65,7 @@ export const reportLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "You're reporting too fast, try again later." },
+  handler: limited("You're reporting too fast, try again later."),
 });
 
 /**
@@ -71,7 +81,7 @@ export const authLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many attempts, try again later." },
+  handler: limited("Too many attempts, try again later."),
 });
 
 /** Anything that sends an email: forgot password and resend verification. */
@@ -81,7 +91,7 @@ export const emailLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many email requests, try again later." },
+  handler: limited("Too many email requests, try again later."),
 });
 
 export const checkoutLimiter = rateLimit({
@@ -90,7 +100,7 @@ export const checkoutLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many checkout attempts, try again later." },
+  handler: limited("Too many checkout attempts, try again later."),
 });
 
 export const searchLimiter = rateLimit({
@@ -99,7 +109,7 @@ export const searchLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Searching too fast, try again in a moment." },
+  handler: limited("Searching too fast, try again in a moment."),
 });
 
 /** Post view pings: generous, since opening posts is normal browsing. */
@@ -109,7 +119,7 @@ export const viewLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many requests, slow down." },
+  handler: limited("Too many requests, slow down."),
 });
 
 /** Unauthenticated read-only endpoints (the public Explore page). */
@@ -119,7 +129,7 @@ export const publicLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many requests, slow down." },
+  handler: limited("Too many requests, slow down."),
 });
 
 export const communityLimiter = rateLimit({
@@ -128,7 +138,7 @@ export const communityLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "You're creating communities too fast, try again later." },
+  handler: limited("You're creating communities too fast, try again later."),
 });
 
 /** Sending direct messages. */
@@ -138,7 +148,7 @@ export const messageLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "You're sending messages too fast, slow down." },
+  handler: limited("You're sending messages too fast, slow down."),
 });
 
 /** Starting conversations with new people (the main spam vector for direct messages). */
@@ -148,7 +158,7 @@ export const newChatLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "You've started a lot of conversations, try again later." },
+  handler: limited("You've started a lot of conversations, try again later."),
 });
 
 /** Subscribing, unsubscribing and changing push settings. */
@@ -158,7 +168,7 @@ export const pushLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many requests, try again later." },
+  handler: limited("Too many requests, try again later."),
 });
 
 /** "Send a test notification" button. */
@@ -168,7 +178,7 @@ export const testPushLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Test notifications are limited, try again in a few minutes." },
+  handler: limited("Test notifications are limited, try again in a few minutes."),
 });
 
 /** Marking a conversation read happens whenever a message arrives while it is open. */
@@ -178,7 +188,7 @@ export const readLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Slow down." },
+  handler: limited("Slow down."),
 });
 
 /** Browser error reports: public, so keep it tight. */
@@ -188,7 +198,7 @@ export const clientErrorLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many reports." },
+  handler: limited("Too many reports."),
 });
 
 export const contactLimiter = rateLimit({
@@ -197,7 +207,7 @@ export const contactLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many messages, try again later." },
+  handler: limited("Too many messages, try again later."),
 });
 
 /** Downloading a full copy of an account is heavy, so it is limited per person. */
@@ -207,7 +217,7 @@ export const dataLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many data requests, try again later." },
+  handler: limited("Too many data requests, try again later."),
 });
 
 /** Muting and blocking: generous for real use, tight enough to stop scripts. */
@@ -217,5 +227,5 @@ export const blockLimiter = rateLimit({
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
-  message: { error: "Too many requests, try again later." },
+  handler: limited("Too many requests, try again later."),
 });

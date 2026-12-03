@@ -37,5 +37,8 @@ export const originGuard: RequestHandler = (req, _res, next) => {
 export const blockAiBots: RequestHandler = (req, res, next) => {
   if (!isAiBot(req.get("user-agent"))) return next();
   res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noai, noimageai, noindex" });
-  res.status(403).json({ error: "Automated access by AI crawlers and agents is not allowed." });
+  res.status(403).json({
+    error: "Automated access by AI crawlers and agents is not allowed.",
+    code: "FORBIDDEN",
+  });
 };

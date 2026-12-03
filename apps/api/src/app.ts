@@ -71,7 +71,7 @@ export function createApp() {
     app.get("/uploads/:file", (req, res) => {
       const file = req.params.file ?? "";
       if (!uploadUrlSchema.safeParse(`/uploads/${file}`).success) {
-        res.status(404).json({ error: "Not found" });
+        res.status(404).json({ error: "Not found", code: "NOT_FOUND" });
         return;
       }
       res.set("Cache-Control", "public, max-age=2592000, immutable");
