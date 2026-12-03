@@ -11,9 +11,9 @@ import {
  * that the runner applies it on the first run and skips it on the
  * second run, so `up` runs exactly once.
  *
- * Pass the `Db` mock from `migrations.test.ts` (`createMemoryDb()`) as
- * the `db` argument. Use this helper for every new migration, with
- * the migration as the worked example in that file.
+ * Pass `createMemoryDb().db` from `migrations.test.ts` as the `db`
+ * argument. Use this helper for every new migration, with the
+ * migration as the worked example in that file.
  */
 export async function assertMigrationIdempotent(
   db: Db,
