@@ -76,6 +76,13 @@ async function refresh(): Promise<boolean> {
   return (await refreshSession()) !== null;
 }
 
+/** Called when a signed-in request finds the session over and it cannot be renewed. */
+const sessionExpiredListeners = new Set<() => void>();
+export function onSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => sessionExpiredListeners.delete(listener);
+}
+
 // Starts at page load (not after React renders) unless this browser is a known guest.
 let boot: Promise<AuthResponse | null> | null = readSessionHint() === "0" ? null : refreshSession();
 void boot?.finally(() => {
@@ -133,7 +140,14 @@ export async function api<T>(
   const res = earlyRes?.ok ? earlyRes : await send();
 
   if (res.status === 401 && retry && !path.startsWith("/auth/")) {
+    const wasSignedIn = accessToken !== null;
     if (await refresh()) return api<T>(path, options, false);
+    // The session ended elsewhere (expired, revoked, signed out in another browser): sign out here
+    // too, so this tab does not keep showing the account's data.
+    if (wasSignedIn) {
+      accessToken = null;
+      sessionExpiredListeners.forEach((l) => l());
+    }
   }
 
   if (!res.ok) {
