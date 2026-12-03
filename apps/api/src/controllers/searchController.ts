@@ -60,7 +60,8 @@ export async function posts(req: Request, res: Response) {
   const hidden = await hiddenAuthorIds(req.userId!);
   const rows = (await Post.find(
     { $text: { $search: q }, ...(hidden.length > 0 ? { author: { $nin: hidden } } : {}) },
-    { score: { $meta: "textScore" } },
+    // The paid text is never searched, and only loaded afterwards for posts the viewer may read.
+    { score: { $meta: "textScore" }, premiumContent: 0 },
   )
     .sort({ score: { $meta: "textScore" } })
     .skip((page - 1) * SEARCH_PAGE_SIZE)
