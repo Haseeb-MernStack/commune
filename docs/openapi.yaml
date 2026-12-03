@@ -1,0 +1,4964 @@
+openapi: 3.1.0
+info:
+  title: Commune API
+  version: 1.0.0
+  summary: Reference for the Commune REST API.
+  description: |
+    This document describes the routes of the Commune REST API: what each one is for, whether it needs
+    sign-in, what it expects, what it returns and how often it may be called.
+
+    ## Base path
+
+    Every route is under `/api` on the same host as the site. For example, the health check is
+    `GET /api/health`. The paths in this document leave `/api` off, because the base path is
+    set once under `servers`.
+
+    ## Signing in
+
+    Routes that list `bearerAuth` under Security need an access token. Get one from `POST /auth/login`,
+    `POST /auth/register` or `POST /auth/google`, then send it on every request:
+
+    ```
+    Authorization: Bearer <access token>
+    ```
+
+    Access tokens are short-lived. The sign-in routes also set a refresh cookie, and
+    `POST /auth/refresh` uses it to issue a new access token. The cookie is HTTP-only and is sent only to
+    paths under `/api/auth`.
+
+    ## Errors
+
+    Every error has the same shape: `{ "error": "A short message" }`. The most common ones are
+    described under **Components > Responses** and are referenced from each route.
+
+    ## Rate limits
+
+    Every request counts against a site-wide limit of 1500 requests per 15 minutes for a signed-in
+    account, or 300 requests per 15 minutes for a visitor who is not signed in (counted by IP address).
+    Many routes have a tighter limit of their own, which is stated in the route description. When a
+    limit is reached the API answers with status 429.
+
+    ## Search engines
+
+    API answers are not meant to be indexed. They carry an `X-Robots-Tag` header that tells search
+    engines to keep them out of their indexes.
+
+    All data in the examples is made up.
+  license:
+    name: MIT
+    url: https://opensource.org/license/mit
+servers:
+  - url: /api
+    description: All routes are under /api on the same host as the site.
+tags:
+  - name: Auth
+    description: |
+      Create an account, sign in and out, keep a session alive, verify an email address and reset a
+      password. None of these routes need an access token, except `POST /auth/resend-verification`.
+  - name: Public
+    description: |
+      Pages that do not need sign-in: the latest and trending posts, and the link-preview pages that chat
+      apps and social sites read.
+  - name: Posts
+    description: |
+      Create, read, edit and delete posts, like and save them, pin one to your profile, report one, and
+      read and write comments. Comments are a part of this group. Requires sign-in.
+  - name: Communities
+    description: Find, create, join and leave communities, and read their posts and members. Requires sign-in.
+  - name: Users
+    description: |
+      Accounts and profiles: your own account, privacy, photo allowance, data export and deletion, other
+      people's profiles, following, and muting or blocking. Requires sign-in.
+  - name: Messages
+    description: Direct messages between two people. Requires sign-in.
+  - name: Notifications
+    description: Likes, comments and new followers. Requires sign-in.
+  - name: Search
+    description: Find people and posts. Requires sign-in.
+  - name: Uploads
+    description: Upload an image for a post or profile photo. Requires sign-in.
+  - name: Push notifications
+    description: Turn browser notifications on and off, and choose which kinds you get. Requires sign-in.
+  - name: Billing and payments
+    description: |
+      Commune Plus billing, buying a paid post, creator insights (Plus only), and the webhook that the
+      payment provider calls. The earnings summary is under Users, at `GET /users/me/earnings`.
+  - name: News and contact
+    description: The news headlines and the contact form. No sign-in needed.
+  - name: Health
+    description: Check that the server and its database are running. No sign-in needed. Meant for uptime monitors.
+  - name: Admin
+    description: |
+      Admin accounts only. Review reports about posts, suspend and restore accounts, and read the errors
+      the site has recorded. Every route here answers 403 to anyone who is not an admin.
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      summary: Create an account
+      description: |
+        Creates an account, signs the new person in and sends a verification email. The username and
+        email must not already be in use. Capital letters in a username are turned into lowercase.
+
+        The response carries an access token. A refresh cookie is set as well (see **Signing in**).
+        Creating the account never fails because of the email limits: if the limit is reached, the
+        account is still created and the person can ask for a new link later with
+        `POST /auth/resend-verification`.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address. The same count is shared with
+        sign in, Google sign in, password reset, email verification and account deletion.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+            example:
+              username: sam
+              email: sam@example.com
+              password: example-password-123
+      responses:
+        "201":
+          $ref: "#/components/responses/SignedIn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: The email or username is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Email or username is already taken
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Sign in with email and password
+      description: |
+        Checks the email and password and signs the person in. The response carries an access token, and
+        a refresh cookie is set as well.
+
+        For safety the answer is the same ("Invalid email or password") whether the email is unknown, the
+        password is wrong or the account is locked. After 8 wrong passwords in a row the account is
+        locked for 15 minutes.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address, shared with the other routes in this
+        group that use the sign-in limit (see `POST /auth/register`).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            example:
+              email: sam@example.com
+              password: example-password-123
+      responses:
+        "200":
+          $ref: "#/components/responses/SignedIn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: The email or password is wrong, or the account is temporarily locked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid email or password
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/google:
+    post:
+      tags: [Auth]
+      operationId: loginWithGoogle
+      summary: Sign in or sign up with Google
+      description: |
+        Signs in with a Google ID token (the `credential` that Google Identity Services gives the
+        browser). If no account exists for that Google address, one is created. If an account with the
+        same email already exists, it is linked to the Google sign-in.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address, shared with `POST /auth/register`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GoogleLoginRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/SignedIn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          description: Google could not confirm the token, or the Google email address is not verified.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Google sign-in failed
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: Google's servers could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Google sign-in is unavailable right now
+        "503":
+          description: Google sign-in is not set up on this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Google sign-in is not set up
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshSession
+      summary: Get a new access token
+      description: |
+        Uses the refresh cookie to issue a new access token. The refresh cookie is single-use: the
+        response sets a new one and the old one stops working. Send no body.
+
+        **Rate limit:** 300 requests per 15 minutes per IP address. This route has its own count, so
+        many people sharing one address do not use up the sign-in limit by keeping their sessions alive.
+      security:
+        - refreshCookie: []
+      responses:
+        "200":
+          $ref: "#/components/responses/SignedIn"
+        "401":
+          description: There is no refresh cookie, or the session has expired or was ended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Session expired
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      summary: Sign out
+      description: |
+        Ends the session that belongs to the refresh cookie and clears the cookie. It answers 204 even if
+        there was no session, so it is safe to call more than once. Send no body.
+
+        This route has no limit of its own beyond the site-wide limit.
+      security:
+        - {}
+        - refreshCookie: []
+      responses:
+        "204":
+          description: Signed out. No content.
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      operationId: forgotPassword
+      summary: Ask for a password reset email
+      description: |
+        Sends a reset link to the email address, if an account exists for it. The link works once and
+        expires after 1 hour.
+
+        The answer is always the same, whether or not the address has an account and whether or not one
+        of the per-address or daily email limits below was reached, so the route cannot be used to find out
+        which emails are registered. Only the 15-minute IP address limit answers with 429.
+
+        **Rate limits:** 5 requests per 15 minutes per IP address. In addition, verification and reset
+        emails together are limited to 3 an hour and 6 a day per email address, 10 an hour and
+        30 a day per IP address, and a daily total for the whole site.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForgotPasswordRequest"
+            example:
+              email: sam@example.com
+      responses:
+        "202":
+          description: Accepted. If the address has an account, a reset link is on its way.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [message]
+                properties:
+                  message:
+                    type: string
+              example:
+                message: If that email has an account, a reset link is on its way.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      operationId: resetPassword
+      summary: Choose a new password
+      description: |
+        Sets a new password using the token from the reset email. The token works once. Resetting also
+        marks the email address as verified, ends the account's sessions on every device and clears any
+        sign-in lock.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address, shared with `POST /auth/register`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResetPasswordRequest"
+            example:
+              token: example-token-value
+              password: another-example-password-456
+      responses:
+        "204":
+          description: The password was changed. No content.
+        "400":
+          description: The token is not valid, has expired or was already used, or the password is too short or too long.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This link is invalid or has expired
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/verify-email:
+    post:
+      tags: [Auth]
+      operationId: verifyEmail
+      summary: Confirm an email address
+      description: |
+        Confirms the email address using the token from the verification email. The token works once and
+        expires after 24 hours.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address, shared with `POST /auth/register`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyEmailRequest"
+            example:
+              token: example-token-value
+      responses:
+        "204":
+          description: The email address is confirmed. No content.
+        "400":
+          description: The token is not valid, has expired or was already used.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This link is invalid or has expired
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /auth/resend-verification:
+    post:
+      tags: [Auth]
+      operationId: resendVerification
+      summary: Send a new verification email
+      description: |
+        Sends a new verification link to the signed-in person's email address. A new link replaces any
+        earlier one. If the address is already verified, nothing is sent and the answer is still 204.
+        Send no body.
+
+        This route works even while the server requires verified emails, so that an unverified person can
+        ask for a new link. A suspended account is refused.
+
+        **Rate limits:** 5 requests per 15 minutes per IP address. In addition, verification and reset
+        emails together are limited to 3 an hour and 6 a day per email address, 10 an hour and
+        30 a day per IP address, and a daily total for the whole site.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: A new link was sent, or the address was already verified. No content.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Suspended"
+        "404":
+          description: The account no longer exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /public/posts:
+    get:
+      tags: [Public]
+      operationId: listPublicPosts
+      summary: List the latest public posts
+      description: |
+        Returns the newest free posts, one page at a time, for visitors who are not signed in. Paid posts are left out completely, not even as teasers. Nothing in the answer depends on who is asking, so `likedByMe` and `bookmarkedByMe` are always false. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        The answer can be cached for 30 seconds by browsers and 60 seconds by shared caches. It carries a weak ETag, so a repeat request with `If-None-Match` gets 304 with no body while nothing has changed.
+
+        **Rate limit:** 60 requests per minute per IP address, on top of the site-wide limit.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+              example:
+                items:
+                  - id: 665f1d7ab0e4a1d2c3b4a600
+                    content: My sourdough starter finally doubled overnight.
+                    imageUrl: null
+                    author:
+                      id: 665f1c2ab0e4a1d2c3b4a5f6
+                      username: sam
+                      avatarUrl: null
+                      plus: false
+                    likeCount: 3
+                    commentCount: 1
+                    likedByMe: false
+                    bookmarkedByMe: false
+                    community: null
+                    priceCents: null
+                    locked: false
+                    premiumContent: null
+                    createdAt: "2026-12-01T09:30:00.000Z"
+                    editedAt: null
+                nextCursor: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /public/posts/trending:
+    get:
+      tags: [Public]
+      operationId: listTrendingPosts
+      summary: List trending public posts
+      description: |
+        Returns the free posts from the last 24 hours with the highest scores, best first. Paid posts and posts by suspended accounts are left out. The list is not paged: `nextCursor` is always null, and only `limit` has an effect.
+
+        The answer can be cached for 60 seconds. It carries a weak ETag, so a repeat request with `If-None-Match` gets 304 with no body while nothing has changed.
+
+        **Rate limit:** 60 requests per minute per IP address, on top of the site-wide limit.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: The trending posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+              example:
+                items:
+                  - id: 665f1d7ab0e4a1d2c3b4a600
+                    content: My sourdough starter finally doubled overnight.
+                    imageUrl: null
+                    author:
+                      id: 665f1c2ab0e4a1d2c3b4a5f6
+                      username: sam
+                      avatarUrl: null
+                      plus: false
+                    likeCount: 3
+                    commentCount: 1
+                    likedByMe: false
+                    bookmarkedByMe: false
+                    community: null
+                    priceCents: null
+                    locked: false
+                    premiumContent: null
+                    createdAt: "2026-12-01T09:30:00.000Z"
+                    editedAt: null
+                nextCursor: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /share/post/{id}:
+    get:
+      tags: [Public]
+      operationId: getPostPreview
+      summary: Get the link preview of a post
+      description: |
+        Returns the link-preview page for a post. Paid posts show only a generic description. If the post does not exist, or its author is suspended, the answer is status 404 with a generic preview page.
+
+        This route is meant for chat apps and social sites, not for API clients: the web host sends link-preview bots here. It answers with a small HTML page that holds the title, description and image used in link previews, and a link to the real page. The answer can be cached for 5 minutes by browsers and 10 minutes by shared caches.
+
+        **Rate limit:** 60 requests per minute per IP address, on top of the site-wide limit.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: An HTML page with link-preview tags.
+          content:
+            text/html:
+              schema: { type: string }
+        "404":
+          description: The post was not found. The body is a generic HTML preview page.
+          content:
+            text/html:
+              schema: { type: string }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /share/user/{username}:
+    get:
+      tags: [Public]
+      operationId: getUserPreview
+      summary: Get the link preview of a person
+      description: |
+        Returns the link-preview page for a person's profile. If the person does not exist, is suspended, or the username is longer than 24 characters, the answer is status 404 with a generic preview page.
+
+        This route is meant for chat apps and social sites, not for API clients: the web host sends link-preview bots here. It answers with a small HTML page that holds the title, description and image used in link previews, and a link to the real page. The answer can be cached for 5 minutes by browsers and 10 minutes by shared caches.
+
+        **Rate limit:** 60 requests per minute per IP address, on top of the site-wide limit.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "200":
+          description: An HTML page with link-preview tags.
+          content:
+            text/html:
+              schema: { type: string }
+        "404":
+          description: The person was not found. The body is a generic HTML preview page.
+          content:
+            text/html:
+              schema: { type: string }
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /posts:
+    get:
+      tags: [Posts]
+      operationId: listPosts
+      summary: List the feed
+      description: |
+        Returns posts, newest first, one page at a time. With `feed=all` (the default) this is every post, except posts by people you have muted or blocked. With `feed=following` it is only your own posts and posts by people you follow. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Feed"
+      responses:
+        "200":
+          description: One page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: The cursor or another query value is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Posts]
+      operationId: createPost
+      summary: Create a post
+      description: |
+        Publishes a post as the signed-in person. A post needs text, an image, or both. To attach an image, upload it first (see `POST /uploads`) and send the `imageUrl` it returns.
+
+        Posts longer than 500 characters need Commune Plus, up to 2,000 characters. To make a post paid, send `priceCents` together with `premiumContent`: the `content` stays visible to everyone as a free teaser, and `premiumContent` is shown only to people who buy the post (see `POST /posts/{id}/checkout`). To post in a community, send its `community` slug; you must be a member.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreatePostRequest"
+            example:
+              content: Looking for feedback on my first draft.
+              imageUrl: /uploads/0123456789abcdef0123456789abcdef.png
+              imageWidth: 1200
+              imageHeight: 800
+              community: bookclub
+      responses:
+        "201":
+          description: The post was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: The post is not valid, for example it has no text and no image, or a price without paid content.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Write something or attach an image
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, the post is over 500 characters and the account does not have Commune Plus, or the person is not a member of the community.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Join this community to post in it
+        "404":
+          description: No community has that slug.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/saved:
+    get:
+      tags: [Posts]
+      operationId: listSavedPosts
+      summary: List your saved posts
+      description: |
+        Returns the posts the signed-in person saved (bookmarked), newest save first, one page at a time. Posts that no longer exist, and posts by people you have muted or blocked, are left out, so a page can hold fewer posts than `limit`. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of saved posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: The cursor or limit is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}:
+    get:
+      tags: [Posts]
+      operationId: getPost
+      summary: Get one post
+      description: |
+        Returns one post. For a paid post, `premiumContent` is included only if the viewer is the author or has bought the post; otherwise `locked` is true and `premiumContent` is null.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    patch:
+      tags: [Posts]
+      operationId: updatePost
+      summary: Edit your post
+      description: |
+        Changes the text of one of your own posts. The image, the price and the paid content cannot be changed. Saving the same text again changes nothing and does not add an "edited" label. A post that has no image cannot be left empty. The same 500-character limit for accounts without Commune Plus applies as when creating a post.
+
+        **Rate limit:** 30 edits per hour and 100 per day, per account. These are counted in addition to the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePostRequest"
+            example:
+              content: Looking for feedback on my first draft (now with a title).
+      responses:
+        "200":
+          description: The post after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: The id or the text is not valid, or the text is empty on a post without an image.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Write something or keep the image
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The post is not yours, the account is suspended or not verified yet, or the new text is over 500 characters and the account does not have Commune Plus.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can only edit your own posts
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      tags: [Posts]
+      operationId: deletePost
+      summary: Delete a post
+      description: |
+        Deletes a post, together with its comments, likes, saves and notifications. The author can delete their own post. An admin can delete any post, and so can the owner of the community the post was made in. Open reports about the post are marked as resolved.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "204":
+          description: The post was deleted. There is no response body.
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The post is not yours and you are not an admin or the owner of its community, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can only delete your own posts
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/pin:
+    put:
+      tags: [Posts]
+      operationId: pinPost
+      summary: Pin a post to your profile
+      description: |
+        Pins one of your own posts to the top of your profile. It replaces the post you pinned before, so only one post is pinned at a time. Pinning a post that is already pinned changes nothing.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The post is pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PinState"
+              example:
+                pinned: true
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The post is not yours, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can only pin your own posts
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      tags: [Posts]
+      operationId: unpinPost
+      summary: Unpin a post
+      description: |
+        Removes the pin, but only if this post is the one currently pinned. Calling it for any other post changes nothing, so an out-of-date browser tab cannot unpin a different post. The answer is the same either way.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The post is no longer pinned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PinState"
+              example:
+                pinned: false
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/like:
+    post:
+      tags: [Posts]
+      operationId: toggleLike
+      summary: Like or unlike a post
+      description: |
+        Likes the post if you have not liked it, and removes your like if you have. Calling it twice undoes the first call. The author is notified of a new like.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The post after the change, with `likedByMe` and `bookmarkedByMe` up to date.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, or the author has blocked you. The message for a block is the same neutral text on purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This action isn't available
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/bookmark:
+    post:
+      tags: [Posts]
+      operationId: toggleBookmark
+      summary: Save or unsave a post
+      description: |
+        Saves the post to your list of saved posts (see `GET /posts/saved`) if it is not saved, and removes it if it is. Calling it twice undoes the first call. Saves are private to you.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The post after the change, with `likedByMe` and `bookmarkedByMe` up to date.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Post"
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, or the author has blocked you. The message for a block is the same neutral text on purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This action isn't available
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/view:
+    post:
+      tags: [Posts]
+      operationId: trackPostView
+      summary: Count a view of a post
+      description: |
+        Counts one view of a post. The web app calls it when someone opens a post page. A person is counted once per post per day, and never for their own posts. The counts feed the Insights page (see `GET /insights`).
+
+        **Rate limit:** 200 requests per 15 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "204":
+          description: The view was recorded, or ignored because it did not count. There is no response body.
+        "400":
+          description: The id is not a valid post id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/comments:
+    get:
+      tags: [Posts]
+      operationId: listComments
+      summary: List the comments on a post
+      description: |
+        Returns the comments on a post, oldest first, one page at a time. Comments by people you have muted or blocked are left out. To get the next page, send the `nextCursor` from the previous answer as `cursor`. A post that does not exist gives an empty page, not an error.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of comments.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommentPage"
+        "400":
+          description: The post id, the cursor or the limit is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Posts]
+      operationId: addComment
+      summary: Comment on a post
+      description: |
+        Adds a comment to a post as the signed-in person. Comments are plain text, 1 to 300 characters. The post's author is notified.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommentRequest"
+            example:
+              content: Nice work, thank you for sharing this.
+      responses:
+        "201":
+          description: The comment was added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          description: The id or the comment is not valid, for example the comment is empty or over 300 characters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, or the post's author has blocked you. The message for a block is neutral on purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This action isn't available
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/report:
+    post:
+      tags: [Posts]
+      operationId: reportPost
+      summary: Report a post
+      description: |
+        Reports a post to the moderators. You cannot report your own post, and you can report a post only once. Admins see reports under `GET /admin/reports`.
+
+        **Rate limit:** 10 reports per 15 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReportRequest"
+            example:
+              reason: spam
+              details: Repeated advertising links.
+      responses:
+        "201":
+          description: The report was recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResult"
+              example:
+                ok: true
+        "400":
+          description: The id or the report is not valid, or the post is your own.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can't report your own post
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "409":
+          description: You already reported this post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You already reported this post
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /comments/{id}:
+    delete:
+      tags: [Posts]
+      operationId: deleteComment
+      summary: Delete a comment
+      description: |
+        Deletes a comment. The comment's author can delete it, and so can the author of the post it is on, and so can an admin. The post's comment count goes down by one.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommentId"
+      responses:
+        "204":
+          description: The comment was deleted. There is no response body.
+        "400":
+          description: The id is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: You wrote neither the comment nor the post, and you are not an admin, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can only delete your own comments
+        "404":
+          description: No comment has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Comment not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /communities:
+    get:
+      tags: [Communities]
+      operationId: listCommunities
+      summary: List communities
+      description: |
+        Returns up to 30 communities, the ones with the most members first. This list is not paged. Use `q` to look for text in a community's address or name (capital letters do not matter), or `mine=1` to list only the communities you belong to.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          description: Text to look for in the community's address or name. At most 30 characters.
+          schema:
+            type: string
+            maxLength: 30
+          example: book
+        - name: mine
+          in: query
+          required: false
+          description: Send `1` to list only the communities you belong to.
+          schema:
+            type: string
+            enum: ["1"]
+      responses:
+        "200":
+          description: Up to 30 communities.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommunityList"
+        "400":
+          description: A query value is not valid, for example `q` is longer than 30 characters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: "Too big: expected string to have <=30 characters"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Communities]
+      operationId: createCommunity
+      summary: Create a community
+      description: |
+        Creates a community. You become its owner and its first member. The `slug` is the community's address and cannot be changed later. It must be 3 to 24 letters, numbers or underscores, and capital letters are turned into lowercase.
+
+        An account can create up to 5 communities, or up to 20 with Commune Plus.
+
+        **Rate limit:** 10 requests per hour per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommunityRequest"
+            example:
+              slug: bookclub
+              name: Book Club
+              description: A place to talk about what we are reading.
+      responses:
+        "201":
+          description: The community was created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Community"
+        "400":
+          description: The address, name or description is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Name needs at least 3 characters
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account already has the most communities it may create, or it is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can create up to 5 communities. Commune Plus raises this to 20.
+        "409":
+          description: Another community already uses that address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: That community address is already taken
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /communities/{slug}:
+    get:
+      tags: [Communities]
+      operationId: getCommunity
+      summary: Get one community
+      description: |
+        Returns one community, and whether the signed-in person belongs to it.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommunitySlug"
+      responses:
+        "200":
+          description: The community.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Community"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No community has that address. An address that is not valid is answered the same way.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /communities/{slug}/posts:
+    get:
+      tags: [Communities]
+      operationId: listCommunityPosts
+      summary: List the posts in a community
+      description: |
+        Returns the posts made in a community, newest first, one page at a time. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommunitySlug"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: The cursor or limit is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No community has that address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /communities/{slug}/members:
+    get:
+      tags: [Communities]
+      operationId: listCommunityMembers
+      summary: List the members of a community
+      description: |
+        Returns the people in a community, one page at a time. The owner comes first, on the first page only. Everyone else follows, newest member first. Accounts that have been banned, and people you have blocked, are left out, so a page can hold fewer people than `limit`. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommunitySlug"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of members.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommunityMemberPage"
+        "400":
+          description: The cursor or limit is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No community has that address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /communities/{slug}/join:
+    post:
+      tags: [Communities]
+      operationId: joinCommunity
+      summary: Join a community
+      description: |
+        Makes the signed-in person a member. Joining a community you already belong to is not an error: nothing changes and the answer is the same.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommunitySlug"
+      responses:
+        "204":
+          description: You are a member. There is no response body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No community has that address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      tags: [Communities]
+      operationId: leaveCommunity
+      summary: Leave a community
+      description: |
+        Removes the signed-in person from a community. Leaving a community you do not belong to is not an error: nothing changes and the answer is the same. The owner cannot leave their own community.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommunitySlug"
+      responses:
+        "204":
+          description: You are no longer a member. There is no response body.
+        "400":
+          description: The person is the owner of the community.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Owners can't leave their own community
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No community has that address.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Community not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /users/me:
+    get:
+      tags: [Users]
+      operationId: getMe
+      summary: Get your own account
+      description: |
+        Returns the signed-in person's own account details.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The signed-in person's account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicUser"
+              example:
+                id: 665f1c2ab0e4a1d2c3b4a5f6
+                username: sam
+                bio: Gardener and baker.
+                avatarUrl: null
+                role: user
+                plus: false
+                emailVerified: true
+                createdAt: "2026-12-01T09:00:00.000Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    patch:
+      tags: [Users]
+      operationId: updateMe
+      summary: Change your bio or profile photo
+      description: |
+        Changes the bio, the profile photo, or both. Send only the fields you want to change. To set a photo, first upload the image with the upload routes, then send the path they return as `avatarUrl`. Send `null` to remove the photo.
+
+        Changing or removing the photo is limited to 3 times in any 24 hours per account. Sending the photo the account already has does not count as a change.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limit:** site-wide limit only, plus the photo allowance above.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateProfileRequest"
+            example:
+              bio: Gardener and baker.
+              avatarUrl: null
+      responses:
+        "200":
+          description: The updated account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicUser"
+              example:
+                id: 665f1c2ab0e4a1d2c3b4a5f6
+                username: sam
+                bio: Gardener and baker.
+                avatarUrl: null
+                role: user
+                plus: false
+                emailVerified: true
+                createdAt: "2026-12-01T09:00:00.000Z"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      tags: [Users]
+      operationId: deleteMe
+      summary: Delete your account
+      description: |
+        Permanently erases the signed-in person's account and the data attached to it, including their comments, likes, follows, messages and push subscriptions. Posts that other people have paid for are kept. This cannot be undone. The refresh cookie is cleared in the response.
+
+        To confirm, the request must contain the account's username. Accounts with a password must also send the password. Accounts that only use Google sign-in do not need one. Admin accounts cannot be deleted here, and an account with an active Commune Plus subscription must cancel it first.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address, shared with sign in and the other routes that use the sign-in limit (see `POST /auth/register`).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DeleteAccountRequest"
+            example:
+              confirm: sam
+              password: example-password-123
+      responses:
+        "204":
+          description: The account was deleted. No content.
+        "400":
+          description: The username typed to confirm does not match, or the account has a password and none was sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Type your username exactly to confirm
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified, the password is wrong, or this is an admin account.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: That password is not correct
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "409":
+          description: The account has an active Commune Plus subscription. Cancel it first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Cancel your Commune Plus subscription first (Plus, then Manage billing), then delete your account.
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/me/privacy:
+    get:
+      tags: [Users]
+      operationId: getPrivacy
+      summary: Get your privacy setting
+      description: |
+        Returns whether other people may open the signed-in person's followers and following lists.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The privacy setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Privacy"
+              example:
+                hideConnections: false
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    patch:
+      tags: [Users]
+      operationId: updatePrivacy
+      summary: Change your privacy setting
+      description: |
+        Turns the privacy setting on or off. When `hideConnections` is true, other people cannot open the signed-in person's followers and following lists. The person themselves and admins still can.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePrivacyRequest"
+            example:
+              hideConnections: true
+      responses:
+        "200":
+          description: The new setting.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Privacy"
+              example:
+                hideConnections: true
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/me/avatar-allowance:
+    get:
+      tags: [Users]
+      operationId: getAvatarAllowance
+      summary: See how many profile photo changes are left
+      description: |
+        Returns how many times the signed-in person may still change or remove their profile photo in the current 24 hours, and when the next change becomes possible once none are left. The responses are never cached.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The current allowance.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AvatarAllowance"
+              example:
+                limit: 3
+                used: 3
+                remaining: 0
+                resetsAt: "2026-12-02T09:10:00.000Z"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/me/export:
+    get:
+      tags: [Users]
+      operationId: exportMyData
+      summary: Download a copy of your data
+      description: |
+        Returns a JSON file with everything the site holds about the signed-in person. Other people appear only as usernames. Passwords, tokens and security fields are never included. Long lists, such as posts, comments and likes, are cut off at 5,000 entries. The response is sent as a download named `commune-data.json` and is never cached.
+
+        **Rate limit:** 5 requests per hour per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The person's data.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataExport"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/me/earnings:
+    get:
+      tags: [Users]
+      operationId: getMyEarnings
+      summary: See your earnings from paid posts
+      description: |
+        Returns the totals for paid posts that other people have bought: the number of sales, the amount paid, the fee taken and the amount left for the author. Amounts are in US cents.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The earnings totals.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Earnings"
+              example:
+                currency: USD
+                sales: 3
+                grossCents: 1500
+                feeCents: 150
+                netCents: 1350
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/me/blocks:
+    get:
+      tags: [Users]
+      operationId: listMyBlocks
+      summary: List the people you muted or blocked
+      description: |
+        Returns the people the signed-in person has muted or blocked, newest first. The list is not paged and holds at most 200 people.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The muted and blocked people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BlockedUserList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/{username}:
+    get:
+      tags: [Users]
+      operationId: getProfile
+      summary: Get a person's profile
+      description: |
+        Returns a person's public profile with their counts, and how the signed-in person relates to them: whether they follow them, and whether they have muted or blocked them. A username that does not exist, or is not a valid username, gives 404.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "200":
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+              example:
+                id: 665f1c2ab0e4a1d2c3b4a5f6
+                username: sam
+                bio: Gardener and baker.
+                avatarUrl: null
+                role: user
+                plus: false
+                emailVerified: true
+                createdAt: "2026-12-01T09:00:00.000Z"
+                postCount: 4
+                followerCount: 12
+                followingCount: 9
+                followedByMe: false
+                banned: false
+                connectionsHidden: false
+                blockKind: null
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/{username}/posts:
+    get:
+      tags: [Users]
+      operationId: listUserPosts
+      summary: List a person's posts
+      description: |
+        Returns a person's posts, newest first, one page at a time. The post they pinned is shown first, on the first page only. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+        "400":
+          description: The cursor is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/{username}/followers:
+    get:
+      tags: [Users]
+      operationId: listFollowers
+      summary: List a person's followers
+      description: |
+        Returns the people who follow this person, newest first, one page at a time. Banned accounts are left out. Each person also says whether the signed-in person follows them and whether they follow the signed-in person. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        If the person has turned on the privacy setting, other people get 403. The person themselves and admins can always open the lists.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FollowListPage"
+        "400":
+          description: The cursor is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person keeps their followers and following private.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This person keeps their followers and following private
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/{username}/following:
+    get:
+      tags: [Users]
+      operationId: listFollowing
+      summary: List the people a person follows
+      description: |
+        Returns the people this person follows, newest first, one page at a time. Banned accounts are left out. Each person also says whether the signed-in person follows them and whether they follow the signed-in person. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        If the person has turned on the privacy setting, other people get 403. The person themselves and admins can always open the lists.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FollowListPage"
+        "400":
+          description: The cursor is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person keeps their followers and following private.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This person keeps their followers and following private
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/{username}/follow:
+    post:
+      tags: [Users]
+      operationId: toggleFollow
+      summary: Follow or unfollow a person
+      description: |
+        Switches following on or off: if the signed-in person does not follow this person yet, they start; if they already do, they stop. Starting sends the other person a notification. Send no body. The answer is the person's updated profile.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "200":
+          description: The person's updated profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Profile"
+              example:
+                id: 665f1c2ab0e4a1d2c3b4a5f6
+                username: sam
+                bio: Gardener and baker.
+                avatarUrl: null
+                role: user
+                plus: false
+                emailVerified: true
+                createdAt: "2026-12-01T09:00:00.000Z"
+                postCount: 4
+                followerCount: 12
+                followingCount: 9
+                followedByMe: false
+                banned: false
+                connectionsHidden: false
+                blockKind: null
+        "400":
+          description: The signed-in person tried to follow themselves.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can't follow yourself
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified, or the other person has blocked the signed-in person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This action isn't available
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/{username}/block:
+    put:
+      tags: [Users]
+      operationId: setBlock
+      summary: Mute or block a person
+      description: |
+        Mutes or blocks a person. Calling it again with a different `kind` changes the setting. Muting hides the person's posts from the signed-in person. Blocking does the same, and also ends any following between the two of them in both directions. The other person is never told.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limit:** 60 requests per 15 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetBlockRequest"
+            example:
+              kind: mute
+      responses:
+        "204":
+          description: Saved. No content.
+        "400":
+          description: The input is not valid, or the signed-in person tried to mute or block themselves.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can't mute or block yourself
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    delete:
+      tags: [Users]
+      operationId: removeBlock
+      summary: Unmute or unblock a person
+      description: |
+        Removes the mute or block. It answers 204 even if the person was not muted or blocked. Send no body.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limit:** 60 requests per 15 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "204":
+          description: Removed. No content.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No such person.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages:
+    get:
+      tags: [Messages]
+      operationId: listConversations
+      summary: List your conversations
+      description: |
+        Returns your direct-message conversations, the one with the latest message first, up to 50. This list is not paged. Conversations with banned accounts, and with people you have blocked, are left out. Each one carries the other person, a preview of the last message, and how many messages you have not read.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Up to 50 conversations.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages/unread-count:
+    get:
+      tags: [Messages]
+      operationId: getUnreadConversationCount
+      summary: Count conversations with unread messages
+      description: |
+        Returns how many of your conversations have at least one message you have not read. The count is of conversations, not of messages. The web app uses it for the badge on the Messages link.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The number of conversations with unread messages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadCount"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages/with/{username}:
+    post:
+      tags: [Messages]
+      operationId: startConversation
+      summary: Send a message to a person
+      description: |
+        Sends a message to a person. If you have no conversation with them yet, one is created. If you do, the message is added to it. The answer holds the conversation's id, so use `POST /messages/{id}` for later replies.
+
+        You cannot message yourself, a banned account, or a person who has blocked you. If you have blocked the person, you must unblock them first. The error for a block by the other person is deliberately vague and does not mention blocking.
+
+        The path looks like `POST /messages/{id}/read`, so a username such as `read` could be mistaken
+        for a conversation id. The server checks this route first, so the username always wins. A real
+        conversation id is 24 letters and numbers, so it can never be the word `with`. The API
+        linter reports the two paths as ambiguous for this reason. It is expected.
+
+        **Rate limit:** 20 requests per hour per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+            example:
+              text: Hi Sam, are you coming on Friday?
+      responses:
+        "201":
+          description: The message was sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StartConversationResponse"
+        "400":
+          description: The message is empty or too long, or the person is you.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can't message yourself
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, the other account is banned, the other person has blocked you, or you have blocked them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Unblock this person to message them
+        "404":
+          description: No person has that username.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages/{id}:
+    get:
+      tags: [Messages]
+      operationId: getMessages
+      summary: Read the messages in a conversation
+      description: |
+        Returns the messages in one of your conversations, 30 at a time by default, the newest page first. Inside a page the messages are in order, oldest first. To get older messages, send the `nextCursor` from the previous answer as `cursor`.
+
+        When you leave out `cursor` (the first request), the answer also carries the `conversation` itself, and opening the newest page marks the conversation as read for you.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+        - name: cursor
+          in: query
+          required: false
+          description: The `nextCursor` from the previous page. Leave it out to get the newest messages. A time in ISO 8601 format is still accepted from older versions of the web app.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: How many messages to return per page.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 30
+      responses:
+        "200":
+          description: One page of messages.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessagePage"
+        "400":
+          description: The cursor or limit is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No conversation has that id, or you are not one of its two people. The answer is the same in both cases on purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Conversation not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Messages]
+      operationId: sendMessage
+      summary: Reply in a conversation
+      description: |
+        Sends a message in a conversation you already have. Messages are plain text, 1 to 1,000 characters. The other person gets it live if they are on the site, and a push notification if they have turned those on.
+
+        **Rate limit:** 60 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+            example:
+              text: Yes, see you there.
+      responses:
+        "201":
+          description: The message was sent.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          description: The message is empty or too long.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Write a message
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended or not verified yet, the other account is banned, the other person has blocked you, or you have blocked them.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can't message this account
+        "404":
+          description: No conversation has that id, or you are not one of its two people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Conversation not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages/{id}/read:
+    post:
+      tags: [Messages]
+      operationId: markConversationRead
+      summary: Mark a conversation as read
+      description: |
+        Marks a conversation as read for you, and tells the other person's open tabs that you have seen their messages. Calling it when nothing is unread changes nothing. The web app calls it when someone is looking at a conversation.
+
+        **Rate limit:** 300 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+      responses:
+        "204":
+          description: The conversation is marked as read. There is no response body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No conversation has that id, or you are not one of its two people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Conversation not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /notifications:
+    get:
+      tags: [Notifications]
+      operationId: listNotifications
+      summary: List your notifications
+      description: |
+        Returns the signed-in person's 30 newest notifications, newest first. The list is not paged. Notifications caused by people the signed-in person has muted or blocked are left out.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The notifications.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NotificationList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /notifications/unread-count:
+    get:
+      tags: [Notifications]
+      operationId: getUnreadNotificationCount
+      summary: Count your unread notifications
+      description: |
+        Returns how many notifications the signed-in person has not read yet. Muted and blocked people are not counted.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The number of unread notifications.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UnreadCount"
+              example:
+                count: 2
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /notifications/read:
+    post:
+      tags: [Notifications]
+      operationId: markNotificationsRead
+      summary: Mark all notifications as read
+      description: |
+        Marks every unread notification as read. Send no body.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: All notifications are now read. No content.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /search/users:
+    get:
+      tags: [Search]
+      operationId: searchUsers
+      summary: Search for people
+      description: |
+        Finds people whose username starts with the text you type (not case-sensitive). Suspended
+        accounts, and people you have blocked or muted, are left out. Results are sorted by username.
+
+        **Rate limit:** 40 requests per minute per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SearchText"
+        - $ref: "#/components/parameters/SearchPage"
+      responses:
+        "200":
+          description: One page of matching people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserSummaryPage"
+              example:
+                items:
+                  - id: 665f1c2ab0e4a1d2c3b4a5f6
+                    username: sam
+                    bio: Gardener and baker.
+                    avatarUrl: null
+                    plus: false
+                nextCursor: null
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /search/posts:
+    get:
+      tags: [Search]
+      operationId: searchPosts
+      summary: Search for posts
+      description: |
+        Finds posts that match the words you type, best match first. Only the public text of a post is
+        searched, never paid content. Posts by people you have blocked or muted are left out.
+
+        **Rate limit:** 40 requests per minute per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/SearchText"
+        - $ref: "#/components/parameters/SearchPage"
+      responses:
+        "200":
+          description: One page of matching posts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PostPage"
+              example:
+                items:
+                  - id: 665f1d7ab0e4a1d2c3b4a600
+                    content: My sourdough starter finally doubled overnight.
+                    imageUrl: null
+                    author:
+                      id: 665f1c2ab0e4a1d2c3b4a5f6
+                      username: sam
+                      avatarUrl: null
+                      plus: false
+                    likeCount: 3
+                    commentCount: 1
+                    likedByMe: false
+                    bookmarkedByMe: false
+                    community: null
+                    priceCents: null
+                    locked: false
+                    premiumContent: null
+                    createdAt: "2026-12-01T09:30:00.000Z"
+                    editedAt: null
+                nextCursor: "2"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /uploads:
+    post:
+      tags: [Uploads]
+      operationId: uploadImage
+      summary: Upload an image through the API
+      description: |
+        Uploads one image and returns the path to store on a post or profile. Send it as a multipart form with the image in a field named `file`. The image must be 4 MB or smaller. PNG, JPEG, GIF and WebP are accepted, and the real type is checked from the file's contents, not its name.
+
+        Use this route when `POST /uploads/sign` answers with mode `server`. When it answers with mode `direct`, upload to the storage service instead and then call `POST /uploads/complete`.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limits:** 30 requests per 15 minutes per IP address, shared by the three upload routes. In addition, each account may start 20 uploads an hour and 60 a day (counted by `POST /uploads` and `POST /uploads/sign` together).
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: The image file. Up to 4 MB.
+      responses:
+        "201":
+          description: The image was saved.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+              example:
+                url: /uploads/0123456789abcdef0123456789abcdef.png
+        "400":
+          description: No file was sent, the file is over 4 MB, or it is not a PNG, JPEG, GIF or WebP image.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Only PNG, JPEG, GIF and WebP images are allowed
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: The image storage service could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Image storage is unavailable, try again later
+
+  /uploads/sign:
+    post:
+      tags: [Uploads]
+      operationId: signUpload
+      summary: Ask how to upload an image
+      description: |
+        Tells the app how to upload an image. In mode `server`, send the file to `POST /uploads`. In mode `direct`, the file goes straight to the storage service with the signed details in the answer, and the app then calls `POST /uploads/complete`. Send no body.
+
+        Asking counts as one upload against the account's daily allowance.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limits:** 30 requests per 15 minutes per IP address, shared by the three upload routes. In addition, each account may start 20 uploads an hour and 60 a day (counted by `POST /uploads` and `POST /uploads/sign` together).
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The upload details. Use `mode` to see which kind it is.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadTicket"
+              example:
+                mode: direct
+                uploadUrl: https://api.example.com/v1_1/example-cloud/image/upload
+                apiKey: example-api-key
+                timestamp: "1796198400"
+                publicId: commune/0123456789abcdef0123456789abcdef
+                allowedFormats: png,jpg,gif,webp
+                signature: example-signature
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /uploads/complete:
+    post:
+      tags: [Uploads]
+      operationId: completeUpload
+      summary: Confirm an image that was uploaded directly
+      description: |
+        Confirms an image that the app sent straight to the storage service, and returns the path to store on a post or profile. Only works when the server uses direct uploads.
+
+        The account must be active: suspended accounts are refused, and so are unverified ones when the server requires verified email addresses.
+
+        **Rate limit:** 30 requests per 15 minutes per IP address, shared by the three upload routes. This route does not use the daily allowance.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteUploadRequest"
+            example:
+              id: 0123456789abcdef0123456789abcdef
+              format: png
+      responses:
+        "201":
+          description: The image was confirmed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadResponse"
+              example:
+                url: /uploads/0123456789abcdef0123456789abcdef.png
+        "400":
+          description: Direct uploads are not enabled, the id or format is not valid, or the image could not be found in storage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: We could not find the uploaded image, please try again
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /push/status:
+    get:
+      tags: [Push notifications]
+      operationId: getPushStatus
+      summary: Get your push notification settings
+      description: |
+        Tells the web app whether push notifications are set up on this server, gives it the public key the browser needs to subscribe, and returns the signed-in person's two preferences. Both preferences are on until the person turns them off.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The push settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PushStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /push/subscribe:
+    post:
+      tags: [Push notifications]
+      operationId: subscribePush
+      summary: Turn on push notifications for a device
+      description: |
+        Registers a browser to receive notifications while the site is closed. The `endpoint` and `keys` come from the browser's own push subscription (`PushManager.subscribe`).
+
+        Only the push services of the main browsers are accepted: Chrome and Edge (Google), Firefox, Safari and iPhone, and Edge on Windows. The address must be `https` with no port. If the same device was subscribed by another account, the subscription moves to this account. Each account keeps its 10 newest devices, and older ones are dropped.
+
+        **Rate limit:** 30 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushSubscribeRequest"
+            example:
+              endpoint: https://fcm.googleapis.com/fcm/send/example-device-id
+              keys:
+                p256dh: example-p256dh-public-key
+                auth: example-auth-secret
+      responses:
+        "204":
+          description: The device will get notifications. There is no response body.
+        "400":
+          description: The endpoint is not from a supported push service, or a key is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This browser's push service is not supported
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: Push notifications are not set up on this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Push notifications are not set up
+  /push/unsubscribe:
+    post:
+      tags: [Push notifications]
+      operationId: unsubscribePush
+      summary: Turn off push notifications for a device
+      description: |
+        Removes a device's subscription from the signed-in person's account. Removing a device that is not subscribed is not an error.
+
+        **Rate limit:** 30 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushUnsubscribeRequest"
+            example:
+              endpoint: https://fcm.googleapis.com/fcm/send/example-device-id
+      responses:
+        "204":
+          description: The device is no longer subscribed. There is no response body.
+        "400":
+          description: The endpoint is missing or too long.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: "Invalid input: expected string, received undefined"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /push/preferences:
+    put:
+      tags: [Push notifications]
+      operationId: updatePushPreferences
+      summary: Choose which push notifications you get
+      description: |
+        Saves which kinds of notification the signed-in person wants on all of their devices: new messages, and social activity (likes, comments and new followers). Both values must be sent.
+
+        **Rate limit:** 30 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PushPreferences"
+            example:
+              messages: true
+              social: false
+      responses:
+        "204":
+          description: The preferences are saved. There is no response body.
+        "400":
+          description: A value is missing or is not true or false.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: "Invalid input: expected boolean, received undefined"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /push/test:
+    post:
+      tags: [Push notifications]
+      operationId: sendTestPush
+      summary: Send yourself a test notification
+      description: |
+        Sends a test notification to all of the signed-in person's own devices, to check that push notifications work.
+
+        **Rate limit:** 3 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: The test notification was sent. There is no response body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: Push notifications are not set up on this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Push notifications are not set up
+  /billing:
+    get:
+      tags: [Billing and payments]
+      operationId: getBilling
+      summary: Get your Commune Plus subscription
+      description: |
+        Returns the signed-in person's Commune Plus status: whether Plus is active, when access ends, whether the subscription was cancelled, and whether the last renewal payment failed. It also says whether payments are set up on this server at all (`available`).
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The subscription status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Billing"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /billing/checkout:
+    post:
+      tags: [Billing and payments]
+      operationId: startPlusCheckout
+      summary: Start buying Commune Plus
+      description: |
+        Starts a Commune Plus purchase. The answer holds a `url` for the payment provider's checkout page: send the person's browser there. Nothing is charged by this call itself. Plus is switched on afterwards, when the provider confirms the payment (see `POST /webhooks/lemonsqueezy`).
+
+        A person who already has an active Plus subscription that is not cancelled cannot buy it again. A cancelled subscription can be bought again while the paid period is still running.
+
+        On a development server that uses mock payments, nothing is charged: Plus is switched on straight away and the `url` points back to the site.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address. In addition, 10 checkouts per hour and 30 per day per account. These daily and hourly counts are shared with `POST /posts/{id}/checkout`. All of this is on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The address of the checkout page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutUrl"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: The account no longer exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "409":
+          description: The person already has Commune Plus.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You already have Commune Plus
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: The payment provider could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Payments are unavailable right now, try again later
+        "503":
+          description: Commune Plus is not set up on this server, or the payment provider is not open to real payments yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Commune Plus isn't available yet
+  /billing/portal:
+    post:
+      tags: [Billing and payments]
+      operationId: openBillingPortal
+      summary: Open the payment provider's customer portal
+      description: |
+        Returns a `url` for the payment provider's customer portal, where the person can update their card or cancel the subscription. It needs an existing subscription.
+
+        On a development server that uses mock payments, this call cancels the mock subscription and the `url` points back to the site.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address. In addition, 10 per hour and 30 per day per account (this count is separate from the checkout count). All of this is on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The address of the customer portal.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutUrl"
+        "400":
+          description: The person has no subscription.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You don't have a subscription
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: The payment provider could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Billing portal is unavailable right now, try again later
+  /insights:
+    get:
+      tags: [Billing and payments]
+      operationId: getInsights
+      summary: Get your creator insights
+      description: |
+        Returns numbers about the signed-in person's own posts and followers: totals, views per day for the last 30 days, and their five most viewed posts. Commune Plus only.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The insights.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Insights"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person does not have an active Commune Plus subscription.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Commune Plus is required
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /posts/{id}/checkout:
+    post:
+      tags: [Billing and payments]
+      operationId: startPostCheckout
+      summary: Start buying a paid post
+      description: |
+        Starts the purchase of one paid post. The answer holds a `url` for the payment provider's checkout page: send the person's browser there. The post is unlocked afterwards, when the provider confirms the payment (see `POST /webhooks/lemonsqueezy`). A free post, your own post, and a post you have already unlocked cannot be bought.
+
+        On a development server that uses mock payments, nothing is charged and the post is unlocked straight away.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address. In addition, 10 checkouts per hour and 30 per day per account, shared with `POST /billing/checkout`. All of this is on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: The address of the checkout page.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckoutUrl"
+        "400":
+          description: The id is not valid, the post is free, or the post is your own.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This post is free
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/NotActive"
+        "404":
+          description: No post has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Post not found
+        "409":
+          description: The person has already unlocked this post.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You have already unlocked this post
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "502":
+          description: The payment provider could not be reached.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Payments are unavailable right now, try again later
+        "503":
+          description: Payments are not set up on this server, or the payment provider is not open to real payments yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Payments are not set up yet
+  /webhooks/lemonsqueezy:
+    post:
+      tags: [Billing and payments]
+      operationId: receiveLemonSqueezyWebhook
+      summary: Receive a payment event from Lemon Squeezy
+      description: |
+        Called by the payment provider, Lemon Squeezy, after a payment event. It is not meant to be called by people or by the web app. A call is accepted only if it carries a valid `X-Signature` header: the provider signs the exact request body with a shared secret (HMAC-SHA256, written as hex text).
+
+        Events that change things: a paid order unlocks a post for the buyer and records the sale for the creator (`order_created`), a refund removes the purchase and the sale (`order_refunded`), and every `subscription_*` event updates the person's Commune Plus status. Every other event is accepted and ignored, and so are test-mode events when the server does not accept test payments. These answer 200, so that the provider does not keep trying again.
+
+        The request body can be up to 200 KB. Only the fields shown in the example are read.
+
+        **Rate limit:** site-wide limit only, counted by the sender's IP address.
+      security:
+        - lemonSqueezySignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LemonSqueezyEvent"
+              example:
+                meta:
+                  event_name: order_created
+                  test_mode: false
+                  custom_data:
+                    user_id: 665f1d7ab0e4a1d2c3b4a111
+                    post_id: 665f1d7ab0e4a1d2c3b4a600
+                data:
+                  id: "1234567"
+                  type: orders
+                  attributes:
+                    status: paid
+                    subtotal: 500
+                    discount_total: 0
+                    currency: USD
+      responses:
+        "200":
+          description: The event was received, and either handled or deliberately ignored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WebhookReceipt"
+              example:
+                received: true
+        "400":
+          description: The body is not valid JSON.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid JSON
+        "401":
+          description: The signature is missing or does not match.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid signature
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          description: Payments through Lemon Squeezy are not set up on this server.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Payments are not configured
+  /news:
+    get:
+      tags: [News and contact]
+      operationId: listNews
+      summary: List the latest news headlines
+      description: |
+        Returns recent headlines on one topic, collected from news publishers. Anyone can call it, with or without signing in. Each item links to the publisher's own page.
+
+        The answer can be cached for 60 seconds by browsers and 10 minutes by shared caches such as a CDN. It carries a weak ETag, so a repeat request with `If-None-Match` gets 304 with no body while nothing has changed.
+
+        **Rate limit:** 60 requests per minute per IP address, on top of the site-wide limit.
+      security: []
+      parameters:
+        - name: topic
+          in: query
+          required: false
+          description: Which headlines to return.
+          schema:
+            type: string
+            enum: [top, world, technology, business, sport]
+            default: top
+      responses:
+        "200":
+          description: The headlines.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NewsList"
+        "400":
+          description: The topic is not one of the allowed values.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: 'Invalid option: expected one of "top"|"world"|"technology"|"business"|"sport"'
+        "503":
+          description: The news publishers could not be reached and no recent copy is held.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: News is unavailable right now, try again in a few minutes.
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /contact:
+    post:
+      tags: [News and contact]
+      operationId: sendContactMessage
+      summary: Send a message to the site owners
+      description: |
+        Sends a message from the contact form. Anyone can call it, with or without signing in. The message is stored, and emailed to the site owners when the server has an address set for that.
+
+        The form has a hidden field called `website` that real people never fill in. If it has any value, the message is thrown away without a trace, but the answer still says it worked, so spam bots learn nothing. Leave it out.
+
+        **Rate limit:** 5 requests per hour per IP address. In addition, 5 messages per day per IP address and 30 per day for the whole site, on top of the site-wide limit. Going over any of them answers 429.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContactRequest"
+            example:
+              name: Sam Rivera
+              email: sam@example.com
+              message: Hello, I found a typo on the About page.
+      responses:
+        "201":
+          description: The message was received.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkResult"
+              example:
+                ok: true
+        "400":
+          description: A field is missing or not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Enter a valid email address
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /health:
+    get:
+      tags: [Health]
+      operationId: getHealth
+      summary: Check that the server is running
+      description: |
+        Answers `{"status":"ok"}` while the server process is up. It does not look at the database, so it says nothing about whether the site can really serve people. Use `GET /health/ready` for that. It reveals no versions, paths or settings.
+
+        **Rate limit:** site-wide limit only.
+      security: []
+      responses:
+        "200":
+          description: The server is running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: ok
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /health/ready:
+    get:
+      tags: [Health]
+      operationId: getHealthReady
+      summary: Check that the server and database are ready
+      description: |
+        Checks that the database answers within 3 seconds. This is the route to point an uptime monitor at. It reveals no versions, paths or settings.
+
+        **Rate limit:** site-wide limit only.
+      security: []
+      responses:
+        "200":
+          description: The server and the database are working.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: ok
+        "503":
+          description: The database did not answer in time or is not connected.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthStatus"
+              example:
+                status: degraded
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /admin/reports:
+    get:
+      tags: [Admin]
+      operationId: listReports
+      summary: List reports
+      description: |
+        Admins only. Returns reports about posts, newest first, one page at a time. By default only open reports are listed. Use `status` to see resolved or dismissed ones. To get the next page, send the `nextCursor` from the previous answer as `cursor`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: status
+          in: query
+          required: false
+          description: Which reports to list.
+          schema:
+            type: string
+            enum: [open, resolved, dismissed]
+            default: open
+      responses:
+        "200":
+          description: One page of reports.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportPage"
+        "400":
+          description: The cursor, limit or status is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid cursor
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person is not an admin, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Admins only
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /admin/reports/{id}/dismiss:
+    post:
+      tags: [Admin]
+      operationId: dismissReport
+      summary: Dismiss a report
+      description: |
+        Admins only. Closes an open report without taking any action on the post. Only an open report can be dismissed.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+      responses:
+        "204":
+          description: The report was dismissed. There is no response body.
+        "400":
+          description: The id is not valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person is not an admin, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Admins only
+        "404":
+          description: No open report has that id. A report that was already resolved or dismissed is answered the same way.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Open report not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /admin/reports/{id}/resolve:
+    post:
+      tags: [Admin]
+      operationId: resolveReport
+      summary: Resolve a report
+      description: |
+        Admins only. Acts on an open report by removing the reported post, together with its comments, likes and saves. Every other open report about the same post is marked as resolved too. With `remove_post_and_ban`, the post's author is also suspended (their other posts are kept).
+
+        If the reported post has already been deleted, the report is simply closed, whatever `action` was sent. Admins cannot suspend themselves or other admins.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ReportId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResolveReportRequest"
+            example:
+              action: remove_post
+      responses:
+        "204":
+          description: The report was resolved. There is no response body.
+        "400":
+          description: The id or the action is not valid, or the admin tried to suspend themselves.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can't suspend yourself
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person is not an admin, or the account is suspended or not verified yet. The post's author is an admin and cannot be suspended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Admins only
+        "404":
+          description: No open report has that id, or the post's author no longer exists.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Open report not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /admin/errors:
+    get:
+      tags: [Admin]
+      operationId: listErrors
+      summary: List recorded errors
+      description: |
+        Admins only. Returns the errors that the site has recorded and nobody has marked as fixed yet, the most recently seen first, up to 100. This list is not paged. The same error seen many times is shown once, with a `count`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Up to 100 unresolved errors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEventList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person is not an admin, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Admins only
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /admin/errors/{id}/resolve:
+    post:
+      tags: [Admin]
+      operationId: resolveError
+      summary: Mark an error as resolved
+      description: |
+        Admins only. Marks a recorded error as fixed, so it no longer appears in `GET /admin/errors`.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ErrorId"
+      responses:
+        "204":
+          description: The error is marked as resolved. There is no response body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person is not an admin, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Admins only
+        "404":
+          description: No error has that id. An id that is not valid is answered the same way.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Error not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /admin/users/{username}/ban:
+    post:
+      tags: [Admin]
+      operationId: banUser
+      summary: Suspend an account
+      description: |
+        Admins only. Suspends an account. The person is signed out everywhere straight away and cannot sign in or write anything until the suspension is lifted with `POST /admin/users/{username}/unban`. Set `removePosts` to also delete all of their posts. Admins cannot suspend themselves or other admins.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BanUserRequest"
+            example:
+              removePosts: false
+      responses:
+        "204":
+          description: The account is suspended. There is no response body.
+        "400":
+          description: The request is not valid, or the admin tried to suspend themselves.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can't suspend yourself
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person is not an admin, or the account is suspended or not verified yet. The account to suspend belongs to an admin.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Admins only
+        "404":
+          description: No person has that username.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /admin/users/{username}/unban:
+    post:
+      tags: [Admin]
+      operationId: unbanUser
+      summary: Lift a suspension
+      description: |
+        Admins only. Lifts the suspension of an account. The person can sign in again. Posts that were deleted when the account was suspended are not brought back. Calling it for an account that is not suspended changes nothing.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "204":
+          description: The suspension is lifted. There is no response body.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person is not an admin, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Admins only
+        "404":
+          description: No person has that username.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: User not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+components:
+  securitySchemes:
+    lemonSqueezySignature:
+      type: apiKey
+      in: header
+      name: X-Signature
+      description: |
+        Used only by the payment provider. The hex HMAC-SHA256 of the raw request body, made with the
+        shared webhook secret. It is not something an app or a person can create.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Access token from `POST /auth/login`, `POST /auth/register` or `POST /auth/google`.
+        Send it as `Authorization: Bearer <access token>`.
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: commune_rt
+      description: |
+        A single-use refresh token that the sign-in routes set as an HTTP-only cookie. It is sent only
+        to paths under `/api/auth`. Browsers send it automatically; the cookie cannot be read by scripts.
+  parameters:
+    Username:
+      name: username
+      in: path
+      required: true
+      description: The person's username, in lowercase.
+      schema:
+        type: string
+        minLength: 3
+        maxLength: 24
+        pattern: "^[a-z0-9_]+$"
+      example: sam
+    PostId:
+      name: id
+      in: path
+      required: true
+      description: The post's id.
+      schema:
+        type: string
+      example: 665f1d7ab0e4a1d2c3b4a600
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Where to continue. Use the `nextCursor` from the previous page. Leave it out for the first page.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: How many items to return per page.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 50
+        default: 20
+    SearchText:
+      name: q
+      in: query
+      required: true
+      description: The text to look for. Between 2 and 50 characters.
+      schema:
+        type: string
+        minLength: 2
+        maxLength: 50
+      example: sam
+    SearchPage:
+      name: page
+      in: query
+      required: false
+      description: Which page of results to return. Starts at 1; at most 10.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 10
+        default: 1
+    CommentId:
+      name: id
+      in: path
+      required: true
+      description: The comment's id.
+      schema:
+        type: string
+      example: 665f1d7ab0e4a1d2c3b4a700
+    Feed:
+      name: feed
+      in: query
+      required: false
+      description: "`all` for every post, or `following` for your own posts and posts by people you follow."
+      schema:
+        type: string
+        enum: [all, following]
+        default: all
+    CommunitySlug:
+      name: slug
+      in: path
+      required: true
+      description: The community's address, in lowercase.
+      schema:
+        type: string
+        pattern: "^[a-z0-9_]{3,24}$"
+      example: bookclub
+    ConversationId:
+      name: id
+      in: path
+      required: true
+      description: The conversation's id.
+      schema:
+        type: string
+      example: 665f1d7ab0e4a1d2c3b4a800
+    ReportId:
+      name: id
+      in: path
+      required: true
+      description: The report's id.
+      schema:
+        type: string
+      example: 665f1d7ab0e4a1d2c3b4a900
+    ErrorId:
+      name: id
+      in: path
+      required: true
+      description: The recorded error's id.
+      schema:
+        type: string
+      example: 665f1d7ab0e4a1d2c3b4a950
+  responses:
+    SignedIn:
+      description: |
+        Signed in. The body holds the access token and the person's account. The refresh cookie is set
+        in the `Set-Cookie` header.
+      headers:
+        Set-Cookie:
+          description: The refresh cookie (`commune_rt`), HTTP-only and valid for the configured number of days.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/AuthResponse"
+          example:
+            user:
+              id: 665f1c2ab0e4a1d2c3b4a5f6
+              username: sam
+              bio: ""
+              avatarUrl: null
+              role: user
+              plus: false
+              emailVerified: false
+              createdAt: "2026-12-01T09:00:00.000Z"
+            accessToken: example-access-token
+    NotActive:
+      description: |
+        The account is suspended. When the server requires verified email addresses, this also answers for
+        an address that has not been verified yet.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: This account has been suspended
+    Suspended:
+      description: The account has been suspended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: This account has been suspended
+    BadRequest:
+      description: The request was not valid. The message says what to fix.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Type at least 2 characters
+    Unauthorized:
+      description: The access token is missing, invalid or expired, or the account no longer exists.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Missing access token
+    TooManyRequests:
+      description: A rate limit or daily allowance was reached. Wait and try again.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error: Too many requests, slow down.
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, email, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 24
+          pattern: "^[a-z0-9_]+$"
+          description: Lowercase letters, numbers and underscores. Capital letters are turned into lowercase.
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+    GoogleLoginRequest:
+      type: object
+      required: [credential]
+      properties:
+        credential:
+          type: string
+          minLength: 100
+          maxLength: 4096
+          description: The ID token that Google Identity Services gives the browser.
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+    ResetPasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          pattern: "^[a-f0-9]{96}$"
+          description: The token from the reset link in the email (96 hexadecimal characters).
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+    VerifyEmailRequest:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          pattern: "^[a-f0-9]{96}$"
+          description: The token from the verification link in the email (96 hexadecimal characters).
+    PublicUser:
+      type: object
+      description: A person's own account details.
+      required: [id, username, bio, avatarUrl, role, plus, emailVerified, createdAt]
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        bio:
+          type: string
+        avatarUrl:
+          type: [string, "null"]
+        role:
+          type: string
+          enum: [user, admin]
+        plus:
+          type: boolean
+          description: Has an active Commune Plus subscription.
+        emailVerified:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    UploadResponse:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          description: The path to store on a post or profile, for example `/uploads/<32 characters>.png`.
+    UploadTicket:
+      description: How to upload an image. Check `mode` to see which kind it is.
+      oneOf:
+        - type: object
+          description: Send the file to `POST /uploads`.
+          required: [mode]
+          properties:
+            mode:
+              type: string
+              enum: [server]
+        - type: object
+          description: Upload to the storage service with these signed details, then call `POST /uploads/complete`.
+          required: [mode, uploadUrl, apiKey, timestamp, publicId, allowedFormats, signature]
+          properties:
+            mode:
+              type: string
+              enum: [direct]
+            uploadUrl:
+              type: string
+              format: uri
+            apiKey:
+              type: string
+            timestamp:
+              type: string
+            publicId:
+              type: string
+            allowedFormats:
+              type: string
+            signature:
+              type: string
+    CompleteUploadRequest:
+      type: object
+      required: [id, format]
+      properties:
+        id:
+          type: string
+          pattern: "^[a-f0-9]{32}$"
+          description: The 32-character id from the `publicId` that `POST /uploads/sign` returned (the part after the folder name).
+        format:
+          type: string
+          enum: [png, jpg, jpeg, gif, webp]
+    Notification:
+      type: object
+      required: [id, type, actor, postId, read, createdAt]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [like, comment, follow]
+        actor:
+          type: object
+          description: The person who caused the notification.
+          required: [id, username]
+          properties:
+            id:
+              type: string
+            username:
+              type: string
+        postId:
+          type: [string, "null"]
+          description: The post it is about. Null for a new follower.
+        read:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+    NotificationList:
+      type: array
+      items:
+        $ref: "#/components/schemas/Notification"
+    UnreadCount:
+      type: object
+      required: [count]
+      properties:
+        count:
+          type: integer
+    UpdateProfileRequest:
+      type: object
+      description: Send only the fields you want to change.
+      properties:
+        bio:
+          type: string
+          maxLength: 160
+        avatarUrl:
+          type: [string, "null"]
+          pattern: "^/uploads/[a-f0-9]{32}\\.(png|jpg|gif|webp)$"
+          description: The path returned by the upload routes. Send `null` to remove the photo.
+    UpdatePrivacyRequest:
+      type: object
+      required: [hideConnections]
+      properties:
+        hideConnections:
+          type: boolean
+          description: When true, other people cannot open this person's followers and following lists.
+    Privacy:
+      type: object
+      required: [hideConnections]
+      properties:
+        hideConnections:
+          type: boolean
+          description: Other people cannot open this person's followers and following lists.
+    DeleteAccountRequest:
+      type: object
+      required: [confirm]
+      properties:
+        confirm:
+          type: string
+          minLength: 1
+          maxLength: 40
+          description: The account's username, typed to confirm.
+        password:
+          type: string
+          maxLength: 200
+          description: Required for accounts that have a password. Not needed for accounts that only use Google sign-in.
+    SetBlockRequest:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [mute, block]
+    AvatarAllowance:
+      type: object
+      description: How many more times the signed-in person may change their profile photo.
+      required: [limit, used, remaining, resetsAt]
+      properties:
+        limit:
+          type: integer
+        used:
+          type: integer
+        remaining:
+          type: integer
+        resetsAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the next change becomes possible, or null while some are left.
+    Earnings:
+      type: object
+      description: Totals for paid posts that other people have bought. Amounts are in US cents.
+      required: [currency, sales, grossCents, feeCents, netCents]
+      properties:
+        currency:
+          type: string
+        sales:
+          type: integer
+        grossCents:
+          type: integer
+          description: The total amount buyers paid.
+        feeCents:
+          type: integer
+          description: The fees taken.
+        netCents:
+          type: integer
+          description: The amount left for the author.
+    Profile:
+      description: A person's profile as the signed-in person sees it (`ProfileDTO` in `packages/shared`).
+      allOf:
+        - $ref: "#/components/schemas/PublicUser"
+        - type: object
+          required:
+            - postCount
+            - followerCount
+            - followingCount
+            - followedByMe
+            - banned
+            - connectionsHidden
+            - blockKind
+          properties:
+            postCount:
+              type: integer
+            followerCount:
+              type: integer
+            followingCount:
+              type: integer
+            followedByMe:
+              type: boolean
+            banned:
+              type: boolean
+            connectionsHidden:
+              type: boolean
+              description: The lists are private and the signed-in person may not open them. Never true for the owner or an admin.
+            blockKind:
+              type: [string, "null"]
+              enum: [mute, block, null]
+              description: How the signed-in person treats this person, or null.
+    FollowListItem:
+      description: A person in a followers or following list.
+      allOf:
+        - $ref: "#/components/schemas/UserSummary"
+        - type: object
+          required: [followedByMe, followsYou]
+          properties:
+            followedByMe:
+              type: boolean
+              description: The signed-in person follows this person.
+            followsYou:
+              type: boolean
+              description: This person follows the signed-in person.
+    FollowListPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FollowListItem"
+        nextCursor:
+          type: [string, "null"]
+          description: The `cursor` to send for the next page, or null when there are no more.
+    BlockedUser:
+      type: object
+      required: [id, username, avatarUrl, kind, createdAt]
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        avatarUrl:
+          type: [string, "null"]
+        kind:
+          type: string
+          enum: [mute, block]
+        createdAt:
+          type: string
+          format: date-time
+    BlockedUserList:
+      type: array
+      items:
+        $ref: "#/components/schemas/BlockedUser"
+    DataExport:
+      type: object
+      description: |
+        Everything the site holds about the signed-in person. Each list in it holds at most 5,000 entries.
+      required: [exportedAt, note, account]
+      properties:
+        exportedAt:
+          type: string
+          format: date-time
+        note:
+          type: string
+        account:
+          type: object
+          description: The account's own details.
+          properties:
+            username:
+              type: string
+            email:
+              type: string
+              format: email
+            bio:
+              type: string
+            avatarUrl:
+              type: [string, "null"]
+            emailVerified:
+              type: boolean
+            hideFollowersAndFollowing:
+              type: boolean
+            joinedAt:
+              type: string
+              format: date-time
+            plusUntil:
+              type: [string, "null"]
+              format: date-time
+        posts:
+          type: array
+          items:
+            type: object
+        comments:
+          type: array
+          items:
+            type: object
+        likes:
+          type: array
+          items:
+            type: object
+        following:
+          type: array
+          items: {}
+        communities:
+          type: array
+          items:
+            type: object
+        purchases:
+          type: array
+          items:
+            type: object
+        subscription:
+          type: [object, "null"]
+        messagesSent:
+          type: array
+          items:
+            type: object
+    AuthResponse:
+      type: object
+      required: [user, accessToken]
+      properties:
+        user:
+          $ref: "#/components/schemas/PublicUser"
+        accessToken:
+          type: string
+          description: Send this in the `Authorization` header as `Bearer <access token>`.
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: A short message that says what went wrong.
+    Author:
+      type: object
+      description: The person who wrote a post or comment.
+      required: [id, username, avatarUrl, plus]
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        avatarUrl:
+          type: [string, "null"]
+        plus:
+          type: boolean
+          description: Has an active Commune Plus subscription.
+    UserSummary:
+      type: object
+      description: A person as shown in search results.
+      required: [id, username, bio, avatarUrl, plus]
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        bio:
+          type: string
+        avatarUrl:
+          type: [string, "null"]
+        plus:
+          type: boolean
+    Post:
+      type: object
+      description: A post as shown to the signed-in viewer (`PostDTO` in `packages/shared`).
+      required:
+        - id
+        - content
+        - imageUrl
+        - author
+        - likeCount
+        - commentCount
+        - likedByMe
+        - bookmarkedByMe
+        - community
+        - priceCents
+        - locked
+        - premiumContent
+        - createdAt
+        - editedAt
+      properties:
+        id:
+          type: string
+        content:
+          type: string
+        imageUrl:
+          type: [string, "null"]
+        imageWidth:
+          type: [integer, "null"]
+          description: Image width in pixels. Older posts have none.
+        imageHeight:
+          type: [integer, "null"]
+          description: Image height in pixels. Older posts have none.
+        author:
+          $ref: "#/components/schemas/Author"
+        likeCount:
+          type: integer
+        commentCount:
+          type: integer
+        likedByMe:
+          type: boolean
+        bookmarkedByMe:
+          type: boolean
+          description: The viewer saved this post. Only the viewer ever sees their own saves.
+        community:
+          type: [object, "null"]
+          description: The community the post was made in, if any.
+          required: [slug, name]
+          properties:
+            slug:
+              type: string
+            name:
+              type: string
+        priceCents:
+          type: [integer, "null"]
+          description: Price in US cents, or null for a free post.
+        locked:
+          type: boolean
+          description: True when the post is paid and the viewer has not unlocked it (and is not the author).
+        premiumContent:
+          type: [string, "null"]
+          description: The paid content. Always null while `locked`, and for free posts.
+        createdAt:
+          type: string
+          format: date-time
+        editedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the author last changed the text, or null if it was never edited.
+        pinned:
+          type: boolean
+          description: True on the author's profile for the post they pinned to the top.
+    UserSummaryPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/UserSummary"
+        nextCursor:
+          type: [string, "null"]
+          description: The page number to ask for next, or null when there are no more results.
+    PostPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Post"
+        nextCursor:
+          type: [string, "null"]
+          description: What to send to get the next page, or null when there are no more posts. Send it as `cursor` on routes that take a cursor, or as `page` on `GET /search/posts`.
+    CreatePostRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          maxLength: 2000
+          description: The text of the post. For a paid post this is the free teaser. Empty is allowed only when there is an image. Over 500 characters needs Commune Plus.
+        imageUrl:
+          type: [string, "null"]
+          pattern: "^/uploads/[a-f0-9]{32}\\.(png|jpg|gif|webp)$"
+          description: The `url` returned by an upload.
+        imageWidth:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 20000
+          description: Image width in pixels. Only kept together with `imageHeight`.
+        imageHeight:
+          type: [integer, "null"]
+          minimum: 1
+          maximum: 20000
+          description: Image height in pixels. Only kept together with `imageWidth`.
+        community:
+          type: [string, "null"]
+          pattern: "^[a-z0-9_]{3,24}$"
+          description: The slug of a community you belong to. Capital letters are turned into lowercase.
+        priceCents:
+          type: [integer, "null"]
+          minimum: 100
+          maximum: 50000
+          description: Price in US cents. Setting it makes the post paid, and then `premiumContent` is required.
+        premiumContent:
+          type: [string, "null"]
+          maxLength: 5000
+          description: The content people pay to unlock. Allowed only together with `priceCents`.
+    UpdatePostRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          maxLength: 2000
+          description: The new text. Over 500 characters needs Commune Plus.
+    CreateCommentRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+          maxLength: 300
+    CreateReportRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [spam, harassment, hate, violence, other]
+        details:
+          type: string
+          maxLength: 300
+          description: Optional extra detail for the moderators.
+    Comment:
+      type: object
+      required: [id, postId, content, author, createdAt]
+      properties:
+        id:
+          type: string
+        postId:
+          type: string
+        content:
+          type: string
+        author:
+          $ref: "#/components/schemas/Author"
+        createdAt:
+          type: string
+          format: date-time
+    CommentPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Comment"
+        nextCursor:
+          type: [string, "null"]
+          description: The value to send as `cursor` to get the next page, or null when there are no more comments.
+    PinState:
+      type: object
+      required: [pinned]
+      properties:
+        pinned:
+          type: boolean
+    OkResult:
+      type: object
+      required: [ok]
+      properties:
+        ok:
+          type: boolean
+          const: true
+    CreateCommunityRequest:
+      type: object
+      required: [slug, name]
+      properties:
+        slug:
+          type: string
+          pattern: "^[a-z0-9_]{3,24}$"
+          description: The community's address. Capital letters are turned into lowercase. It cannot be changed later.
+        name:
+          type: string
+          minLength: 3
+          maxLength: 40
+        description:
+          type: string
+          maxLength: 280
+          default: ""
+    Community:
+      type: object
+      required: [id, slug, name, description, memberCount, joinedByMe, myRole, createdAt]
+      properties:
+        id:
+          type: string
+        slug:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+        memberCount:
+          type: integer
+        joinedByMe:
+          type: boolean
+          description: The signed-in person is a member.
+        myRole:
+          type: [string, "null"]
+          enum: [owner, member, null]
+          description: "`owner` for the person who created the community, `member` for everyone else who joined, or null if the signed-in person is not a member."
+        createdAt:
+          type: string
+          format: date-time
+    CommunityList:
+      type: array
+      items:
+        $ref: "#/components/schemas/Community"
+    CommunityMember:
+      description: A member of a community, as seen by the signed-in viewer.
+      allOf:
+        - $ref: "#/components/schemas/FollowListItem"
+        - type: object
+          required: [role]
+          properties:
+            role:
+              type: string
+              enum: [owner, member]
+    CommunityMemberPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CommunityMember"
+        nextCursor:
+          type: [string, "null"]
+          description: The `cursor` to send for the next page, or null when there are no more members.
+    SendMessageRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 1000
+    Message:
+      type: object
+      required: [id, conversationId, senderId, text, createdAt]
+      properties:
+        id:
+          type: string
+        conversationId:
+          type: string
+        senderId:
+          type: string
+        text:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    Conversation:
+      type: object
+      description: A conversation between the signed-in person and one other person.
+      required: [id, other, lastMessage, lastMessageAt, unread, seenByOther]
+      properties:
+        id:
+          type: string
+        other:
+          $ref: "#/components/schemas/UserSummary"
+        lastMessage:
+          type: [object, "null"]
+          description: A preview of the latest message, cut to 120 characters. Null when there are no messages.
+          required: [text, senderId, createdAt]
+          properties:
+            text:
+              type: string
+            senderId:
+              type: string
+            createdAt:
+              type: string
+              format: date-time
+        lastMessageAt:
+          type: string
+          format: date-time
+        unread:
+          type: integer
+          description: How many messages the signed-in person has not read.
+        seenByOther:
+          type: boolean
+          description: True when the other person has read everything and the latest message is yours.
+    ConversationList:
+      type: array
+      items:
+        $ref: "#/components/schemas/Conversation"
+    MessagePage:
+      type: object
+      description: A page of messages. The `conversation` field is present only on the first request, when no `cursor` was sent.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          description: The messages on this page, oldest first.
+          items:
+            $ref: "#/components/schemas/Message"
+        nextCursor:
+          type: [string, "null"]
+          description: The `cursor` to send for older messages, or null when there are no more.
+        conversation:
+          $ref: "#/components/schemas/Conversation"
+    StartConversationResponse:
+      type: object
+      required: [conversationId, message]
+      properties:
+        conversationId:
+          type: string
+        message:
+          $ref: "#/components/schemas/Message"
+    HealthStatus:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+    NewsItem:
+      type: object
+      required: [id, title, link, source, publishedAt]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        link:
+          type: string
+          description: The address of the article on the publisher's site.
+        source:
+          type: string
+          description: The name of the publisher.
+        publishedAt:
+          type: string
+          format: date-time
+    NewsList:
+      type: array
+      items:
+        $ref: "#/components/schemas/NewsItem"
+    ContactRequest:
+      type: object
+      required: [name, email, message]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 60
+        email:
+          type: string
+          format: email
+          maxLength: 120
+        message:
+          type: string
+          minLength: 10
+          maxLength: 2000
+        website:
+          type: string
+          maxLength: 200
+          description: A hidden spam trap. Leave it out. If it has any value the message is thrown away, and the answer still says it worked.
+    PushPreferences:
+      type: object
+      required: [messages, social]
+      properties:
+        messages:
+          type: boolean
+          description: Notify about new direct messages.
+        social:
+          type: boolean
+          description: Notify about likes, comments and new followers.
+    PushStatus:
+      type: object
+      required: [enabled, publicKey, preferences]
+      properties:
+        enabled:
+          type: boolean
+          description: False when the server has no push keys. The web app hides the feature then.
+        publicKey:
+          type: [string, "null"]
+          description: The public key a browser needs to subscribe. Null when push notifications are not set up.
+        preferences:
+          $ref: "#/components/schemas/PushPreferences"
+    PushSubscribeRequest:
+      type: object
+      required: [endpoint, keys]
+      properties:
+        endpoint:
+          type: string
+          maxLength: 600
+          description: The address of the browser's push service. It must be `https` with no port, on one of the supported services.
+        keys:
+          type: object
+          required: [p256dh, auth]
+          properties:
+            p256dh:
+              type: string
+              pattern: "^[A-Za-z0-9_-]{60,120}$"
+            auth:
+              type: string
+              pattern: "^[A-Za-z0-9_-]{16,40}$"
+    PushUnsubscribeRequest:
+      type: object
+      required: [endpoint]
+      properties:
+        endpoint:
+          type: string
+          maxLength: 600
+    CheckoutUrl:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          description: The address to send the person's browser to.
+    Billing:
+      type: object
+      required:
+        [
+          plus,
+          plusUntil,
+          cancelled,
+          status,
+          renewsAt,
+          endsAt,
+          pastDue,
+          testMode,
+          priceLabel,
+          available,
+        ]
+      properties:
+        plus:
+          type: boolean
+          description: The person has Commune Plus right now.
+        plusUntil:
+          type: [string, "null"]
+          format: date-time
+          description: When Plus access ends, including any grace period after a failed renewal. Null if the person never subscribed.
+        cancelled:
+          type: boolean
+          description: The subscription was cancelled. Access continues until `plusUntil`, then stops.
+        status:
+          type: [string, "null"]
+          description: The subscription's status as reported by the payment provider. Null if the person never subscribed.
+        renewsAt:
+          type: [string, "null"]
+          format: date-time
+          description: The next charge, or the end of the paid period. Null if the person never subscribed.
+        endsAt:
+          type: [string, "null"]
+          format: date-time
+        pastDue:
+          type: boolean
+          description: The last renewal payment failed and the card needs updating.
+        testMode:
+          type: boolean
+          description: This server accepts test-mode payments, so nothing real is charged.
+        priceLabel:
+          type: string
+          description: The price text set in the server's settings, for example "$5 / month".
+        available:
+          type: boolean
+          description: False when payments are not set up on this server.
+    Insights:
+      type: object
+      required: [totals, daily, topPosts]
+      properties:
+        totals:
+          type: object
+          required: [posts, views, likes, comments, followers, newFollowers30d]
+          properties:
+            posts:
+              type: integer
+            views:
+              type: integer
+            likes:
+              type: integer
+            comments:
+              type: integer
+            followers:
+              type: integer
+            newFollowers30d:
+              type: integer
+              description: New followers in the last 30 days.
+        daily:
+          type: array
+          description: One entry for each of the last 30 days (UTC), oldest first.
+          items:
+            type: object
+            required: [day, views]
+            properties:
+              day:
+                type: string
+                format: date
+              views:
+                type: integer
+        topPosts:
+          type: array
+          description: The five most viewed posts, most viewed first.
+          items:
+            type: object
+            required: [id, content, views, likes, comments, createdAt]
+            properties:
+              id:
+                type: string
+              content:
+                type: string
+                description: The first 120 characters of the post.
+              views:
+                type: integer
+              likes:
+                type: integer
+              comments:
+                type: integer
+              createdAt:
+                type: string
+                format: date-time
+    LemonSqueezyEvent:
+      type: object
+      description: An event from Lemon Squeezy. Only the fields named here are read.
+      properties:
+        meta:
+          type: object
+          properties:
+            event_name:
+              type: string
+              description: For example `order_created`, `order_refunded` or `subscription_updated`.
+            test_mode:
+              type: boolean
+            custom_data:
+              type: object
+              description: Values this server attached when it created the checkout.
+              properties:
+                user_id:
+                  type: string
+                post_id:
+                  type: string
+        data:
+          type: object
+          properties:
+            id:
+              type: string
+            type:
+              type: string
+            attributes:
+              type: object
+              additionalProperties: true
+    WebhookReceipt:
+      type: object
+      required: [received]
+      properties:
+        received:
+          type: boolean
+          const: true
+        ignored:
+          type: string
+          enum: [test_mode]
+          description: Present when the event was a test-mode event and the server does not accept those.
+    ResolveReportRequest:
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [remove_post, remove_post_and_ban]
+          description: "`remove_post` deletes the reported post. `remove_post_and_ban` also suspends its author."
+    BanUserRequest:
+      type: object
+      properties:
+        removePosts:
+          type: boolean
+          default: false
+          description: Also delete all of the person's posts.
+    Report:
+      type: object
+      description: A report about a post, as shown to admins.
+      required: [id, reason, details, status, reporter, post, createdAt, resolvedAt]
+      properties:
+        id:
+          type: string
+        reason:
+          type: string
+          enum: [spam, harassment, hate, violence, other]
+        details:
+          type: string
+          description: The extra detail the reporter wrote. Empty if none.
+        status:
+          type: string
+          enum: [open, resolved, dismissed]
+        reporter:
+          type: object
+          required: [id, username]
+          properties:
+            id:
+              type: string
+            username:
+              type: string
+        post:
+          type: [object, "null"]
+          description: The reported post. Null when the post has since been deleted.
+          required: [id, content, imageUrl, author]
+          properties:
+            id:
+              type: string
+            content:
+              type: string
+            imageUrl:
+              type: [string, "null"]
+            author:
+              $ref: "#/components/schemas/Author"
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: [string, "null"]
+          format: date-time
+    ReportPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Report"
+        nextCursor:
+          type: [string, "null"]
+          description: The `cursor` to send for the next page, or null when there are no more reports.
+    ErrorEvent:
+      type: object
+      description: An error the site recorded. The same error seen again is counted, not listed again.
+      required: [id, source, message, route, status, stack, count, firstSeen, lastSeen, resolved]
+      properties:
+        id:
+          type: string
+        source:
+          type: string
+          enum: [api, web]
+          description: "`web` for errors reported by the browser. Everything else, including Content-Security-Policy reports, is listed as `api`."
+        message:
+          type: string
+        route:
+          type: string
+          description: The route where it happened. Empty if unknown.
+        status:
+          type: [integer, "null"]
+          description: The HTTP status that was returned, if there was one.
+        requestId:
+          type: [string, "null"]
+        stack:
+          type: string
+          description: The stack trace. Empty if there is none.
+        count:
+          type: integer
+          description: How many times this error was seen.
+        firstSeen:
+          type: string
+          format: date-time
+        lastSeen:
+          type: string
+          format: date-time
+        resolved:
+          type: boolean
+    ErrorEventList:
+      type: array
+      items:
+        $ref: "#/components/schemas/ErrorEvent"
