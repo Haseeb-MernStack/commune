@@ -4,6 +4,7 @@
  * What it does:
  *  - Makes the app installable and gives it a branded offline page.
  *  - Caches the app's own static files so repeat visits and slow networks are fast.
+ *  - Uses navigation preload, so the page request starts while the worker is still waking up.
  *  - Shows push notifications (new messages, likes, comments, follows) when the site is closed.
  *
  * What it deliberately does NOT do:
@@ -36,6 +37,14 @@ self.addEventListener("activate", (event) => {
         names.filter((n) => !KNOWN_CACHES.includes(n)).map((n) => caches.delete(n)),
       );
       await self.clients.claim();
+      // Navigation preload: when the worker is asleep, the browser starts fetching the page
+      // right away instead of waiting for the worker to boot. Not supported everywhere, so
+      // failing to enable it must never break activation.
+      try {
+        if (self.registration.navigationPreload) await self.registration.navigationPreload.enable();
+      } catch (_) {
+        /* the page is then fetched by handleNavigation as before */
+      }
     })(),
   );
 });
@@ -54,7 +63,7 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname === "/sw.js") return;
 
   if (request.mode === "navigate") {
-    event.respondWith(handleNavigation(request));
+    event.respondWith(handleNavigation(event));
     return;
   }
   // Vite fingerprints everything in /assets, so a given URL never changes: cache first.
@@ -66,9 +75,9 @@ self.addEventListener("fetch", (event) => {
 });
 
 /** Network first (always the freshest app), with the cached shell or offline page as fallback. */
-async function handleNavigation(request) {
+async function handleNavigation(event) {
   try {
-    const response = await fetchWithTimeout(request, NAVIGATION_TIMEOUT_MS);
+    const response = await navigationResponse(event);
     if (response.ok && (response.headers.get("content-type") || "").includes("text/html")) {
       const cache = await caches.open(SHELL_CACHE);
       await cache.put(SHELL_KEY, response.clone());
@@ -78,6 +87,30 @@ async function handleNavigation(request) {
     const shell = await (await caches.open(SHELL_CACHE)).match(SHELL_KEY);
     return shell || (await caches.match(OFFLINE_URL)) || Response.error();
   }
+}
+
+/** The preloaded page when the browser started one, otherwise a normal fetch. */
+async function navigationResponse(event) {
+  const preloaded = event.preloadResponse
+    ? await withTimeout(event.preloadResponse, NAVIGATION_TIMEOUT_MS)
+    : undefined;
+  return preloaded || fetchWithTimeout(event.request, NAVIGATION_TIMEOUT_MS);
+}
+
+function withTimeout(promise, ms) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }
 
 function fetchWithTimeout(request, ms) {
