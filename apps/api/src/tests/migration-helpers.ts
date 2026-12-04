@@ -1,10 +1,6 @@
 import { expect } from "vitest";
 
-import {
-  runMigrations,
-  type Db,
-  type Migration,
-} from "../migrations/runner.js";
+import { runMigrations, type Db, type Migration } from "../migrations/runner.js";
 
 /**
  * Runs a migration twice against the given in-memory `Db` and asserts
@@ -15,10 +11,7 @@ import {
  * argument. Use this helper for every new migration, with the
  * migration as the worked example in that file.
  */
-export async function assertMigrationIdempotent(
-  db: Db,
-  migration: Migration,
-): Promise<void> {
+export async function assertMigrationIdempotent(db: Db, migration: Migration): Promise<void> {
   const first = await runMigrations({
     db: db,
     apply: true,
