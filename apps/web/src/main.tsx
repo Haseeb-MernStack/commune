@@ -7,6 +7,7 @@ import { AuthProvider } from "./store/auth";
 import { RealtimeProvider } from "./store/realtime";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { installErrorReporting } from "./lib/report";
+import { createMutationCache } from "./lib/mutationFailures";
 import { registerServiceWorker } from "./lib/pwa";
 import { armSoundUnlock } from "./lib/sound";
 import { loadAnalytics } from "./lib/analytics";
@@ -18,7 +19,9 @@ import "./styles/skeleton.css";
 armSoundUnlock();
 loadAnalytics();
 
-const queryClient = new QueryClient({
+const queryClient: QueryClient = new QueryClient({
+  // A failed like, follow and the like shows a banner with Retry (see lib/mutationFailures).
+  mutationCache: createMutationCache(() => queryClient),
   defaultOptions: {
     queries: { staleTime: 30_000, gcTime: 15 * 60_000, retry: 1, refetchOnWindowFocus: false },
   },

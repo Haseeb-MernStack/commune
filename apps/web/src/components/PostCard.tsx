@@ -453,13 +453,12 @@ export default function PostCard({
           </Link>
         )}
       </p>
-      {(like.isError || del.isError || bookmark.isError) && (
+      {/* A failed like shows the shared banner with Retry instead. */}
+      {(del.isError || bookmark.isError) && (
         <p className="error" role="alert">
           {del.isError
             ? "Could not delete this post. Try again."
-            : bookmark.isError
-              ? "Could not update your saved posts. Try again."
-              : "Could not update your like. Try again."}
+            : "Could not update your saved posts. Try again."}
         </p>
       )}
       {reporting && <ReportForm postId={post.id} onClose={() => setReporting(false)} />}
