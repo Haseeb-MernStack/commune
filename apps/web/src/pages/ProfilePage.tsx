@@ -17,6 +17,7 @@ import { hueFor } from "../lib/hue";
 import { shareContent } from "../lib/share";
 import { useAuth } from "../store/auth";
 import { BIO_MAX_LENGTH } from "@commune/shared";
+import { confirm } from "../lib/confirm";
 
 export default function ProfilePage() {
   const { username = "" } = useParams();
@@ -48,11 +49,15 @@ export default function ProfilePage() {
   const isAdmin = me?.role === "admin";
   const hue = hueFor(p.username);
 
-  const suspend = () => {
-    if (!window.confirm(`Suspend @${p.username}? They will be logged out and unable to post.`))
-      return;
-    const removePosts = window.confirm("Also delete all of their posts?");
-    ban.mutate(removePosts);
+  const suspend = async () => {
+    const answer = await confirm({
+      title: `Suspend @${p.username}?`,
+      body: "They will be logged out and unable to post.",
+      confirmLabel: "Suspend",
+      danger: true,
+      checkbox: { label: "Also delete all of their posts (can't be undone)" },
+    });
+    if (answer.confirmed) ban.mutate(answer.checked);
   };
 
   const startEditing = () => {
@@ -150,11 +155,15 @@ export default function ProfilePage() {
                       <button
                         className="btn btn-outline"
                         disabled={setBlock.isPending}
-                        onClick={() =>
-                          window.confirm(
-                            `Block @${p.username}? They won't be able to follow, message or comment on you.`,
-                          ) && setBlock.mutate({ username: p.username, kind: "block" })
-                        }
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: `Block @${p.username}?`,
+                            body: "They won't be able to follow, message or comment on you, and you won't see their posts. You can unblock them later from Settings.",
+                            confirmLabel: "Block",
+                            danger: true,
+                          });
+                          if (ok) setBlock.mutate({ username: p.username, kind: "block" });
+                        }}
                       >
                         <Icon name="block" size={18} /> Block
                       </button>
@@ -216,7 +225,6 @@ export default function ProfilePage() {
             <PhotoNotice allowance={allowance.data} photo={photo} hasPhoto={!!p.avatarUrl} />
           )}
 
-          {follow.isError && <p className="error">{follow.error.message}</p>}
           {(setBlock.isError || removeBlock.isError) && (
             <p className="error">{(setBlock.error ?? removeBlock.error)?.message}</p>
           )}

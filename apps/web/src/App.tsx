@@ -21,6 +21,7 @@ import LowercaseUsername from "./components/LowercaseUsername";
 import { prefetchLikelyRoutes } from "./lib/prefetch";
 import ShortcutsDialog from "./components/ShortcutsDialog";
 import ScrollRestorer from "./components/ScrollRestorer";
+import ConfirmDialog from "./components/ConfirmDialog";
 import { handleShortcutKey } from "./lib/shortcuts";
 import { applyRobotsMeta } from "./lib/indexing";
 
@@ -383,6 +384,7 @@ export default function App() {
       <VerifyBanner />
       <BadgeSync />
       <Toasts />
+      <ConfirmDialog />
       <PwaBanner />
       <CookieNotice />
       <div className={`shell${user ? " has-left" : ""}${wide ? " wide" : ""}`}>
