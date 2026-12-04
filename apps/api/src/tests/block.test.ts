@@ -158,7 +158,7 @@ describe("feeds, search and notifications hide muted and blocked people", () => 
     await call(app, "get", "/api/search/posts?q=hello", token);
     expect(find).toHaveBeenCalledWith(
       { $text: { $search: "hello" }, author: { $nin: [OTHER] } },
-      { score: { $meta: "textScore" } },
+      { score: { $meta: "textScore" }, premiumContent: 0 },
     );
   });
 

@@ -71,6 +71,23 @@ async function withViewer(userId: string, post: PopulatedPost, liked: Set<string
   );
 }
 
+/**
+ * List queries leave out the paid text: up to 5,000 characters per post that a locked post would
+ * load only to throw away. It is fetched afterwards for the few posts the viewer may read.
+ */
+export const WITHOUT_PREMIUM = "-premiumContent";
+
+/** Fills in `premiumContent` for the paid posts in `unlocked` (the viewer's own or bought ones). */
+async function attachPremiumContent(posts: PopulatedPost[], unlocked: Set<string>): Promise<void> {
+  const readable = posts.filter((p) => p.priceCents != null && unlocked.has(p._id.toString()));
+  if (readable.length === 0) return;
+  const rows = await Post.find({ _id: { $in: readable.map((p) => p._id) } })
+    .select("premiumContent")
+    .lean();
+  const textById = new Map(rows.map((r) => [r._id.toString(), r.premiumContent ?? null]));
+  for (const p of readable) p.premiumContent = textById.get(p._id.toString()) ?? null;
+}
+
 /** Turns loaded posts into DTOs for one viewer (likes and paid-content access included). */
 export async function presentPosts(userId: string, posts: PopulatedPost[]): Promise<PostDTO[]> {
   const ids = posts.map((p) => p._id);
@@ -79,6 +96,7 @@ export async function presentPosts(userId: string, posts: PopulatedPost[]): Prom
     unlockedPostIds(userId, posts),
     bookmarkedSet(userId, ids),
   ]);
+  await attachPremiumContent(posts, unlocked);
   return posts.map((p) => {
     const key = p._id.toString();
     return toPostDTO(p, liked.has(key), unlocked.has(key) || p.priceCents == null, saved.has(key));
@@ -107,11 +125,13 @@ export async function sendPostPage(
   const pinned =
     pinnedId && !cursor
       ? ((await Post.findOne({ ...baseFilter, _id: pinnedId })
+          .select(WITHOUT_PREMIUM)
           .populate("author", AUTHOR_FIELDS)
           .populate("community", COMMUNITY_FIELDS)
           .lean()) as unknown as PopulatedPost | null)
       : null;
   const rows = (await Post.find(filter)
+    .select(WITHOUT_PREMIUM)
     .sort({ _id: -1 })
     .limit(limit + 1)
     .populate("author", AUTHOR_FIELDS)
@@ -127,6 +147,7 @@ export async function sendPostPage(
     bookmarkedSet(req.userId!, ids),
     unlockedPostIds(req.userId!, shown),
   ]);
+  await attachPremiumContent(shown, unlocked);
   const body: Page<PostDTO> = {
     items: shown.map((p) => {
       const key = p._id.toString();
@@ -342,6 +363,7 @@ export async function listSaved(req: Request, res: Response) {
   const page = hasMore ? rows.slice(0, limit) : rows;
 
   const found = (await Post.find({ _id: { $in: page.map((b) => b.post) } })
+    .select(WITHOUT_PREMIUM)
     .populate("author", AUTHOR_FIELDS)
     .populate("community", COMMUNITY_FIELDS)
     .lean()) as unknown as PopulatedPost[];
