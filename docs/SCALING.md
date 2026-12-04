@@ -11,6 +11,7 @@ What to check and change before a busy day (for example a launch post that bring
 - Built files under `/assets` are cached for a year by file name.
 - Messages and notifications arrive over Socket.IO, so the app only polls when realtime is down.
 - The database connection is reused between requests on a warm serverless instance, and each instance keeps a small pool (`MONGODB_MAX_POOL`, default 10).
+- Every query and aggregation has a time limit (`DB_QUERY_MAX_TIME_MS`, default 5000 ms), set by the Mongoose plugin in `apps/api/src/config/queryTimeLimit.ts`. A query that runs out of time answers `503` instead of holding a pooled connection; the collection and operation are logged. A query that needs longer sets its own `maxTimeMS`.
 - Limits on emails, uploads and edits live in MongoDB, so every instance shares one count (see [LIMITS.md](LIMITS.md)).
 
 ## Request limits

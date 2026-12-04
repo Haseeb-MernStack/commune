@@ -12,6 +12,8 @@ process.env.CLOUDINARY_CLOUD_NAME = "";
 process.env.CLOUDINARY_API_KEY = "";
 process.env.CLOUDINARY_API_SECRET = "";
 process.env.RESEND_API_KEY = "";
+// Registered before any test imports a model, as app.ts does in production.
+await import("../config/queryTimeLimit.js");
 process.env.GOOGLE_CLIENT_ID = "";
 process.env.LEMONSQUEEZY_API_KEY = "";
 process.env.LEMONSQUEEZY_STORE_ID = "";
