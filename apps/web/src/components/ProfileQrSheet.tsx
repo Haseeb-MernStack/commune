@@ -146,25 +146,25 @@ export default function ProfileQrSheet({
     setBusyAction("share");
     try {
       if (typeof navigator.share === "function" && typeof navigator.canShare === "function") {
-        const blob = await renderQrPngBlob(qrUrl);
-        const file = new File([blob], `commune-${username}.png`, { type: "image/png" });
-        if (navigator.canShare({ files: [file] })) {
-          try {
+        try {
+          const blob = await renderQrPngBlob(qrUrl);
+          const file = new File([blob], `commune-${username}.png`, { type: "image/png" });
+          if (navigator.canShare({ files: [file] })) {
             await navigator.share({
               files: [file],
               title: `@${username} on Commune`,
               url: qrUrl,
             });
             return;
-          } catch (err) {
-            if (
-              typeof err === "object" &&
-              err !== null &&
-              "name" in err &&
-              (err as { name: unknown }).name === "AbortError"
-            ) {
-              return;
-            }
+          }
+        } catch (err) {
+          if (
+            typeof err === "object" &&
+            err !== null &&
+            "name" in err &&
+            (err as { name: unknown }).name === "AbortError"
+          ) {
+            return;
           }
         }
       }

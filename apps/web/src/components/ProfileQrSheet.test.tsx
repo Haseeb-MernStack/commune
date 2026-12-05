@@ -132,4 +132,22 @@ describe("ProfileQrSheet", () => {
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/u/alice?ref=qr`);
     });
   });
+
+  it("falls back to copying the link when PNG preparation fails", async () => {
+    const user = userEvent.setup();
+    const share = vi.fn();
+    const canShare = vi.fn().mockReturnValue(true);
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { share, canShare, clipboard: { writeText } });
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb) => cb(null));
+
+    render(<Harness username="alice" />);
+    await user.click(screen.getByRole("button", { name: "Open QR" }));
+    await user.click(await screen.findByRole("button", { name: "Share" }));
+
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/u/alice?ref=qr`);
+    });
+    expect(share).not.toHaveBeenCalled();
+  });
 });
