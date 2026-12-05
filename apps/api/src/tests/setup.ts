@@ -24,7 +24,6 @@ process.env.PLUS_FEE_PERCENT = "10";
 process.env.LEMONSQUEEZY_PLUS_VARIANT_ID = "";
 process.env.REQUIRE_VERIFIED_EMAIL = "false";
 process.env.ALLOWED_EMAIL_DOMAINS = "";
-process.env.SEEREAL_API_KEY = "";
 process.env.EMAIL_DAILY_LIMIT = "100";
 process.env.REALTIME_URL = "";
 process.env.REALTIME_SECRET = "";

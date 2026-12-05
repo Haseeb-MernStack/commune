@@ -7,7 +7,7 @@ import { RefreshToken } from "../models/RefreshToken.js";
 import { User } from "../models/User.js";
 import { AppError, badRequest, conflict, forbidden, unauthorized } from "../utils/errors.js";
 import { toPublicUser } from "../utils/serializers.js";
-import { checkDisposableEmail } from "./disposableEmail.js";
+import { isDisposableEmail } from "./disposableEmail.js";
 import { verifyGoogleIdToken, type GoogleProfile } from "./googleAuth.js";
 import { sendVerificationEmailInBackground } from "./accountService.js";
 import { generateRefreshToken, hashToken, signAccessToken } from "../utils/tokens.js";
@@ -47,7 +47,7 @@ async function issueSession(res: Response, user: Parameters<typeof toPublicUser>
 }
 
 export async function register(input: RegisterInput, res: Response, ip?: string) {
-  if (await checkDisposableEmail(input.email)) {
+  if (isDisposableEmail(input.email)) {
     throw badRequest("Please use a permanent email address");
   }
 

@@ -1,9 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { checkDisposableEmail, isDisposableEmail } from "../services/disposableEmail.js";
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+import { describe, expect, it } from "vitest";
+import { isDisposableEmail } from "../services/disposableEmail.js";
 
 describe("isDisposableEmail", () => {
   it("flags known disposable domains", () => {
@@ -34,41 +30,20 @@ describe("isDisposableEmail", () => {
   });
 });
 
-describe("checkDisposableEmail", () => {
-  it("skips external calls when the local list matches or the domain is allow-listed", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch");
-
-    expect(await checkDisposableEmail("test@mailinator.com", { apiKey: "sr_test" })).toBe(true);
-    expect(
-      await checkDisposableEmail("test@mailinator.com", {
-        allowList: ["mailinator.com"],
-        apiKey: "sr_test",
-      }),
-    ).toBe(false);
-    expect(fetchSpy).not.toHaveBeenCalled();
+describe("isDisposableEmail: privacy and robustness", () => {
+  it("keeps forwarding and privacy relays usable", () => {
+    expect(isDisposableEmail("a@privaterelay.appleid.com")).toBe(false);
+    expect(isDisposableEmail("a@duck.com")).toBe(false);
+    expect(isDisposableEmail("a@33mail.com")).toBe(false);
   });
 
-  it("uses the optional SeeReal check when an API key is provided", async () => {
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ is_disposable: true, action: "block" }), { status: 200 }),
-      )
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ is_disposable: false, action: "allow" }), { status: 200 }),
-      );
-
-    expect(await checkDisposableEmail("user@fresh-burner.test", { apiKey: "sr_test" })).toBe(true);
-    expect(await checkDisposableEmail("user@company.example", { apiKey: "sr_test" })).toBe(false);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-  });
-
-  it("fails open when the external API errors or times out", async () => {
-    vi.spyOn(globalThis, "fetch")
-      .mockResolvedValueOnce(new Response("upstream error", { status: 503 }))
-      .mockRejectedValueOnce(new Error("timeout"));
-
-    expect(await checkDisposableEmail("user@unknown.example", { apiKey: "sr_test" })).toBe(false);
-    expect(await checkDisposableEmail("user@unknown.example", { apiKey: "sr_test" })).toBe(false);
+  it("handles malformed and very long input quickly", () => {
+    expect(isDisposableEmail("no-at-sign")).toBe(false);
+    expect(isDisposableEmail("@mailinator.com")).toBe(false);
+    expect(isDisposableEmail("user@")).toBe(false);
+    const started = Date.now();
+    expect(isDisposableEmail(`user@${"a.".repeat(50_000)}`)).toBe(false);
+    expect(isDisposableEmail(`user@mailinator.com${".".repeat(50_000)}`)).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });

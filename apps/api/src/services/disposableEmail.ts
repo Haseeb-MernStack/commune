@@ -1,25 +1,32 @@
 import { env } from "../config/env.js";
-import { logger } from "../config/logger.js";
 import disposableDomainsList from "../data/disposableDomains.json";
 
-const SEEREAL_CHECK_URL = "https://app.seereal.email/api/v1/check";
-const SEEREAL_TIMEOUT_MS = 2000;
+/**
+ * Blocks sign-ups from throwaway inbox services, using a list bundled with the app. No email
+ * address (or any part of one) is sent to another service. Forwarding and privacy relays such as
+ * Apple's Hide My Email are people protecting their address, not throwaway inboxes, and are not
+ * on the list. `ALLOWED_EMAIL_DOMAINS` lets an operator allow a domain that is on it.
+ */
 
-const DISPOSABLE_DOMAINS = new Set(
-  disposableDomainsList.map((d) => d.trim().toLowerCase().replace(/\.+$/, "")).filter(Boolean),
-);
+/** Lowercases and removes trailing dots without a regular expression, so long input is cheap. */
+function normalizeDomain(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 46) end--;
+  return value.slice(0, end).trim().toLowerCase();
+}
+
+const DISPOSABLE_DOMAINS = toDomainSet(disposableDomainsList);
 
 function extractDomain(email: string): string | null {
   const trimmed = email.trim();
   const at = trimmed.lastIndexOf("@");
   if (at <= 0 || at === trimmed.length - 1) return null;
-  const domain = trimmed
-    .slice(at + 1)
-    .toLowerCase()
-    .replace(/\.+$/, "");
-  return domain || null;
+  const domain = normalizeDomain(trimmed.slice(at + 1));
+  // A domain name is at most 253 characters; anything longer is not one, and never worth walking.
+  return domain && domain.length <= 253 ? domain : null;
 }
 
+/** True when the domain, or any parent domain of it, is in the set. */
 function matchesDomainSet(domain: string, domains: ReadonlySet<string>): boolean {
   if (domains.size === 0) return false;
   let candidate = domain;
@@ -34,15 +41,15 @@ function matchesDomainSet(domain: string, domains: ReadonlySet<string>): boolean
 function toDomainSet(values: Iterable<string>): Set<string> {
   const set = new Set<string>();
   for (const value of values) {
-    const normalized = value.trim().toLowerCase().replace(/\.+$/, "");
+    const normalized = normalizeDomain(value);
     if (normalized) set.add(normalized);
   }
   return set;
 }
 
 /**
- * Checks an email address against the bundled disposable domain list, respecting
- * any allow-listed domains. Matches case-insensitively and covers subdomains and +tags.
+ * True for an address on a known disposable domain. Matching ignores case, +tags, trailing dots
+ * and subdomains (`a@sub.mailinator.com`), and skips domains on the allow-list.
  */
 export function isDisposableEmail(
   email: string,
@@ -52,46 +59,4 @@ export function isDisposableEmail(
   if (!domain) return false;
   if (matchesDomainSet(domain, toDomainSet(allowList))) return false;
   return matchesDomainSet(domain, DISPOSABLE_DOMAINS);
-}
-
-/**
- * Checks an email address against the local list and, when SEEREAL_API_KEY is set,
- * runs a live check against SeeReal. Network errors and timeouts fail open so
- * sign-ups are never blocked by an external outage.
- */
-export async function checkDisposableEmail(
-  email: string,
-  options?: { allowList?: Iterable<string>; apiKey?: string },
-): Promise<boolean> {
-  const domain = extractDomain(email);
-  if (!domain) return false;
-
-  const allowSet = toDomainSet(options?.allowList ?? env.ALLOWED_EMAIL_DOMAINS);
-  if (matchesDomainSet(domain, allowSet)) return false;
-
-  if (matchesDomainSet(domain, DISPOSABLE_DOMAINS)) return true;
-
-  const apiKey = options?.apiKey !== undefined ? options.apiKey : env.SEEREAL_API_KEY;
-  if (!apiKey) return false;
-
-  try {
-    const res = await fetch(SEEREAL_CHECK_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ email: email.trim().toLowerCase() }),
-      signal: AbortSignal.timeout(SEEREAL_TIMEOUT_MS),
-    });
-    if (!res.ok) {
-      logger.warn({ status: res.status }, "SeeReal disposable-email check failed; allowing signup");
-      return false;
-    }
-    const data = (await res.json()) as { is_disposable?: boolean };
-    return data.is_disposable === true;
-  } catch (err) {
-    logger.warn({ err }, "SeeReal disposable-email check timed out or errored; allowing signup");
-    return false;
-  }
 }

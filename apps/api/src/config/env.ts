@@ -116,15 +116,9 @@ const schema = z.object({
     .transform((v) =>
       v
         .split(",")
-        .map((d) => d.trim().toLowerCase().replace(/\.+$/, ""))
+        .map((d) => d.trim().toLowerCase())
         .filter(Boolean),
     ),
-  // Optional: live disposable-email check through SeeReal (https://seereal.email).
-  // Leave blank to use only the built-in disposable domain list.
-  SEEREAL_API_KEY: z
-    .string()
-    .default("")
-    .transform((v) => v.trim() || undefined),
 });
 
 const parsed = schema.safeParse(process.env);
