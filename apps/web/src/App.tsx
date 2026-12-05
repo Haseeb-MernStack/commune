@@ -1,5 +1,5 @@
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useAuth } from "./store/auth";
 import Header, { AUTH_PATHS } from "./components/Header";
@@ -76,8 +76,10 @@ const TITLES: Record<string, string> = {
 };
 
 /** Per-page browser title and canonical link, so tabs, history and search engines get real names. */
-function RouteMeta() {
+export function RouteMeta() {
   const { pathname } = useLocation();
+  const [announcement, setAnnouncement] = useState("");
+  const lastPathname = useRef<string | null>(null);
   useEffect(() => {
     const user = /^\/u\/([^/]+)/.exec(pathname)?.[1];
     const community = /^\/c\/([^/]+)/.exec(pathname)?.[1];
@@ -107,10 +109,23 @@ function RouteMeta() {
     }
     link.href = `${window.location.origin}${pathname}`;
 
-    // Move keyboard and screen-reader focus to the page content after navigating.
-    document.getElementById("main")?.focus({ preventScroll: true });
+    // Move keyboard and screen-reader focus to the page content after navigating, but not on
+    // the first page load (the ref is null then; StrictMode's second effect run sees the same path).
+    if (lastPathname.current !== null && lastPathname.current !== pathname) {
+      document.getElementById("main")?.focus({ preventScroll: true });
+    }
+    lastPathname.current = pathname;
+    // Tell screen reader users the page changed. A live region only announces a change in its text,
+    // so clear it first and set the title on a later tick; a repeated title is then announced again.
+    setAnnouncement("");
+    const timer = window.setTimeout(() => setAnnouncement(name), 100);
+    return () => window.clearTimeout(timer);
   }, [pathname]);
-  return null;
+  return (
+    <div className="sr-only" aria-live="polite" role="status">
+      {announcement}
+    </div>
+  );
 }
 
 function Protected({ children }: { children: ReactNode }) {
