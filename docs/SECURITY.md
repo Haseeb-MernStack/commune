@@ -13,6 +13,7 @@ Emails, uploads and checkouts are limited per address, per account and for the w
 | Area | What is done |
 | --- | --- |
 | Passwords | bcrypt (cost 12); login answers are identical for unknown email, wrong password and locked account; dummy hash keeps timing similar |
+| Account discovery | After a successful account lookup, "Forgot password" answers `202` with the same message whether or not the address belongs to an account. For a known account, the quota check, token write and email send finish before the answer, so the reset email is not lost when a serverless host freezes after the response. The response waits at least 2 seconds, so known and unknown addresses take a similar time. Errors in those reset steps are logged and suppressed, so they do not reveal an account. Timing is narrowed, not equal: if a known account's work takes longer than the 2-second floor, its answer is slower. If the account lookup itself fails, the normal error response is returned and neither the `202` nor timing guarantee applies |
 | Brute force | IP rate limits on auth and email routes, plus a database-backed lock: 8 wrong passwords lock the account for 15 minutes (works across serverless instances) |
 | Sessions | 15-minute access token (HS256 pinned, kept in memory only); refresh token is an opaque random value, stored hashed, rotated on every use, httpOnly + Secure + SameSite=Lax cookie scoped to `/api/auth` |
 | CSRF | SameSite cookies, Bearer tokens for writes, and an Origin check that refuses cross-origin writes in production |
