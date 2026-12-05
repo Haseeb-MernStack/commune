@@ -109,6 +109,16 @@ const schema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  // Comma-separated domains allowed even if they appear on the disposable email list.
+  ALLOWED_EMAIL_DOMAINS: z
+    .string()
+    .default("")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((d) => d.trim().toLowerCase())
+        .filter(Boolean),
+    ),
 });
 
 const parsed = schema.safeParse(process.env);

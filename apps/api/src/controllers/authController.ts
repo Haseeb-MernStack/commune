@@ -7,7 +7,7 @@ import { REFRESH_COOKIE } from "../services/authService.js";
  *
  * @route POST /api/auth/register
  * @auth public
- * @throws 400 when the body fails `registerSchema`
+ * @throws 400 when the body fails `registerSchema` or uses a disposable email domain
  * @throws 409 "Email or username is already taken"
  * @throws 429 when the auth rate limit is reached (20 attempts per 15 minutes)
  */

@@ -140,6 +140,23 @@ describe("POST /api/auth/register", () => {
     ).toBe(400);
     expect(create).not.toHaveBeenCalled();
   });
+
+  it("rejects disposable email domains including uppercase, +tags and subdomains", async () => {
+    const findOne = vi.spyOn(User, "findOne");
+    const create = vi.spyOn(User, "create");
+    const emails = ["spam@mailinator.com", "Spam+1@MAILINATOR.COM", "bot@sub.yopmail.com"];
+
+    for (const email of emails) {
+      const res = await request(app)
+        .post("/api/auth/register")
+        .send({ username: "sam", email, password: PASSWORD });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Please use a permanent email address");
+    }
+
+    expect(findOne).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/auth/login", () => {
