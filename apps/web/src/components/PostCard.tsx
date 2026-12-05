@@ -27,6 +27,7 @@ import PostImage from "./PostImage";
 import { formatCount, formatExactCount } from "../lib/format";
 import { hueFor } from "../lib/hue";
 import { timeAgo } from "../lib/time";
+import { showToast } from "../lib/toast";
 import { previewText } from "../lib/preview";
 import { tap } from "../lib/haptics";
 import PostMenu, { type MenuItem } from "./PostMenu";
@@ -436,7 +437,23 @@ export default function PostCard({
               setPopped("save");
               tap();
             }
-            bookmark.mutate(post.id);
+            bookmark.mutate(post.id, {
+              onSuccess: (fresh) => {
+                if (fresh.bookmarkedByMe) {
+                  showToast({
+                    title: "Saved",
+                    body: "Find it later in Saved.",
+                    to: "/saved",
+                  });
+                } else {
+                  showToast({
+                    title: "Removed from saved",
+                    body: "Removed from your saved posts.",
+                    to: "/saved",
+                  });
+                }
+              },
+            });
           }}
           onAnimationEnd={() => setPopped(null)}
           aria-pressed={post.bookmarkedByMe}
