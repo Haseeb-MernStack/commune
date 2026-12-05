@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { copyLink, shareContent, shareUrl } from "./share";
+import { copyLink, profileQrUrl, shareContent, shareUrl } from "./share";
 import * as toast from "./toast";
 
 describe("share helpers", () => {
@@ -118,5 +118,14 @@ describe("share helpers", () => {
       body: "Copy this page's address from the address bar instead.",
       to: "/u/bob",
     });
+  });
+
+  it("builds a canonical profile QR URL with ref=qr and encodes special characters", () => {
+    expect(profileQrUrl("alice", "https://commune.example")).toBe(
+      "https://commune.example/u/alice?ref=qr",
+    );
+    expect(profileQrUrl("alice/bob?x=1", "https://commune.example/")).toBe(
+      "https://commune.example/u/alice%2Fbob%3Fx%3D1?ref=qr",
+    );
   });
 });

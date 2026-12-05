@@ -7,6 +7,8 @@ import EarningsCard from "../components/EarningsCard";
 import Icon from "../components/Icon";
 import PlusBadge from "../components/PlusBadge";
 import PostList from "../components/PostList";
+import PostMenu from "../components/PostMenu";
+import ProfileQrSheet from "../components/ProfileQrSheet";
 import { ProfileSkeleton } from "../components/Skeleton";
 import { useBanUser, useUnbanUser } from "../hooks/useModeration";
 import { useAvatarAllowance, useProfilePhoto } from "../hooks/useProfilePhoto";
@@ -14,7 +16,7 @@ import { useProfile, useToggleFollow, useUpdateProfile, useUserPosts } from "../
 import { useRemoveBlock, useSetBlock } from "../hooks/useBlocks";
 import { formatCount } from "../lib/format";
 import { hueFor } from "../lib/hue";
-import { shareContent } from "../lib/share";
+import { copyLink, shareContent } from "../lib/share";
 import { useAuth } from "../store/auth";
 import { BIO_MAX_LENGTH } from "@commune/shared";
 import { confirm } from "../lib/confirm";
@@ -34,6 +36,7 @@ export default function ProfilePage() {
   const photo = useProfilePhoto(allowance.data);
   const [editing, setEditing] = useState(false);
   const [bio, setBio] = useState("");
+  const [qrOpen, setQrOpen] = useState(false);
 
   const bioRemaining = BIO_MAX_LENGTH - bio.length;
 
@@ -91,6 +94,29 @@ export default function ProfilePage() {
     </button>
   );
 
+  const profileMenu = (
+    <PostMenu
+      label={`More options for @${p.username}'s profile`}
+      items={[
+        {
+          key: "qr",
+          label: "QR code",
+          icon: "qr",
+          onSelect: () => setQrOpen(true),
+        },
+        {
+          key: "copy",
+          label: "Copy link",
+          icon: "link",
+          onSelect: () => {
+            const profilePath = `/u/${encodeURIComponent(p.username)}`;
+            void copyLink({ to: profilePath, copiedBody: "Share this profile with anyone." });
+          },
+        },
+      ]}
+    />
+  );
+
   const joined = new Date(p.createdAt).toLocaleDateString("en", { month: "long", year: "numeric" });
 
   return (
@@ -116,6 +142,7 @@ export default function ProfilePage() {
                       Edit profile
                     </button>
                     {shareButton}
+                    {profileMenu}
                   </>
                 )
               ) : (
@@ -134,6 +161,7 @@ export default function ProfilePage() {
                     <Icon name="mail" size={18} /> Message
                   </Link>
                   {shareButton}
+                  {profileMenu}
 
                   {p.blockKind ? (
                     <button
@@ -289,6 +317,7 @@ export default function ProfilePage() {
         <Icon name="image" size={18} /> Posts
       </h2>
       <PostList query={posts} emptyMessage="No posts yet." />
+      <ProfileQrSheet username={p.username} open={qrOpen} onClose={() => setQrOpen(false)} />
     </>
   );
 }

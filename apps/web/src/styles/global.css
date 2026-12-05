@@ -2704,3 +2704,78 @@ button.side-link {
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* Profile QR code sheet (components/ProfileQrSheet.tsx). */
+.qr-dialog {
+  width: min(380px, calc(100% - 32px));
+  max-height: calc(100% - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 10px);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.3);
+}
+.qr-dialog::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+.qr-dialog-content {
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.qr-dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.qr-dialog-head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+.qr-close {
+  padding: 6px;
+}
+.qr-tile {
+  align-self: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid rgb(0 0 0 / 0.08);
+  max-width: 100%;
+}
+.qr-canvas {
+  display: block;
+  width: min(240px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+}
+.qr-handle {
+  margin: 0;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: #000000;
+  overflow-wrap: anywhere;
+}
+.qr-status {
+  margin: 0;
+  text-align: center;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.qr-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.qr-actions .btn {
+  flex: 1 1 auto;
+  justify-content: center;
+}
