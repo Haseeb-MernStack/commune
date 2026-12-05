@@ -11,6 +11,7 @@ import { logger } from "./config/logger.js";
 import { asyncHandler } from "./utils/errors.js";
 import { resolveRequestId } from "./utils/requestId.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
+import { dbAvailable } from "./middleware/dbAvailable.js";
 import { blockAiBots, noStore, originGuard } from "./middleware/security.js";
 import { globalLimiter } from "./middleware/rateLimit.js";
 import { lemonSqueezyWebhook, rawBody } from "./controllers/paymentController.js";
@@ -97,7 +98,7 @@ export function createApp() {
 
   // API answers carry personal data and tokens: never let a browser or proxy cache them. Handlers
   // that are meant to be cached (the news feed) set their own Cache-Control afterwards.
-  app.use("/api", noStore, originGuard, router);
+  app.use("/api", noStore, originGuard, dbAvailable, router);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

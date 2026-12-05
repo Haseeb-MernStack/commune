@@ -3,6 +3,10 @@ import { logger } from "../config/logger.js";
 import { recordError } from "../services/errorTracker.js";
 import { AppError } from "../utils/errors.js";
 import { validRequestId } from "../utils/requestId.js";
+import {
+    DATABASE_UNAVAILABLE_CODE,
+    DATABASE_UNAVAILABLE_RETRY_AFTER,
+} from "./dbAvailable.js";
 
 export const notFoundHandler: RequestHandler = (req, res) => {
   // The method and path are echoed (query string removed) so a bad proxy or rewrite setup can
@@ -12,7 +16,24 @@ export const notFoundHandler: RequestHandler = (req, res) => {
   res.status(404).json({ error: `Route not found: ${req.method} ${path}` });
 };
 
-export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
+// Server-selection and network errors from the MongoDB driver mean the
+// database is unreachable: answer like the dbAvailable middleware.
+function isDatabaseUnavailableError(err: unknown): boolean {
+  if (typeof err !== "object" || err === null) {
+    return false;
+  }
+  const name = (err as { name?: unknown }).name;
+  const message = (err as { message?: unknown }).message;
+  return (
+    name === "MongooseServerSelectionError" ||
+    name === "MongoServerSelectionError" ||
+    name === "MongoNetworkError" ||
+    name === "MongoNetworkTimeoutError" ||
+    (typeof message === "string" && /server selection/i.test(message))
+    );
+}
+
+  export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   const requestId = validRequestId(req.id);
   if (err instanceof AppError) {
     if (err.status >= 500) {
@@ -42,7 +63,24 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   if (typeof err === "object" && err !== null && (err as { code?: number }).code === 11000) {
     return res.status(409).json({ error: "Already exists" });
   }
-  (req.log ?? logger).error({ err, ...(requestId ? { requestId } : {}) }, "Unhandled error");
+  
+    // The database went away mid-request (for example a server-selection
+  // timeout): fail fast with the same 503 as the dbAvailable middleware.
+    if (isDatabaseUnavailableError(err)) {
+      (req.log ?? logger).error(
+        { err, ...(requestId ? { requestId } : {} ) },
+        "Database unavailable",
+        );
+      return res
+        .status(503)
+        .set("Retry-After", String(DATABASE_UNAVAILABLE_RETRY_AFTER))
+        .json({
+          error: "Database unavailable. Try again in a moment.",
+          code: DATABASE_UNAVAILABLE_CODE,
+          ...(requestId ? { requestId } : {} ),
+        });
+    }
+    (req.log ?? logger).error({ err, ...(requestId ? { requestId } : {}) }, "Unhandled error");
   const e = err instanceof Error ? err : new Error(String(err));
   void recordError({
     source: "api",

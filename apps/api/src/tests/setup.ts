@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import mongoose from "mongoose";
 import { beforeEach, vi } from "vitest";
 
 process.env.NODE_ENV = "test";
@@ -31,6 +32,12 @@ process.env.VAPID_PRIVATE_KEY = "";
 process.env.VAPID_SUBJECT = "";
 // Tests write uploaded files to a throwaway folder, never into the project.
 process.env.UPLOAD_DIR = path.join(os.tmpdir(), "commune-test-uploads");
+// The dbAvailable middleware answers 503 while MongoDB is down. Tests have no database
+// and mock the models instead, so the connection looks connected unless a test redefines readyState.
+Object.defineProperty(mongoose.connection, "readyState", {
+  configurable: true,
+  get: () => 1,
+});
 
 // Write routes run requireActive, which looks the user up in MongoDB. These tests have no
 // database, so by default every test gets an active regular user. A test that needs something
