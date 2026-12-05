@@ -4,6 +4,7 @@ import type { NotificationDTO } from "@commune/shared";
 import PushSettings from "../components/PushSettings";
 import SoundSettings from "../components/SoundSettings";
 import { RowsSkeleton } from "../components/Skeleton";
+import EmptyState from "../components/EmptyState";
 import { timeAgo } from "../lib/time";
 import { useMarkAllRead, useNotifications } from "../hooks/useSocial";
 
@@ -33,7 +34,16 @@ export default function NotificationsPage() {
       {list.isLoading && <RowsSkeleton count={5} avatar={36} card />}
       {list.isError && <p className="error center">{list.error.message}</p>}
       {list.isSuccess && list.data.length === 0 && (
-        <p className="muted center">Nothing yet. Likes, comments and new followers show up here.</p>
+        <EmptyState
+          icon="bell"
+          title="You're all caught up"
+          description="Likes, comments and new followers will show up here."
+          action={
+            <Link className="btn btn-outline" to="/explore">
+              Explore Commune
+            </Link>
+          }
+        />
       )}
       {list.data?.map((n) => (
         <Link

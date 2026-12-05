@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import BackToTop from "./BackToTop";
 import Icon from "./Icon";
 import PostCard from "./PostCard";
@@ -9,10 +10,12 @@ import type { useFeed } from "../hooks/usePosts";
 export default function PostList({
   query,
   emptyMessage,
+  emptyState,
   highlight,
 }: {
   query: ReturnType<typeof useFeed>;
   emptyMessage: string;
+  emptyState?: ReactNode;
   highlight?: string;
 }) {
   const posts = query.data?.pages.flatMap((p) => p.items) ?? [];
@@ -30,7 +33,11 @@ export default function PostList({
           {query.error.message}
         </p>
       )}
-      {query.isSuccess && posts.length === 0 && <p className="muted center">{emptyMessage}</p>}
+      {query.isSuccess &&
+        posts.length === 0 &&
+        !query.hasNextPage &&
+        !query.isFetchingNextPage &&
+        (emptyState ?? <p className="muted center">{emptyMessage}</p>)}
       {posts.map((post) => (
         <PostCard key={post.id} post={post} highlight={highlight} />
       ))}

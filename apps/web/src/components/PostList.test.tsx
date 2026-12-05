@@ -57,13 +57,64 @@ describe("PostList", () => {
     expect(screen.queryByText("You're all caught up")).not.toBeInTheDocument();
   });
 
-  it("hides the caught-up indicator while loading", () => {
+  it("renders a custom empty state when the query succeeds with no posts", () => {
+    render(
+      <PostList
+        query={makeQuery({
+          data: { pages: [{ items: [], nextCursor: null }], pageParams: [undefined] },
+        })}
+        emptyMessage="No posts yet."
+        emptyState={<div>Try Explore</div>}
+      />,
+    );
+
+    expect(screen.getByText("Try Explore")).toBeInTheDocument();
+    expect(screen.queryByText("No posts yet.")).not.toBeInTheDocument();
+  });
+
+  it("does not show an empty state while loading", () => {
     render(
       <PostList
         query={makeQuery({ data: undefined, isLoading: true, isSuccess: false })}
         emptyMessage="No posts yet."
       />,
     );
+    expect(screen.queryByText("No posts yet.")).not.toBeInTheDocument();
     expect(screen.queryByText("You're all caught up")).not.toBeInTheDocument();
+  });
+
+  it("does not show an empty state when the query fails", () => {
+    render(
+      <PostList
+        query={makeQuery({
+          data: undefined,
+          isLoading: false,
+          isSuccess: false,
+          isError: true,
+          error: new Error("Could not load posts."),
+        })}
+        emptyMessage="No posts yet."
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Could not load posts.");
+    expect(screen.queryByText("No posts yet.")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { hasNextPage: true, isFetchingNextPage: false },
+    { hasNextPage: true, isFetchingNextPage: true },
+  ])("does not show an empty state while more pages are available or loading", (pagination) => {
+    render(
+      <PostList
+        query={makeQuery({
+          data: { pages: [{ items: [], nextCursor: "next" }], pageParams: [undefined] },
+          ...pagination,
+        })}
+        emptyMessage="No posts yet."
+      />,
+    );
+
+    expect(screen.queryByText("No posts yet.")).not.toBeInTheDocument();
   });
 });

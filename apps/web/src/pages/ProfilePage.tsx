@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import Avatar from "../components/Avatar";
 import AvatarEditor, { PhotoNotice } from "../components/AvatarEditor";
 import EarningsCard from "../components/EarningsCard";
+import EmptyState from "../components/EmptyState";
 import Icon from "../components/Icon";
 import PlusBadge from "../components/PlusBadge";
 import PostList from "../components/PostList";
@@ -316,7 +317,28 @@ export default function ProfilePage() {
       <h2 className="profile-section">
         <Icon name="image" size={18} /> Posts
       </h2>
-      <PostList query={posts} emptyMessage="No posts yet." />
+      <PostList
+        query={posts}
+        emptyMessage="No posts yet."
+        emptyState={
+          <EmptyState
+            icon="image"
+            title="No posts yet"
+            description={
+              isMe
+                ? "Share your first post with the community."
+                : `@${p.username} hasn't shared any posts yet.`
+            }
+            action={
+              isMe ? (
+                <Link className="btn" to="/">
+                  Create a post
+                </Link>
+              ) : undefined
+            }
+          />
+        }
+      />
       <ProfileQrSheet username={p.username} open={qrOpen} onClose={() => setQrOpen(false)} />
     </>
   );
