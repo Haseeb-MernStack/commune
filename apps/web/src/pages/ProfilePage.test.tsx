@@ -241,4 +241,23 @@ describe("ProfilePage Share button", () => {
     expect(atLimitCounter).toHaveClass("composer-count--at-limit");
     expect(screen.getByText("0 characters remaining.")).toBeInTheDocument();
   });
+
+  it("opens the Profile QR sheet from the profile three-dot menu", async () => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn().mockReturnValue({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      }),
+    );
+    const user = userEvent.setup();
+    renderProfile();
+
+    await user.click(screen.getByRole("button", { name: "More options for @alice's profile" }));
+    await user.click(await screen.findByRole("menuitem", { name: "QR code" }));
+
+    expect(await screen.findByRole("dialog", { name: "Profile QR code" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "QR code for @alice's profile" })).toBeInTheDocument();
+  });
 });

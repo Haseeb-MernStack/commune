@@ -84,3 +84,9 @@ export async function shareContent({
 
 /** Alias for sharing a URL via the native share sheet with clipboard fallback. */
 export const shareUrl = shareContent;
+
+/** Canonical profile URL with `ref=qr` for QR code sharing. */
+export function profileQrUrl(username: string, origin = window.location.origin): string {
+  const cleanOrigin = origin.replace(/\/+$/, "");
+  return `${cleanOrigin}/u/${encodeURIComponent(username)}?ref=qr`;
+}
