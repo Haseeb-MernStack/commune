@@ -54,6 +54,20 @@ describe("request id", () => {
     expect(res.headers["x-request-id"]).toBe(validId);
   });
 
+  it("exposes X-Request-Id to the cross-origin web app through CORS", async () => {
+    const res = await request(app).get("/api/health").set("Origin", "http://localhost:5173");
+    expect(res.headers["access-control-expose-headers"]).toContain("X-Request-Id");
+  });
+
+  it("exposes X-Request-Id on error responses through CORS", async () => {
+    const res = await request(app)
+      .get("/api/does-not-exist")
+      .set("Origin", "http://localhost:5173");
+    expect(res.status).toBe(404);
+    expect(res.headers["x-request-id"]).toMatch(UUID_V4_RE);
+    expect(res.headers["access-control-expose-headers"]).toContain("X-Request-Id");
+  });
+
   it("replaces malformed incoming X-Request-Id values and never echoes them", async () => {
     for (const bad of [
       "bad id with spaces",
