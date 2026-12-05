@@ -50,6 +50,10 @@ export default function PrivacyPage() {
           <li>
             Cloudflare, for privacy-friendly visit statistics that use no cookies and no profiles.
           </li>
+          <li>
+            SeeReal (optional, when enabled by the operator), which checks submitted registration
+            email addresses in memory to block disposable domains.
+          </li>
         </ul>
         <p>We do not sell your personal data.</p>
       </Section>

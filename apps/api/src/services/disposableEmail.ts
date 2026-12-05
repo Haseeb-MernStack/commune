@@ -5,18 +5,23 @@ import disposableDomainsList from "../data/disposableDomains.json";
 const SEEREAL_CHECK_URL = "https://app.seereal.email/api/v1/check";
 const SEEREAL_TIMEOUT_MS = 2000;
 
+function stripTrailingDots(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 46) {
+    end -= 1;
+  }
+  return value.slice(0, end);
+}
+
 const DISPOSABLE_DOMAINS = new Set(
-  disposableDomainsList.map((d) => d.trim().toLowerCase().replace(/\.+$/, "")).filter(Boolean),
+  disposableDomainsList.map((d) => stripTrailingDots(d.trim().toLowerCase())).filter(Boolean),
 );
 
 function extractDomain(email: string): string | null {
   const trimmed = email.trim();
   const at = trimmed.lastIndexOf("@");
   if (at <= 0 || at === trimmed.length - 1) return null;
-  const domain = trimmed
-    .slice(at + 1)
-    .toLowerCase()
-    .replace(/\.+$/, "");
+  const domain = stripTrailingDots(trimmed.slice(at + 1).toLowerCase());
   return domain || null;
 }
 
@@ -34,7 +39,7 @@ function matchesDomainSet(domain: string, domains: ReadonlySet<string>): boolean
 function toDomainSet(values: Iterable<string>): Set<string> {
   const set = new Set<string>();
   for (const value of values) {
-    const normalized = value.trim().toLowerCase().replace(/\.+$/, "");
+    const normalized = stripTrailingDots(value.trim().toLowerCase());
     if (normalized) set.add(normalized);
   }
   return set;

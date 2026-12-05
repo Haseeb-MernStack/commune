@@ -16,6 +16,8 @@ describe("isDisposableEmail", () => {
     expect(isDisposableEmail("sam@gmail.com")).toBe(false);
     expect(isDisposableEmail("sam@example.com")).toBe(false);
     expect(isDisposableEmail("abc@privaterelay.appleid.com")).toBe(false);
+    expect(isDisposableEmail("alias@33mail.com")).toBe(false);
+    expect(isDisposableEmail("alias@burnermail.io")).toBe(false);
     expect(isDisposableEmail("user@notmailinator.com")).toBe(false);
   });
 

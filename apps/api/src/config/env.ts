@@ -116,7 +116,12 @@ const schema = z.object({
     .transform((v) =>
       v
         .split(",")
-        .map((d) => d.trim().toLowerCase().replace(/\.+$/, ""))
+        .map((d) => {
+          const clean = d.trim().toLowerCase();
+          let end = clean.length;
+          while (end > 0 && clean.charCodeAt(end - 1) === 46) end -= 1;
+          return clean.slice(0, end);
+        })
         .filter(Boolean),
     ),
   // Optional: live disposable-email check through SeeReal (https://seereal.email).
