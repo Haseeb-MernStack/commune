@@ -67,20 +67,31 @@ describe("POST /api/auth/forgot-password", () => {
     expect(stored.tokenHash).not.toBe(raw);
   });
 
-  it("answers before the reset token is written, so known emails are not slower", async () => {
+  it("sends the reset email before answering, so it is not lost after the response", async () => {
     vi.spyOn(User, "findOne").mockReturnValue(
       chain({ _id: USER_ID, email: "sam@example.com", username: "sam", banned: false }) as never,
     );
-    // The token write never finishes here; the answer must not wait for it.
-    vi.mocked(AuthToken.create).mockReturnValue(new Promise(() => {}) as never);
-    const response = request(app)
+    let sentBeforeAnswer = false;
+    vi.mocked(sendMail).mockImplementation(async () => {
+      sentBeforeAnswer = true;
+    });
+    const res = await request(app)
       .post("/api/auth/forgot-password")
       .send({ email: "sam@example.com" });
-    const outcome = await Promise.race([
-      response.then((res) => `answered ${res.status}`),
-      new Promise<string>((resolve) => setTimeout(() => resolve("still waiting"), 1000)),
-    ]);
-    expect(outcome).toBe("answered 202");
+    expect(res.status).toBe(202);
+    expect(sentBeforeAnswer).toBe(true);
+  });
+
+  it("still answers 202 when the token write fails, so the error reveals nothing", async () => {
+    vi.spyOn(User, "findOne").mockReturnValue(
+      chain({ _id: USER_ID, email: "sam@example.com", username: "sam", banned: false }) as never,
+    );
+    vi.mocked(AuthToken.create).mockRejectedValue(new Error("database down") as never);
+    const res = await request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "sam@example.com" });
+    expect(res.status).toBe(202);
+    expect(sendMail).not.toHaveBeenCalled();
   });
 
   it("gives the same status and body for known and unknown emails", async () => {

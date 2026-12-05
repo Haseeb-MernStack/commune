@@ -13,7 +13,7 @@ Emails, uploads and checkouts are limited per address, per account and for the w
 | Area | What is done |
 | --- | --- |
 | Passwords | bcrypt (cost 12); login answers are identical for unknown email, wrong password and locked account; dummy hash keeps timing similar |
-| Account discovery | "Forgot password" always answers `202` with the same message. Known and unknown addresses do the same single lookup before answering; the reset token write and email send for known accounts run after the answer. Any error from the quota check, token write or email send is logged, never returned, so the response cannot reveal an account. Timing is narrowed, not equal: known accounts still do extra work after the answer |
+| Account discovery | "Forgot password" always answers `202` with the same message. Known accounts do the quota check, token write and email send before answering, so the reset email is not lost when a serverless host freezes after the response. Every answer waits at least 2 seconds, so known and unknown addresses take a similar time. Any error from those steps is logged, never returned, so the response cannot reveal an account. Timing is narrowed, not equal: if a known account's work takes longer than the 2-second floor, its answer is slower |
 | Brute force | IP rate limits on auth and email routes, plus a database-backed lock: 8 wrong passwords lock the account for 15 minutes (works across serverless instances) |
 | Sessions | 15-minute access token (HS256 pinned, kept in memory only); refresh token is an opaque random value, stored hashed, rotated on every use, httpOnly + Secure + SameSite=Lax cookie scoped to `/api/auth` |
 | CSRF | SameSite cookies, Bearer tokens for writes, and an Origin check that refuses cross-origin writes in production |
@@ -55,8 +55,6 @@ a week of clean browsing (sign-in with Google, ads, uploads, payments), rename i
 
 - Rate limit counters held in memory are per serverless instance, so they are best-effort. The
   login lock is stored in MongoDB and is exact.
-- A reset email is sent after the HTTP answer. On serverless hosts that freeze an instance once it
-  has responded, such an email can be lost; the person can simply ask for another one.
 - A login lock can be triggered by someone else for 15 minutes. This is the usual trade-off; the
   owner can still use "Forgot password", which also unlocks the account.
 - Messages are protected in transit and at rest by the platform, but are not end-to-end encrypted.

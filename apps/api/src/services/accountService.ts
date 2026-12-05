@@ -76,18 +76,34 @@ async function sendPasswordReset(user: Recipient, ip?: string) {
 }
 
 /**
+ * Every response takes at least this long, so a known address (which does the quota check, token
+ * write and mail send) and an unknown one look alike. Narrows the timing gap; it does not close it.
+ */
+const MIN_FORGOT_RESPONSE_MS = 2000;
+
+async function padResponseTime(startedAt: number) {
+  const wait = MIN_FORGOT_RESPONSE_MS - (Date.now() - startedAt);
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+}
+
+/**
  * Always resolves, whether or not the email belongs to an account (no account discovery).
- * Known accounts do their quota check, token write and mail send after the answer, so both paths
- * take about the same time. Quota errors are logged here, never returned to the caller.
+ * The work for a known account is awaited before the answer, so the reset link is written and
+ * sent while the function is still running. Any error there is logged, never returned, so a
+ * failure cannot reveal the account.
  */
 export async function requestPasswordReset(email: string, ip?: string) {
+  const startedAt = Date.now();
   const user = await User.findOne({ email }).select("email username banned").lean();
-  if (!user || user.banned) return;
-  sendPasswordReset(user, ip).catch((err: unknown) =>
-    err instanceof QuotaError
-      ? logger.warn({ ip }, "Reset email skipped: limit")
-      : logger.error({ err }, "Could not send password reset email"),
-  );
+  if (user && !user.banned) {
+    try {
+      await sendPasswordReset(user, ip);
+    } catch (err: unknown) {
+      if (err instanceof QuotaError) logger.warn({ ip }, "Reset email skipped: limit");
+      else logger.error({ err }, "Could not send password reset email");
+    }
+  }
+  await padResponseTime(startedAt);
 }
 
 export async function resetPassword(raw: string, password: string) {
