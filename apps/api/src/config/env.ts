@@ -109,6 +109,22 @@ const schema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  // Comma-separated domains allowed even if they appear on the disposable email list.
+  ALLOWED_EMAIL_DOMAINS: z
+    .string()
+    .default("")
+    .transform((v) =>
+      v
+        .split(",")
+        .map((d) => d.trim().toLowerCase().replace(/\.+$/, ""))
+        .filter(Boolean),
+    ),
+  // Optional: live disposable-email check through SeeReal (https://seereal.email).
+  // Leave blank to use only the built-in disposable domain list.
+  SEEREAL_API_KEY: z
+    .string()
+    .default("")
+    .transform((v) => v.trim() || undefined),
 });
 
 const parsed = schema.safeParse(process.env);
