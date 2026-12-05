@@ -76,8 +76,9 @@ async function sendPasswordReset(user: Recipient, ip?: string) {
 }
 
 /**
- * Every response takes at least this long, so a known address (which does the quota check, token
- * write and mail send) and an unknown one look alike. Narrows the timing gap; it does not close it.
+ * After a successful account lookup, the response takes at least this long, so a known address
+ * (which does the quota check, token write and mail send) and an unknown one look alike. This
+ * narrows the timing gap; it does not close it. A lookup failure bypasses this floor.
  */
 const MIN_FORGOT_RESPONSE_MS = 2000;
 
@@ -87,10 +88,11 @@ async function padResponseTime(startedAt: number) {
 }
 
 /**
- * Always resolves, whether or not the email belongs to an account (no account discovery).
- * The work for a known account is awaited before the answer, so the reset link is written and
- * sent while the function is still running. Any error there is logged, never returned, so a
- * failure cannot reveal the account.
+ * After a successful account lookup, this resolves with the same response whether or not the
+ * email belongs to an account. For a known account, reset work is awaited before the answer so
+ * the link is written and sent while the function is still running. Errors in that work are
+ * logged and suppressed. A failed account lookup propagates through the route's normal error
+ * handling, so this response and timing guarantee do not apply.
  */
 export async function requestPasswordReset(email: string, ip?: string) {
   const startedAt = Date.now();
@@ -99,7 +101,7 @@ export async function requestPasswordReset(email: string, ip?: string) {
     try {
       await sendPasswordReset(user, ip);
     } catch (err: unknown) {
-      if (err instanceof QuotaError) logger.warn({ ip }, "Reset email skipped: limit");
+      if (err instanceof QuotaError) logger.warn("Reset email skipped: limit");
       else logger.error({ err }, "Could not send password reset email");
     }
   }

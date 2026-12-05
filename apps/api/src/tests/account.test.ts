@@ -67,19 +67,31 @@ describe("POST /api/auth/forgot-password", () => {
     expect(stored.tokenHash).not.toBe(raw);
   });
 
-  it("sends the reset email before answering, so it is not lost after the response", async () => {
+  it("waits for the reset email send before answering", async () => {
     vi.spyOn(User, "findOne").mockReturnValue(
       chain({ _id: USER_ID, email: "sam@example.com", username: "sam", banned: false }) as never,
     );
-    let sentBeforeAnswer = false;
-    vi.mocked(sendMail).mockImplementation(async () => {
-      sentBeforeAnswer = true;
-    });
-    const res = await request(app)
+    let resolveMail!: () => void;
+    vi.mocked(sendMail).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveMail = resolve;
+        }),
+    );
+    let responseSettled = false;
+    const responsePromise = request(app)
       .post("/api/auth/forgot-password")
-      .send({ email: "sam@example.com" });
+      .send({ email: "sam@example.com" })
+      .then((res) => {
+        responseSettled = true;
+        return res;
+      });
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    expect(responseSettled).toBe(false);
+    resolveMail();
+    const res = await responsePromise;
     expect(res.status).toBe(202);
-    expect(sentBeforeAnswer).toBe(true);
   });
 
   it("still answers 202 when the token write fails, so the error reveals nothing", async () => {
