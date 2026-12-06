@@ -192,7 +192,7 @@ a {
   color: var(--text);
 }
 .more-btn:focus-visible {
-  outline: 2px solid var(--gold, #ffb224);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 3px;
 }
@@ -362,6 +362,10 @@ a {
   resize: vertical;
 }
 
+.profile-edit textarea:focus {
+  border-color: var(--accent);
+}
+
 .btn-outline {
   background: transparent;
   color: var(--text);
@@ -500,6 +504,10 @@ a {
   cursor: pointer;
 }
 
+.image-remove:focus-visible {
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
 /* ---- Moderation ---- */
 .btn-danger {
   background: var(--danger);
@@ -546,6 +554,11 @@ a {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 8px 10px;
+}
+
+.report-form select:focus,
+.report-form textarea:focus {
+  border-color: var(--accent);
 }
 
 .report {
@@ -1292,6 +1305,10 @@ video {
     scrollbar-width: none;
   }
 
+  .tabs:has(> button:not(.tab)) {
+    overflow: visible;
+  }
+
   .tab {
     white-space: nowrap;
     padding-inline: 14px;
@@ -1717,6 +1734,10 @@ video {
   background: var(--bg);
 }
 
+.convo:focus-visible {
+  outline-offset: -2px;
+}
+
 .convo-main {
   display: flex;
   flex-direction: column;
@@ -1835,6 +1856,10 @@ video {
   field-sizing: content;
 }
 
+.chat-form textarea:focus {
+  border-color: var(--accent);
+}
+
 @media (max-width: 767px) {
   .chat {
     grid-template-columns: 1fr;
@@ -1940,7 +1965,7 @@ main:focus {
   resize: vertical;
 }
 .post-edit textarea:focus {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
@@ -2469,7 +2494,7 @@ button.side-link {
   cursor: zoom-in;
 }
 .image-open:focus-visible {
-  outline: 2px solid var(--gold, #ffb224);
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
   border-radius: 10px;
 }
@@ -2655,8 +2680,12 @@ button.side-link {
 
 .more-item:hover,
 .more-item:focus-visible {
-  outline: none;
   background: var(--surface-2);
+}
+
+.more-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .more-icon {
