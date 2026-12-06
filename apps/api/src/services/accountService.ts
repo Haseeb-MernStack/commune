@@ -68,22 +68,44 @@ export async function verifyEmail(raw: string) {
   await User.updateOne({ _id: userId }, { $set: { emailVerified: true } });
 }
 
-/** Always resolves, whether or not the email belongs to an account (no account discovery). */
-export async function requestPasswordReset(email: string, ip?: string) {
-  const user = await User.findOne({ email }).select("email username banned").lean();
-  if (!user || user.banned) return;
-  try {
-    await reserveMail({ kind: "reset_password", to: user.email, ip });
-  } catch (err) {
-    // Same answer as success, so the limit cannot be used to discover which emails have accounts.
-    if (err instanceof QuotaError) return void logger.warn({ ip }, "Reset email skipped: limit");
-    throw err;
-  }
+async function sendPasswordReset(user: Recipient, ip?: string) {
+  await reserveMail({ kind: "reset_password", to: user.email, ip });
   const token = await createToken(user._id, "reset_password");
   const link = `${env.CLIENT_ORIGIN}/reset-password?token=${token}`;
-  sendMail(resetPasswordMail(user.email, user.username, link)).catch((err: unknown) =>
-    logger.error({ err }, "Could not send password reset email"),
-  );
+  await sendMail(resetPasswordMail(user.email, user.username, link));
+}
+
+/**
+ * After a successful account lookup, the response takes at least this long, so a known address
+ * (which does the quota check, token write and mail send) and an unknown one look alike. This
+ * narrows the timing gap; it does not close it. A lookup failure bypasses this floor.
+ */
+const MIN_FORGOT_RESPONSE_MS = 2000;
+
+async function padResponseTime(startedAt: number) {
+  const wait = MIN_FORGOT_RESPONSE_MS - (Date.now() - startedAt);
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+}
+
+/**
+ * After a successful account lookup, this resolves with the same response whether or not the
+ * email belongs to an account. For a known account, reset work is awaited before the answer so
+ * the link is written and sent while the function is still running. Errors in that work are
+ * logged and suppressed. A failed account lookup propagates through the route's normal error
+ * handling, so this response and timing guarantee do not apply.
+ */
+export async function requestPasswordReset(email: string, ip?: string) {
+  const startedAt = Date.now();
+  const user = await User.findOne({ email }).select("email username banned").lean();
+  if (user && !user.banned) {
+    try {
+      await sendPasswordReset(user, ip);
+    } catch (err: unknown) {
+      if (err instanceof QuotaError) logger.warn("Reset email skipped: limit");
+      else logger.error({ err }, "Could not send password reset email");
+    }
+  }
+  await padResponseTime(startedAt);
 }
 
 export async function resetPassword(raw: string, password: string) {
