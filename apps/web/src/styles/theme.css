@@ -231,8 +231,12 @@ h3,
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-:where(input, textarea, select):focus {
-  outline: none;
+:where(
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
+    textarea,
+    select
+  ):focus {
+  outline: 2px solid transparent;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
@@ -247,7 +251,7 @@ h3,
 
 .auth input:focus,
 .auth textarea:focus {
-  outline: none;
+  outline: 2px solid transparent;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
@@ -271,6 +275,10 @@ h3,
 .banner {
   background: var(--gold);
   color: var(--gold-ink);
+}
+
+.banner :focus-visible {
+  outline-color: var(--gold-ink);
 }
 
 .plus-badge {
@@ -373,6 +381,7 @@ h3,
 
 .search-box input:focus {
   background: var(--surface);
+  border-color: var(--accent);
 }
 
 .icon-btn {
@@ -408,6 +417,11 @@ h3,
   color: var(--text);
   font-weight: 700;
   border-bottom-color: var(--gold, #ffb224);
+}
+
+.tab:focus-visible,
+.follow-tabs .tab:focus-visible {
+  outline-offset: -2px;
 }
 
 .feed-tabs {
@@ -624,6 +638,10 @@ h3,
   border-color: #fff;
 }
 
+.explore-hero :focus-visible {
+  outline-color: #fff;
+}
+
 .blob {
   position: absolute;
   border-radius: 30%;
@@ -819,7 +837,7 @@ h3,
 .left-nav {
   top: var(--header-h);
   height: calc(100dvh - var(--header-h));
-  padding: 14px 0 16px;
+  padding: 14px 4px 16px;
 }
 
 .side-brand {
@@ -889,6 +907,7 @@ h3,
 
 .right-rail {
   top: calc(var(--header-h) + 8px);
+  padding-inline: 4px;
 }
 
 .rail-search {
@@ -912,6 +931,11 @@ h3,
 
 .news-item:hover {
   background: var(--surface-2);
+}
+
+.news-item:focus-visible,
+.news-more:focus-visible {
+  outline-offset: -2px;
 }
 
 .live-dot {
@@ -1594,6 +1618,12 @@ h3,
   cursor: pointer;
 }
 
+.toast-main:focus-visible,
+.toast-action:focus-visible,
+.toast-close:focus-visible {
+  outline-offset: -2px;
+}
+
 @keyframes toast-in {
   from {
     opacity: 0;
@@ -2144,8 +2174,12 @@ h3,
 
 .menu-item:hover:not(:disabled),
 .menu-item:focus-visible {
-  outline: none;
   background: var(--surface-2);
+}
+
+.menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .menu-item:disabled {
