@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 import Composer from "../components/Composer";
+import EmptyState from "../components/EmptyState";
+import { Link } from "react-router-dom";
 import PostList from "../components/PostList";
 import { useFeed } from "../hooks/usePosts";
 import { usePullToRefresh } from "../hooks/usePullToRefresh";
@@ -74,7 +76,24 @@ export default function FeedPage() {
           </button>
         ))}
       </div>
-      <PostList query={feed} emptyMessage={active.empty} />
+      <PostList
+        query={feed}
+        emptyMessage={active.empty}
+        emptyState={
+          tab === "following" ? (
+            <EmptyState
+              icon="users"
+              title="Your Following feed is quiet"
+              description="Follow people to see their posts here."
+              action={
+                <Link className="btn" to="/explore">
+                  Explore people and posts
+                </Link>
+              }
+            />
+          ) : undefined
+        }
+      />
     </>
   );
 }

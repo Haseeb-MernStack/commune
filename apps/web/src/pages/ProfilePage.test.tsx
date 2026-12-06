@@ -1,4 +1,5 @@
 import { BIO_MAX_LENGTH, type ProfileDTO, type PublicUser } from "@commune/shared";
+import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -57,7 +58,9 @@ vi.mock("../components/EarningsCard", () => ({
 }));
 
 vi.mock("../components/PostList", () => ({
-  default: () => <div data-testid="post-list" />,
+  default: ({ emptyState }: { emptyState?: ReactNode }) => (
+    <div data-testid="post-list">{emptyState}</div>
+  ),
 }));
 
 function makeProfile(overrides: Partial<ProfileDTO> = {}): ProfileDTO {
@@ -259,5 +262,48 @@ describe("ProfilePage Share button", () => {
 
     expect(await screen.findByRole("dialog", { name: "Profile QR code" })).toBeInTheDocument();
     expect(screen.getByRole("img", { name: "QR code for @alice's profile" })).toBeInTheDocument();
+  });
+});
+
+describe("ProfilePage empty posts", () => {
+  beforeEach(() => {
+    mockUseAuth.mockReturnValue({
+      user: {
+        id: "user-1",
+        username: "viewer",
+        bio: "",
+        avatarUrl: null,
+        role: "user",
+        plus: false,
+        emailVerified: true,
+        createdAt: "2025-01-01T00:00:00.000Z",
+      },
+    });
+    mockUseProfile.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: makeProfile({ postCount: 0 }),
+    });
+  });
+
+  it("offers a direct way to create the first post on your own profile", () => {
+    mockUseProfile.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: makeProfile({ id: "user-1", username: "viewer", postCount: 0 }),
+    });
+
+    renderProfile("viewer");
+
+    expect(screen.getByRole("heading", { name: "No posts yet" })).toBeInTheDocument();
+    expect(screen.getByText("Share your first post with the community.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Create a post" })).toHaveAttribute("href", "/");
+  });
+
+  it("explains when another profile has no posts", () => {
+    renderProfile();
+
+    expect(screen.getByText("@alice hasn't shared any posts yet.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Create a post" })).not.toBeInTheDocument();
   });
 });

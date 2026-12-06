@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RowsSkeleton, ThreadSkeleton } from "../components/Skeleton";
+import EmptyState from "../components/EmptyState";
 import type { FormEvent, KeyboardEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { MESSAGE_MAX_LENGTH, type MessageDTO } from "@commune/shared";
@@ -315,10 +316,17 @@ export default function MessagesPage() {
         <h1 className="chat-title">Messages</h1>
         {conversations.isLoading && <RowsSkeleton count={6} />}
         {conversations.isError && <p className="error center">Could not load messages.</p>}
-        {conversations.data && list.length === 0 && (
-          <p className="muted center">
-            No conversations yet. Open someone's profile and tap <strong>Message</strong>.
-          </p>
+        {conversations.isSuccess && list.length === 0 && (
+          <EmptyState
+            icon="mail"
+            title="No conversations yet"
+            description="Visit someone's profile to start a conversation."
+            action={
+              <Link className="btn btn-outline" to="/explore">
+                Explore people
+              </Link>
+            }
+          />
         )}
         {list.map((c) => (
           <Link
