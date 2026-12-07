@@ -163,3 +163,20 @@ export function useUpdatePrivacy() {
     },
   });
 }
+
+/**
+ * The id of the first unread message in a conversation, for the "New messages"
+ * divider. `messages` are oldest first, as the thread shows them. When fewer
+ * messages are loaded than were unread, the first unread message is in an older
+ * page that has not been loaded yet, so there is no divider to show — unless no
+ * older page is left, in which case every loaded message is unread.
+ */
+export function getFirstUnreadMessageId(
+  messages: { id: string }[],
+  unreadCount: number,
+  hasOlderMessages: boolean,
+): string | null {
+  if (unreadCount <= 0 || messages.length === 0) return null;
+  if (messages.length >= unreadCount) return messages[messages.length - unreadCount]!.id;
+  return hasOlderMessages ? null : messages[0]!.id;
+}

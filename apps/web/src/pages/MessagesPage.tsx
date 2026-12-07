@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RowsSkeleton, ThreadSkeleton } from "../components/Skeleton";
 import EmptyState from "../components/EmptyState";
 import type { FormEvent, KeyboardEvent } from "react";
@@ -16,6 +16,7 @@ import {
   useStartChat,
   useThread,
 } from "../hooks/useMessages";
+import { getFirstUnreadMessageId } from "../hooks/useSocial";
 import { joinConversation, noteTyping, stopTyping, useRealtime } from "../lib/realtime";
 import { useAuth } from "../store/auth";
 
@@ -97,6 +98,19 @@ function Thread({ id }: { id: string }) {
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
 
+  const dividerRef = useRef<HTMLDivElement>(null);
+  const [showLatest, setShowLatest] = useState(false);
+  const [reducedMotion] = useState(
+    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+  );
+  const scrolledToUnreadRef = useRef(false);
+  // The unread count from the first load, remembered once: opening the thread marks
+  // it read on the server, so later refetches report zero.
+  const unreadAtOpenRef = useRef<number | null>(null);
+  if (unreadAtOpenRef.current === null && thread.data?.conversation) {
+    unreadAtOpenRef.current = thread.data.conversation.unread;
+  }
+  const firstUnreadIdRef = useRef<string | null>(null);
   // Live: join this conversation's room for typing and online status.
   useEffect(() => joinConversation(id), [id]);
   const otherId = thread.data?.conversation?.other.id;
@@ -118,6 +132,7 @@ function Thread({ id }: { id: string }) {
 
   // Stay at the bottom for new messages, unless the person scrolled up to read.
   useLayoutEffect(() => {
+    if (firstUnreadIdRef.current) return;
     if (stick.current) bottomRef.current?.scrollIntoView({ block: "end" });
   }, [messages.length, typing]);
 
@@ -150,10 +165,38 @@ function Thread({ id }: { id: string }) {
 
   const onScroll = () => {
     const el = listRef.current;
-    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (!el) return;
+    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    stick.current = atBottom;
+    setShowLatest(!atBottom);
+  };
+  const jumpToLatest = () => {
+    stick.current = true;
+    setShowLatest(false);
+    bottomRef.current?.scrollIntoView({
+      behavior: reducedMotion ? "auto" : "smooth",
+      block: "end",
+    });
   };
 
   const cursor = olderCursor === undefined ? (thread.data?.nextCursor ?? null) : olderCursor;
+  // Freeze the divider on the first unread message once it is in the loaded page.
+  const unreadCount = unreadAtOpenRef.current ?? 0;
+  if (firstUnreadIdRef.current === null && unreadCount > 0 && messages.length > 0) {
+    const candidate = getFirstUnreadMessageId(messages, unreadCount, Boolean(cursor));
+    if (candidate) firstUnreadIdRef.current = candidate;
+  }
+  const firstUnreadId = firstUnreadIdRef.current;
+  // Scroll to the first unread message once, when the divider appears.
+  useLayoutEffect(() => {
+    if (!firstUnreadId || scrolledToUnreadRef.current) return;
+    scrolledToUnreadRef.current = true;
+    stick.current = false;
+    dividerRef.current?.scrollIntoView({
+      behavior: reducedMotion ? "auto" : "smooth",
+      block: "start",
+    });
+  }, [firstUnreadId, reducedMotion]);
   const showOlder = async () => {
     if (!cursor) return;
     setLoadingOlder(true);
@@ -212,27 +255,48 @@ function Thread({ id }: { id: string }) {
           const mine = m.senderId === user?.id;
           const pending = m.id.startsWith(PENDING_PREFIX);
           return (
-            <div
-              key={m.id}
-              className={`bubble-row${mine ? " mine" : ""}${pending ? " pending" : ""}`}
-            >
-              <div className="bubble">
-                <span>{m.text}</span>
-                <time
-                  className="bubble-time"
-                  dateTime={m.createdAt}
-                  title={new Date(m.createdAt).toLocaleString()}
+            <Fragment key={m.id}>
+              {m.id === firstUnreadId && unreadCount > 0 && (
+                <div
+                  ref={dividerRef}
+                  role="status"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    margin: "12px 0",
+                    color: "var(--muted, #666)",
+                    fontSize: 12,
+                  }}
                 >
-                  {pending ? "Sending…" : timeAgo(m.createdAt)}
-                </time>
-                {mine &&
-                  m.id === lastMineId &&
-                  !pending &&
-                  thread.data?.conversation?.seenByOther && (
-                    <span className="bubble-seen">Seen</span>
-                  )}
+                  <span aria-hidden="true" style={{ flex: 1, borderTop: "1px solid var(--border, #ccc)" }} />
+                  <span>
+                    {unreadCount} new messages
+                  </span>
+                  <span aria-hidden="true" style={{ flex: 1, borderTop: "1px solid var(--border, #ccc)" }} />
+                </div>
+              )}
+              <div
+                className={`bubble-row${mine ? " mine" : ""}${pending ? " pending" : ""}`}
+              >
+                <div className="bubble">
+                  <span>{m.text}</span>
+                  <time
+                    className="bubble-time"
+                    dateTime={m.createdAt}
+                    title={new Date(m.createdAt).toLocaleString()}
+                  >
+                    {pending ? "Sending…" : timeAgo(m.createdAt)}
+                  </time>
+                  {mine &&
+                    m.id === lastMineId &&
+                    !pending &&
+                    thread.data?.conversation?.seenByOther && (
+                      <span className="bubble-seen">Seen</span>
+                    )}
+                </div>
               </div>
-            </div>
+            </Fragment>
           );
         })}
         {typing && (
@@ -245,6 +309,17 @@ function Thread({ id }: { id: string }) {
           </div>
         )}
         <div ref={bottomRef} />
+        {showLatest && (
+          <button
+            type="button"
+            className="btn"
+            style={{ position: "sticky", bottom: 12, alignSelf: "center", zIndex: 5 }}
+            onClick={jumpToLatest}
+            aria-label="Jump to latest message"
+          >
+            Latest ↓
+          </button>
+        )}
       </div>
 
       <Composer
