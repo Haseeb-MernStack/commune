@@ -67,7 +67,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!ai-blocked\\.html$|robots\\.txt$).*)",
+      "source": "/((?!ai-blocked\\.html$|robots\\.txt$|\\.well-known/security\\.txt$).*)",
       "has": [
         {
           "type": "header",
