@@ -38,6 +38,12 @@ async function connectionsHiddenFrom(
   return viewer?.role !== "admin";
 }
 
+// Only called for banned profiles, so normal profile views cost no extra query.
+async function isAdminViewer(viewerId: string): Promise<boolean> {
+    const viewer = await User.findById(viewerId).select("role").lean();
+    return viewer?.role === "admin";
+}
+
 async function buildProfile(user: Awaited<ReturnType<typeof findByUsername>>, viewerId: string) {
   const [followerCount, followingCount, postCount, follows, hidden, relation] = await Promise.all([
     Follow.countDocuments({ following: user._id }),
@@ -47,19 +53,22 @@ async function buildProfile(user: Awaited<ReturnType<typeof findByUsername>>, vi
     connectionsHiddenFrom(user, viewerId),
     Block.findOne({ blocker: viewerId, blocked: user._id }).select("kind").lean(),
   ]);
+  const isOwnProfile = user._id.toString() === viewerId;
+    const includeBanned = user.banned ? await isAdminViewer(viewerId) : false;
   return toProfileDTO(
     user,
     { followerCount, followingCount, postCount },
     Boolean(follows),
     hidden,
     relation?.kind ?? null,
+    { includeEmailVerified: isOwnProfile, includeBanned },
   );
 }
 
 export async function me(req: Request, res: Response) {
   const user = await User.findById(req.userId).lean();
   if (!user) throw notFound("User not found");
-  res.json(toPublicUser(user));
+    res.json(toPublicUser(user, { includeEmailVerified: true }));
 }
 
 /** GET /users/me/avatar-allowance: how many photo changes are left today. */
@@ -100,7 +109,7 @@ export async function updateMe(req: Request, res: Response) {
   if (existing.avatarUrl && existing.avatarUrl !== user.avatarUrl) {
     await deleteUploadIfUnused(existing.avatarUrl);
   }
-  res.json(toPublicUser(user));
+    res.json(toPublicUser(user, { includeEmailVerified: true }));
 }
 
 export async function getProfile(req: Request, res: Response) {
