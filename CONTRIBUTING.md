@@ -57,6 +57,8 @@ Pick an issue by its labels. Start with `good first issue`, comment on the issue
 - - Adding a model? Follow the [new-model checklist](docs/DATABASE.md#adding-a-new-model) in the database guide.
 - Pull request titles follow Conventional Commits (`feat: add hashtags`, `fix(api): stop duplicates`). They become the commit message and drive the changelog and version number; a check enforces it. See [docs/RELEASING.md](docs/RELEASING.md).
 
+- Read the [architecture decision records](docs/adr/README.md) before changing a boundary; a pull request that changes a boundary should add or update a record.
+
 ## Community
 
 Be kind and constructive. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). For help, see [SUPPORT.md](SUPPORT.md).
