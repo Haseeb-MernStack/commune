@@ -65,6 +65,13 @@ Dependabot titles follow the same format (`chore(deps): bump ...`, `ci(deps): bu
 `dependencies` label. Dependency bumps do not trigger a release by themselves; they appear in the next one only if
 they are `fix` or `feat`.
 
+## 6. Renew security.txt every year
+
+The `Expires` field in `apps/web/public/.well-known/security.txt` is valid for one year. When
+it is about to expire, set it one year ahead. The deploy check in
+`apps/web/scripts/check-deploy.mjs` fails the build once the field has expired, so renew it
+before then — a failed build is the reminder if you forget.
+
 ## Before the first release
 
 The first release pull request lists every conventional commit already in `main`. Commits that do not follow the

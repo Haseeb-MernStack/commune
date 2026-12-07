@@ -75,3 +75,35 @@ for (const file of readdirSync(stylesDir).filter((f) => f.endsWith(".css"))) {
     process.exit(1);
   }
 }
+
+// security.txt must exist and must not be expired, or researchers cannot reach us and the
+// deploy ships a stale contact. Fail the build so it gets renewed before it lapses.
+import { existsSync } from "node:fs";
+
+const securityTxt = new URL("../public/.well-known/security.txt", import.meta.url);
+if (!existsSync(securityTxt)) {
+  console.error(
+    "\napps/web/public/.well-known/security.txt is missing.\n" +
+      "Add it (see issue #607) and rebuild.\n",
+  );
+  process.exit(1);
+}
+const expiresLine = readFileSync(securityTxt, "utf8")
+  .split("\n")
+  .map((line) => line.trim())
+  .find((line) => line.toLowerCase().startsWith("expires:"));
+const expires = expiresLine ? new Date(expiresLine.slice("expires:".length).trim()) : null;
+if (!expires || Number.isNaN(expires.getTime())) {
+  console.error(
+    "\napps/web/public/.well-known/security.txt has no valid Expires field.\n" +
+      "Set it to one year from now (RFC 9116) and rebuild.\n",
+  );
+  process.exit(1);
+}
+if (expires <= new Date()) {
+  console.error(
+    `\napps/web/public/.well-known/security.txt expired on ${expires.toISOString()}.\n` +
+      "Renew the Expires field to one year from now (see docs/RELEASING.md) and rebuild.\n",
+  );
+  process.exit(1);
+}
