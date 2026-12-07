@@ -101,7 +101,7 @@ export default function PostPage() {
                 </Link>
                 <PlusBadge plus={c.author.plus} />
                 <span className="muted">
-                  · {isPendingComment(c) ? "Sending…" : timeAgo(c.createdAt)}
+                  · {isPendingComment(c) ? "Sending…" : (<time dateTime={c.createdAt} title={new Date(c.createdAt).toLocaleString()}>{timeAgo(c.createdAt)}</time>)}
                 </span>
                 {canDelete && confirmingId !== c.id && (
                   <button type="button" className="more-btn" onClick={() => setConfirmingId(c.id)}>
