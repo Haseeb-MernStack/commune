@@ -56,6 +56,7 @@ Pick an issue by its labels. Start with `good first issue`, comment on the issue
 - Controllers stay thin; business logic goes in `apps/api/src/services`.
 - - Adding a model? Follow the [new-model checklist](docs/DATABASE.md#adding-a-new-model) in the database guide.
 - Pull request titles follow Conventional Commits (`feat: add hashtags`, `fix(api): stop duplicates`). They become the commit message and drive the changelog and version number; a check enforces it. See [docs/RELEASING.md](docs/RELEASING.md).
+- If you add, remove, or update a dependency in any `package.json`, commit the updated `package-lock.json` — CI uses `npm ci` and fails if they disagree.
 
 ## Community
 
