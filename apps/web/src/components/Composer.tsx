@@ -13,6 +13,7 @@ import {
 } from "@commune/shared";
 import { useAuth } from "../store/auth";
 import Avatar from "./Avatar";
+import EmojiPicker from "./EmojiPicker";
 import Icon from "./Icon";
 
 export default function Composer({ communitySlug }: { communitySlug?: string }) {
@@ -39,6 +40,10 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const [price, setPrice] = useState("5");
   const [premium, setPremium] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const emojiButtonRef = useRef<HTMLButtonElement>(null);
+  const pickerWrapRef = useRef<HTMLSpanElement>(null);
+  const [emojiOpen, setEmojiOpen] = useState(false);
   const create = useCreatePost();
   const upload = useUploadImage("post");
 
@@ -49,6 +54,39 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
     },
     [preview],
   );
+
+  // Close the emoji picker on Escape or a click outside it.
+  useEffect(() => {
+    if (!emojiOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setEmojiOpen(false);
+        emojiButtonRef.current?.focus();
+      }
+    };
+    const onPointerDown = (e: MouseEvent) => {
+      if (pickerWrapRef.current && !pickerWrapRef.current.contains(e.target as Node)) setEmojiOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("mousedown", onPointerDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onPointerDown);
+    };
+  }, [emojiOpen]);
+
+  const insertEmoji = (emoji: string) => {
+    const textarea = textareaRef.current;
+    const start = textarea?.selectionStart ?? content.length;
+    const end = textarea?.selectionEnd ?? content.length;
+    const next = `${content.slice(0, start)}${emoji}${content.slice(end)}`.slice(0, MAX);
+    setContent(next);
+    const cursor = start + emoji.length;
+    requestAnimationFrame(() => {
+      textarea?.focus();
+      textarea?.setSelectionRange(cursor, cursor);
+    });
+  };
 
   /** Used by the file picker, paste and drag-and-drop. */
   const handleFile = (file: File) => {
@@ -160,6 +198,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       <div className="composer-row">
         {user && <Avatar username={user.username} url={user.avatarUrl} size={42} />}
         <textarea
+          ref={textareaRef}
           value={content}
           onChange={(e) => setContent(e.target.value)}
           placeholder={
@@ -252,6 +291,20 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           >
             <Icon name="image" size={20} /> Photo
           </button>
+          <span ref={pickerWrapRef} style={{ position: "relative", display: "inline-flex" }}>
+            <button
+              type="button"
+              ref={emojiButtonRef}
+              className="btn btn-ghost"
+              aria-label="Add emoji"
+              aria-expanded={emojiOpen}
+              aria-haspopup="dialog"
+              onClick={() => setEmojiOpen((v) => !v)}
+            >
+              <Icon name="smile" size={20} />
+            </button>
+            {emojiOpen && <EmojiPicker onSelect={insertEmoji} />}
+          </span>
           <label className="row paid-toggle">
             <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} />
             Paid
