@@ -20,3 +20,12 @@ updates:
     labels: [dependencies]
     commit-message:
       prefix: "ci(deps)"
+    # The CodeQL actions (init, analyze, upload-sarif) must always use the
+    # same version, so they are grouped into a single pull request — separate
+    # bumps fail the CodeQL check and have to be redone by hand.
+    groups:
+      codeql:
+        patterns: ["github/codeql-action*"]
+      actions:
+        patterns: ["*"]
+        exclude-patterns: ["github/codeql-action*"]
