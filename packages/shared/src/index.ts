@@ -87,6 +87,16 @@ export const PLUS_POST_LENGTH = 2000;
 /** Pixel size of an attached image, measured in the browser so feeds can reserve its space. */
 export const imageDimensionSchema = z.number().int().min(1).max(20000);
 
+/** Most characters an image description may have. */
+export const IMAGE_ALT_LENGTH = 300;
+
+/** What an image shows, for screen readers. Trimmed; blank means no description (null). */
+export const imageAltSchema = z
+  .string()
+  .trim()
+  .max(IMAGE_ALT_LENGTH, `Keep the image description under ${IMAGE_ALT_LENGTH} characters`)
+  .transform((v) => (v === "" ? null : v));
+
 export const createPostSchema = z
   .object({
     // For a paid post this is the free teaser everyone can see. The 500 limit for free
@@ -95,6 +105,7 @@ export const createPostSchema = z
     imageUrl: uploadUrlSchema.nullish(),
     imageWidth: imageDimensionSchema.nullish(),
     imageHeight: imageDimensionSchema.nullish(),
+    imageAlt: imageAltSchema.nullish(),
     // Setting a price makes the post paid: premiumContent is shown only after purchase.
     // Slug of a community the author belongs to; the post then appears in that community.
     community: communitySlugSchema.nullish(),
@@ -264,6 +275,8 @@ export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 /** Editing a post changes its text only: the image, the price and any paid content stay as they were. */
 export const updatePostSchema = z.object({
   content: z.string().trim().max(PLUS_POST_LENGTH),
+  // Left out: the description stays as it is. Blank or null: removed.
+  imageAlt: imageAltSchema.nullish(),
 });
 
 export type UpdatePostInput = z.infer<typeof updatePostSchema>;
@@ -312,6 +325,8 @@ export interface PostDTO {
   /** Size of the image in pixels when it was measured on upload; older posts have none. */
   imageWidth?: number | null;
   imageHeight?: number | null;
+  /** The author's description of the image, for screen readers; null when not given. */
+  imageAlt?: string | null;
   author: AuthorDTO;
   likeCount: number;
   commentCount: number;

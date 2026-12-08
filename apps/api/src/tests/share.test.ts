@@ -48,6 +48,25 @@ describe("GET /api/share/post/:id", () => {
     expect(res.text).toContain("Hello &lt;b&gt;world&lt;/b&gt;");
     expect(res.text).not.toContain("<b>world</b>");
     expect(res.text).toContain("og:image");
+    expect(res.text).not.toContain("og:image:alt");
+  });
+
+  it("describes the image with the author's alt text", async () => {
+    vi.spyOn(Post, "findById").mockReturnValue(
+      postChain({
+        content: "Sunset",
+        imageUrl: "https://res.cloudinary.com/x/sunset.jpg",
+        imageAlt: 'A red "sky" over <the> sea',
+        priceCents: null,
+        author: { username: "sam" },
+      }) as never,
+    );
+    const res = await request(app).get(`/api/share/post/${id}`);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(
+      'property="og:image:alt" content="A red &quot;sky&quot; over &lt;the&gt; sea"',
+    );
+    expect(res.text).toContain('name="twitter:image:alt"');
   });
 
   it("never reveals the text of a paid post", async () => {
@@ -55,6 +74,7 @@ describe("GET /api/share/post/:id", () => {
       postChain({
         content: "secret teaser",
         imageUrl: "https://res.cloudinary.com/x/secret.jpg",
+        imageAlt: "secret picture",
         priceCents: 500,
         author: { username: "sam" },
       }) as never,

@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import { describe, expect, it } from "vitest";
-import { createPostSchema } from "@commune/shared";
+import { createPostSchema, updatePostSchema } from "@commune/shared";
 import { toPostDTO, type PopulatedPost } from "../utils/serializers.js";
 
 const POST_ID = "507f1f77bcf86cd799439012";
@@ -126,5 +126,29 @@ describe("createPostSchema image size", () => {
         createPostSchema.safeParse({ content: "", imageUrl, imageWidth, imageHeight: 900 }).success,
       ).toBe(false);
     }
+  });
+});
+
+describe("image description (#343)", () => {
+  const imageUrl = "/uploads/0123456789abcdef0123456789abcdef.jpg";
+
+  it("returns the description with the image, and never without one", () => {
+    expect(toPostDTO(makePost({ imageUrl, imageAlt: "A cat" }), false, false).imageAlt).toBe(
+      "A cat",
+    );
+    expect(toPostDTO(makePost({ imageUrl }), false, false).imageAlt).toBeNull();
+    expect(
+      toPostDTO(makePost({ imageUrl: null, imageAlt: "A cat" }), false, false).imageAlt,
+    ).toBeNull();
+  });
+
+  it("trims it, turns blank into none and caps its length", () => {
+    const parse = (imageAlt: unknown) =>
+      createPostSchema.safeParse({ content: "", imageUrl, imageAlt });
+    expect(parse("  A cat  ").data?.imageAlt).toBe("A cat");
+    expect(parse("   ").data?.imageAlt).toBeNull();
+    expect(parse("x".repeat(300)).success).toBe(true);
+    expect(parse("x".repeat(301)).success).toBe(false);
+    expect(updatePostSchema.parse({ content: "hi" }).imageAlt).toBeUndefined();
   });
 });

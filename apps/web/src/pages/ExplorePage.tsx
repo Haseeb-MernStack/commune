@@ -102,7 +102,7 @@ export default function ExplorePage() {
                 <img
                   className="post-image"
                   src={assetUrl(post.imageUrl)}
-                  alt={`Post by @${post.author.username}`}
+                  alt={post.imageAlt || `Post by @${post.author.username}`}
                   loading="lazy"
                 />
               )}

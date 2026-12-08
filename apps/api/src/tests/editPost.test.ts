@@ -134,4 +134,31 @@ describe("PATCH /api/posts/:id", () => {
     expect(res.status).toBe(200);
     expect(update).not.toHaveBeenCalled();
   });
+
+  it("saves a new image description without marking the post as edited (#343)", async () => {
+    mockAccount();
+    mockStoredPost(ME, "old text", "/uploads/0123456789abcdef0123456789abcdef.jpg");
+    const update = vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
+    const res = await call(app, "patch", `/api/posts/${POST_ID}`, token).send({
+      content: "old text",
+      imageAlt: "  A red bicycle against a wall  ",
+    });
+    expect(res.status).toBe(200);
+    expect(update).toHaveBeenCalledWith(
+      { _id: POST_ID },
+      { $set: { imageAlt: "A red bicycle against a wall" } },
+    );
+  });
+
+  it("ignores an image description on a post without an image (#343)", async () => {
+    mockAccount();
+    mockStoredPost(ME);
+    const update = vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
+    const res = await call(app, "patch", `/api/posts/${POST_ID}`, token).send({
+      content: "old text",
+      imageAlt: "Something",
+    });
+    expect(res.status).toBe(200);
+    expect(update).not.toHaveBeenCalled();
+  });
 });

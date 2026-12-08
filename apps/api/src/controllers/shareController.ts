@@ -41,6 +41,8 @@ interface Preview {
   title: string;
   description: string;
   image: string;
+  /** Alt text for the image, when the author wrote one. */
+  imageAlt?: string | null;
   path: string;
   card: "summary" | "summary_large_image";
 }
@@ -49,6 +51,7 @@ export function renderPreview(p: Preview): string {
   const url = env.CLIENT_ORIGIN + p.path;
   const title = esc(p.title);
   const desc = esc(p.description);
+  const alt = p.imageAlt ? esc(p.imageAlt) : null;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -62,11 +65,21 @@ export function renderPreview(p: Preview): string {
 <meta property="og:description" content="${desc}" />
 <meta property="og:url" content="${esc(url)}" />
 <meta property="og:image" content="${esc(p.image)}" />
-<meta name="twitter:card" content="${p.card}" />
+${
+  alt
+    ? `<meta property="og:image:alt" content="${alt}" />
+`
+    : ""
+}<meta name="twitter:card" content="${p.card}" />
 <meta name="twitter:title" content="${title}" />
 <meta name="twitter:description" content="${desc}" />
 <meta name="twitter:image" content="${esc(p.image)}" />
-</head>
+${
+  alt
+    ? `<meta name="twitter:image:alt" content="${alt}" />
+`
+    : ""
+}</head>
 <body><p><a href="${esc(url)}">${title}</a></p></body>
 </html>`;
 }
@@ -92,11 +105,12 @@ export async function postPreview(req: Request, res: Response) {
   if (!mongoose.isValidObjectId(id)) return send(res, 404, renderPreview(generic));
 
   const post = await Post.findById(id)
-    .select("content imageUrl priceCents author")
+    .select("content imageUrl imageAlt priceCents author")
     .populate("author", "username banned")
     .lean<{
       content: string;
       imageUrl: string | null;
+      imageAlt?: string | null;
       priceCents: number | null;
       author: { username: string; banned?: boolean } | null;
     }>();
@@ -124,6 +138,7 @@ export async function postPreview(req: Request, res: Response) {
       title: `${name} on ${SITE}`,
       description: clip(post.content, 200) || `A post by ${name} on ${SITE}.`,
       image: absolute(post.imageUrl),
+      imageAlt: post.imageUrl ? post.imageAlt : null,
       path,
       card: post.imageUrl ? "summary_large_image" : "summary",
     }),

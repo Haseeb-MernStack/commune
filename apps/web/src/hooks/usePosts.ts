@@ -122,12 +122,16 @@ export function useToggleLike() {
 export function useUpdatePost() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, content }: { id: string; content: string }) =>
-      api<PostDTO>(`/posts/${id}`, { method: "PATCH", body: { content } }),
+    mutationFn: ({ id, content, imageAlt }: { id: string; content: string; imageAlt?: string }) =>
+      api<PostDTO>(`/posts/${id}`, {
+        method: "PATCH",
+        body: imageAlt === undefined ? { content } : { content, imageAlt },
+      }),
     onSuccess: (fresh) =>
       patchPost(qc, fresh.id, (post) => ({
         ...post,
         content: fresh.content,
+        imageAlt: fresh.imageAlt,
         editedAt: fresh.editedAt,
       })),
   });

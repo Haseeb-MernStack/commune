@@ -115,6 +115,7 @@ export async function buildDataExport(userId: string) {
       content: p.content,
       premiumContent: p.premiumContent ?? null,
       imageUrl: p.imageUrl ?? null,
+      imageAlt: p.imageAlt ?? null,
       priceCents: p.priceCents ?? null,
       community: nested(p.community, "slug"),
       createdAt: iso(p.createdAt),
