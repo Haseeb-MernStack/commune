@@ -54,18 +54,29 @@ function takeEarly(path: string): Promise<Response> | undefined {
   return hit;
 }
 
+/**
+ * True only when the server itself said the session is over (the refresh answered 401 or 403).
+ * A network failure or a server error leaves it false: the session may still be valid, so those
+ * must never sign anyone out.
+ */
+let lastRefreshEndedSession = false;
+
 async function refreshSession(): Promise<AuthResponse | null> {
   refreshing ??= (
     takeEarly("/auth/refresh") ??
     fetch(`${BASE}/auth/refresh`, { method: "POST", credentials: "include" })
   )
     .then(async (res) => {
+      lastRefreshEndedSession = res.status === 401 || res.status === 403;
       if (!res.ok) return null;
       const data = (await res.json()) as AuthResponse;
       accessToken = data.accessToken;
       return data;
     })
-    .catch(() => null)
+    .catch(() => {
+      lastRefreshEndedSession = false;
+      return null;
+    })
     .finally(() => {
       refreshing = null;
     });
@@ -143,8 +154,9 @@ export async function api<T>(
     const wasSignedIn = accessToken !== null;
     if (await refresh()) return api<T>(path, options, false);
     // The session ended elsewhere (expired, revoked, signed out in another browser): sign out here
-    // too, so this tab does not keep showing the account's data.
-    if (wasSignedIn) {
+    // too, so this tab does not keep showing the account's data. Only when the server said so: an
+    // unreachable server (offline, a deploy) is not a reason to drop a session that may be valid.
+    if (wasSignedIn && lastRefreshEndedSession) {
       accessToken = null;
       sessionExpiredListeners.forEach((l) => l());
     }
