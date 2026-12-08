@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { loginSchema, registerSchema } from "@commune/shared";
+import { useCapsLock } from "../hooks/useCapsLock";
 import { evaluatePasswordStrength } from "../lib/passwordStrength";
 import { useAuth } from "../store/auth";
 import GoogleButton, { GOOGLE_CLIENT_ID } from "./GoogleButton";
@@ -14,6 +15,9 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+
+  const password = useCapsLock();
+  const confirm = useCapsLock();
 
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -98,6 +102,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
+            enterKeyHint="next"
             maxLength={24}
             aria-describedby="username-hint"
           />
@@ -112,9 +117,12 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
           type="email"
           value={fields.email}
           onChange={set("email")}
+          inputMode="email"
           autoComplete="email"
           autoCapitalize="none"
+          autoCorrect="off"
           spellCheck={false}
+          enterKeyHint="next"
         />
       </label>
       <label>
@@ -125,6 +133,13 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
             value={fields.password}
             onChange={set("password")}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            // Logging in submits from here; signing up still has the confirmation to fill.
+            enterKeyHint={mode === "login" ? "go" : "next"}
+            {...password.capsLockHandlers}
+            onBlur={password.clearCapsLock}
             aria-describedby={mode === "register" ? "password-hint" : undefined}
           />
           <button
@@ -136,6 +151,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
             {showPassword ? "Hide" : "Show"}
           </button>
         </span>
+        <CapsLockHint on={password.capsLock} />
         {mode === "register" && (
           <>
             <small id="password-hint" className="muted field-hint">
@@ -169,8 +185,16 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
                 setConfirmPassword(e.target.value);
                 setConfirmTouched(true);
               }}
-              onBlur={() => setConfirmTouched(true)}
+              onBlur={() => {
+                setConfirmTouched(true);
+                confirm.clearCapsLock();
+              }}
+              {...confirm.capsLockHandlers}
               autoComplete="new-password"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
               aria-invalid={Boolean(confirmError)}
               aria-describedby={confirmError ? "confirm-password-error" : undefined}
             />
@@ -183,6 +207,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
               {showConfirmPassword ? "Hide" : "Show"}
             </button>
           </span>
+          <CapsLockHint on={confirm.capsLock} />
           <span aria-live="polite">
             {confirmError && (
               <small id="confirm-password-error" className="error field-hint">
@@ -233,5 +258,15 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
         )}
       </p>
     </form>
+  );
+}
+
+/** A polite "Caps Lock is on" line under a password field, only while it is true. */
+function CapsLockHint({ on }: { on: boolean }) {
+  if (!on) return null;
+  return (
+    <small role="status" className="muted field-hint">
+      Caps Lock is on
+    </small>
   );
 }

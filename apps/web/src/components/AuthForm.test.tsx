@@ -1,5 +1,5 @@
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import AuthForm from "./AuthForm";
@@ -352,5 +352,37 @@ describe("AuthForm in register mode", () => {
       "Email or username is already taken",
     );
     expect(h.navigate).not.toHaveBeenCalled();
+  });
+});
+
+describe("AuthForm on phones (#623)", () => {
+  it("asks for the right keyboard and Enter key on each field", () => {
+    renderForm("register");
+    expect(ui.username()).toHaveAttribute("enterkeyhint", "next");
+    expect(ui.email()).toHaveAttribute("inputmode", "email");
+    expect(ui.email()).toHaveAttribute("enterkeyhint", "next");
+    expect(ui.email()).toHaveAttribute("autocapitalize", "none");
+    expect(ui.password()).toHaveAttribute("enterkeyhint", "next");
+    expect(ui.password()).toHaveAttribute("autocapitalize", "none");
+    expect(ui.confirmPassword()).toHaveAttribute("enterkeyhint", "go");
+  });
+
+  it("submits from the password field when logging in", () => {
+    renderForm("login");
+    expect(ui.password()).toHaveAttribute("enterkeyhint", "go");
+    expect(ui.password()).toHaveAttribute("autocomplete", "current-password");
+  });
+
+  it("says Caps Lock is on while typing a password with it, and stops on blur", () => {
+    renderForm("register");
+    expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument();
+    fireEvent.keyUp(ui.password(), { key: "A", modifierCapsLock: true });
+    expect(screen.getByRole("status")).toHaveTextContent("Caps Lock is on");
+    fireEvent.keyUp(ui.password(), { key: "a", modifierCapsLock: false });
+    expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument();
+    fireEvent.keyUp(ui.confirmPassword(), { key: "A", modifierCapsLock: true });
+    expect(screen.getAllByText("Caps Lock is on")).toHaveLength(1);
+    fireEvent.blur(ui.confirmPassword());
+    expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument();
   });
 });
