@@ -34,6 +34,12 @@ Commune is an npm-workspaces monorepo with three packages:
 - `apps/api`: Express + Mongoose REST API.
 - `apps/web`: React + Vite single-page app.
 
+## Decisions
+
+The reasoning behind the decisions that shape this project is written down in
+[architecture decision records](adr/README.md). Read them before changing a
+boundary.
+
 ## Auth flow
 
 1. `POST /api/auth/register` or `/login` returns `{ user, accessToken }` and sets an

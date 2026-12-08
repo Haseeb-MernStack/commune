@@ -58,6 +58,8 @@ Pick an issue by its labels. Start with `good first issue`, comment on the issue
 - Pull request titles follow Conventional Commits (`feat: add hashtags`, `fix(api): stop duplicates`). They become the commit message and drive the changelog and version number; a check enforces it. See [docs/RELEASING.md](docs/RELEASING.md).
 - If you add, remove, or update a dependency in any `package.json`, commit the updated `package-lock.json` — CI uses `npm ci` and fails if they disagree.
 
+- Read the [architecture decision records](docs/adr/README.md) before changing a boundary; a pull request that changes a boundary should add or update a record.
+
 ## Community
 
 Be kind and constructive. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). For help, see [SUPPORT.md](SUPPORT.md).

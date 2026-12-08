@@ -23,5 +23,6 @@
 - [ ] Tests added or updated for backend logic
 - [ ] Docs updated if behaviour or environment variables changed
 - [ ] Anything that needs an action after deploy (new environment variable, database change) is written here:
+- [ ] Does this need an ADR? (see docs/adr/ — only when the change moves a boundary)
 
 <!-- Screenshots or notes -->
