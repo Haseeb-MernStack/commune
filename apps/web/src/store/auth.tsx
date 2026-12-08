@@ -11,7 +11,15 @@ import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { AuthResponse, LoginInput, PublicUser, RegisterInput } from "@commune/shared";
 import { releasePushOnLogout } from "../lib/push";
-import { api, bootSession, readSessionHint, setAccessToken, writeSessionHint } from "../lib/api";
+import {
+  api,
+  bootSession,
+  onSessionExpired,
+  readSessionHint,
+  setAccessToken,
+  writeSessionHint,
+} from "../lib/api";
+import { resetClientState } from "../lib/clientState";
 
 // The last known profile, shown instantly on the next visit while the session is re-checked.
 const USER_KEY = "commune_user";
@@ -65,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nextId = next?.id ?? null;
       if (cacheOwner.current !== null && cacheOwner.current !== nextId) {
         // Signed out, session ended, or a different person signed in on this browser tab.
-        queryClient.clear();
+        resetClientState(queryClient);
       }
       cacheOwner.current = nextId;
       cacheUser(next);
@@ -91,6 +99,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       alive = false;
     };
   }, [setUser]);
+
+  // A request found the session over and could not renew it: sign out this tab.
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        if (cacheOwner.current === null) return;
+        writeSessionHint("0");
+        setUser(null);
+      }),
+    [setUser],
+  );
 
   // Signing out in one tab signs out every tab, so a forgotten tab never stays logged in.
   useEffect(() => {

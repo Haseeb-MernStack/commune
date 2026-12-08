@@ -54,18 +54,29 @@ function takeEarly(path: string): Promise<Response> | undefined {
   return hit;
 }
 
+/**
+ * True only when the server itself said the session is over (the refresh answered 401 or 403).
+ * A network failure or a server error leaves it false: the session may still be valid, so those
+ * must never sign anyone out.
+ */
+let lastRefreshEndedSession = false;
+
 async function refreshSession(): Promise<AuthResponse | null> {
   refreshing ??= (
     takeEarly("/auth/refresh") ??
     fetch(`${BASE}/auth/refresh`, { method: "POST", credentials: "include" })
   )
     .then(async (res) => {
+      lastRefreshEndedSession = res.status === 401 || res.status === 403;
       if (!res.ok) return null;
       const data = (await res.json()) as AuthResponse;
       accessToken = data.accessToken;
       return data;
     })
-    .catch(() => null)
+    .catch(() => {
+      lastRefreshEndedSession = false;
+      return null;
+    })
     .finally(() => {
       refreshing = null;
     });
@@ -74,6 +85,13 @@ async function refreshSession(): Promise<AuthResponse | null> {
 
 async function refresh(): Promise<boolean> {
   return (await refreshSession()) !== null;
+}
+
+/** Called when a signed-in request finds the session over and it cannot be renewed. */
+const sessionExpiredListeners = new Set<() => void>();
+export function onSessionExpired(listener: () => void): () => void {
+  sessionExpiredListeners.add(listener);
+  return () => sessionExpiredListeners.delete(listener);
 }
 
 // Starts at page load (not after React renders) unless this browser is a known guest.
@@ -133,7 +151,15 @@ export async function api<T>(
   const res = earlyRes?.ok ? earlyRes : await send();
 
   if (res.status === 401 && retry && !path.startsWith("/auth/")) {
+    const wasSignedIn = accessToken !== null;
     if (await refresh()) return api<T>(path, options, false);
+    // The session ended elsewhere (expired, revoked, signed out in another browser): sign out here
+    // too, so this tab does not keep showing the account's data. Only when the server said so: an
+    // unreachable server (offline, a deploy) is not a reason to drop a session that may be valid.
+    if (wasSignedIn && lastRefreshEndedSession) {
+      accessToken = null;
+      sessionExpiredListeners.forEach((l) => l());
+    }
   }
 
   if (!res.ok) {
