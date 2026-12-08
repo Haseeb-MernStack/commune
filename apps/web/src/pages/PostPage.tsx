@@ -15,6 +15,7 @@ import {
   useDeleteComment,
   usePost,
 } from "../hooks/usePosts";
+import { usePageTitle } from "../lib/pageTitle";
 import { useAuth } from "../store/auth";
 
 export default function PostPage() {
@@ -24,6 +25,8 @@ export default function PostPage() {
   const justPaid = params.get("unlocked") === "1";
   const post = usePost(id, justPaid);
   useTrackView(id);
+  // Only the author's name: the text of a post, paid or not, never goes in the tab.
+  usePageTitle(post.data ? `Post by @${post.data.author.username}` : null);
   const comments = useComments(id);
   const { user } = useAuth();
   const add = useAddComment(
