@@ -357,7 +357,7 @@ describe("AuthForm in register mode", () => {
 
 describe("AuthForm on phones (#623)", () => {
   it("asks for the right keyboard and Enter key on each field", () => {
-    renderForm("register");
+    renderForm("register", "/register");
     expect(ui.username()).toHaveAttribute("enterkeyhint", "next");
     expect(ui.email()).toHaveAttribute("inputmode", "email");
     expect(ui.email()).toHaveAttribute("enterkeyhint", "next");
@@ -368,13 +368,13 @@ describe("AuthForm on phones (#623)", () => {
   });
 
   it("submits from the password field when logging in", () => {
-    renderForm("login");
+    renderForm("login", "/login");
     expect(ui.password()).toHaveAttribute("enterkeyhint", "go");
     expect(ui.password()).toHaveAttribute("autocomplete", "current-password");
   });
 
   it("says Caps Lock is on while typing a password with it, and stops on blur", () => {
-    renderForm("register");
+    renderForm("register", "/register");
     expect(screen.queryByText("Caps Lock is on")).not.toBeInTheDocument();
     fireEvent.keyUp(ui.password(), { key: "A", modifierCapsLock: true });
     expect(screen.getByRole("status")).toHaveTextContent("Caps Lock is on");
