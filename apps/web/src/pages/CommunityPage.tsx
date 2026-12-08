@@ -3,12 +3,14 @@ import { CardsSkeleton } from "../components/Skeleton";
 import Composer from "../components/Composer";
 import PostList from "../components/PostList";
 import { useCommunity, useCommunityPosts, useMembership } from "../hooks/useCommunities";
+import { usePageTitle } from "../lib/pageTitle";
 
 export default function CommunityPage() {
   const { slug = "" } = useParams();
   const community = useCommunity(slug);
   const posts = useCommunityPosts(slug);
   const { join, leave } = useMembership(slug);
+  usePageTitle(community.data?.name);
 
   if (community.isLoading) return <CardsSkeleton count={2} />;
   if (community.isError || !community.data) {

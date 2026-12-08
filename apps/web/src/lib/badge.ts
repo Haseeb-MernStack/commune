@@ -13,6 +13,11 @@ export function setBaseTitle(title: string): void {
   document.title = prefix() + baseTitle;
 }
 
+/** The page's own title, as last set with `setBaseTitle`. */
+export function getBaseTitle(): string {
+  return baseTitle;
+}
+
 export function setBadgeCount(next: number): void {
   const n = Number.isFinite(next) ? Math.max(0, Math.floor(next)) : 0;
   if (n === count) return;
