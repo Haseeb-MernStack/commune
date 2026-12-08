@@ -40,7 +40,7 @@ jobs:
             sleep 2
           done
           echo "MongoDB did not start" && exit 1
-      - run: npm install
+      - run: npm ci
       - run: npx playwright install --with-deps chromium
       - run: npx playwright test
         env:
