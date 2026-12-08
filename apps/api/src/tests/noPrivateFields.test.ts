@@ -195,7 +195,9 @@ describe("GET /api/search/users", () => {
 
 describe("GET /api/search/posts", () => {
   it("never returns private fields from post search", async () => {
-    vi.spyOn(Post, "find").mockReturnValue(queryChain([makePost()]) as never);
+    vi.spyOn(Post, "aggregate").mockResolvedValue([{ ...makePost(), score: 1.5 }] as never);
+    vi.spyOn(Post, "populate").mockImplementation(((rows: unknown) =>
+      Promise.resolve(rows)) as never);
     mockPostReads();
 
     const res = await request(app).get("/api/search/posts?q=hello").set(auth);

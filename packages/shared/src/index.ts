@@ -129,7 +129,8 @@ export const createPostSchema = z
 export const SEARCH_PAGE_SIZE = 20;
 export const searchQuerySchema = z.object({
   q: z.string().trim().min(2, "Type at least 2 characters").max(50),
-  page: z.coerce.number().int().min(1).max(10).default(1),
+  // Opaque position returned as `nextCursor`; the API checks it and caps the depth.
+  cursor: z.string().max(200).optional(),
 });
 
 export const createCommentSchema = z.object({

@@ -9,6 +9,7 @@ import { Post } from "../models/Post.js";
 import { Purchase } from "../models/Purchase.js";
 import { User } from "../models/User.js";
 import { escapeRegex } from "../utils/regex.js";
+import { SEARCH_MAX_PAGES, encodeCursor } from "../utils/searchCursor.js";
 import { signAccessToken } from "../utils/tokens.js";
 
 const app = createApp();
@@ -37,11 +38,15 @@ describe("escapeRegex", () => {
 });
 
 describe("searchQuerySchema", () => {
-  it("trims, requires 2+ characters and bounds the page", () => {
-    expect(searchQuerySchema.parse({ q: "  sam  " })).toEqual({ q: "sam", page: 1 });
+  it("trims, requires 2+ characters and bounds the cursor", () => {
+    expect(searchQuerySchema.parse({ q: "  sam  " })).toEqual({ q: "sam" });
+    expect(searchQuerySchema.parse({ q: "sam", cursor: "abc" })).toEqual({
+      q: "sam",
+      cursor: "abc",
+    });
     expect(searchQuerySchema.safeParse({ q: "a" }).success).toBe(false);
     expect(searchQuerySchema.safeParse({ q: "x".repeat(51) }).success).toBe(false);
-    expect(searchQuerySchema.safeParse({ q: "sam", page: "11" }).success).toBe(false);
+    expect(searchQuerySchema.safeParse({ q: "sam", cursor: "x".repeat(201) }).success).toBe(false);
   });
 });
 
@@ -88,7 +93,40 @@ describe("GET /api/search/users", () => {
     vi.spyOn(User, "find").mockReturnValue(queryChain(rows) as never);
     const res = await request(app).get("/api/search/users?q=sam").set(auth);
     expect(res.body.items).toHaveLength(20);
-    expect(res.body.nextCursor).toBe("2");
+    expect(res.body.nextCursor).toEqual(expect.any(String));
+  });
+
+  it("starts the next page after the last name, without skip", async () => {
+    const chain = queryChain([]);
+    const find = vi.spyOn(User, "find").mockReturnValue(chain as never);
+    const cursor = encodeCursor({ username: "sam19", depth: 1 });
+
+    const res = await request(app).get(`/api/search/users?q=sam&cursor=${cursor}`).set(auth);
+
+    expect(res.status).toBe(200);
+    expect(find).toHaveBeenCalledWith({
+      username: { $regex: "^sam", $options: "i", $gt: "sam19" },
+      banned: { $ne: true },
+    });
+    expect(chain.skip).not.toHaveBeenCalled();
+  });
+
+  it("rejects a cursor it did not make, and stops at the maximum depth", async () => {
+    const bad = await request(app).get("/api/search/users?q=sam&cursor=not-a-cursor").set(auth);
+    expect(bad.status).toBe(400);
+
+    const tooDeep = encodeCursor({ username: "sam", depth: SEARCH_MAX_PAGES });
+    const res = await request(app).get(`/api/search/users?q=sam&cursor=${tooDeep}`).set(auth);
+    expect(res.status).toBe(400);
+
+    const rows = Array.from({ length: 21 }, (_, i) => ({
+      _id: new mongoose.Types.ObjectId(),
+      username: `sam${i}`,
+    }));
+    vi.spyOn(User, "find").mockReturnValue(queryChain(rows) as never);
+    const lastAllowed = encodeCursor({ username: "sa", depth: SEARCH_MAX_PAGES - 1 });
+    const last = await request(app).get(`/api/search/users?q=sam&cursor=${lastAllowed}`).set(auth);
+    expect(last.body.nextCursor).toBeNull();
   });
 });
 
@@ -111,19 +149,72 @@ describe("GET /api/search/posts", () => {
       priceCents: 500,
       premiumContent: "TOP SECRET TEXT",
     };
-    const find = vi.spyOn(Post, "find").mockReturnValue(queryChain([free, paid]) as never);
+    const aggregate = vi.spyOn(Post, "aggregate").mockResolvedValue([
+      { ...free, score: 2 },
+      { ...paid, score: 1 },
+    ] as never);
+    vi.spyOn(Post, "populate").mockImplementation(((rows: unknown) =>
+      Promise.resolve(rows)) as never);
     vi.spyOn(Like, "find").mockReturnValue(queryChain([]) as never);
     vi.spyOn(Bookmark, "find").mockReturnValue(queryChain([]) as never);
     vi.spyOn(Purchase, "find").mockReturnValue(queryChain([]) as never);
 
     const res = await request(app).get("/api/search/posts?q=hello").set(auth);
     expect(res.status).toBe(200);
-    expect(find).toHaveBeenCalledWith(
-      { $text: { $search: "hello" } },
-      { score: { $meta: "textScore" }, premiumContent: 0 },
-    );
+    const pipeline = aggregate.mock.calls[0]![0] as unknown as Record<string, unknown>[];
+    expect(pipeline[0]).toEqual({ $match: { $text: { $search: "hello" } } });
+    expect(pipeline).toContainEqual({ $sort: { score: -1, _id: -1 } });
+    expect(pipeline).toContainEqual({ $project: { premiumContent: 0 } });
+    expect(JSON.stringify(pipeline)).not.toContain("$skip");
     expect(res.body.items).toHaveLength(2);
     expect(JSON.stringify(res.body)).not.toContain("TOP SECRET TEXT");
     expect(res.body.items[1].locked).toBe(true);
+  });
+});
+
+describe("GET /api/search/posts paging", () => {
+  const author = { _id: new mongoose.Types.ObjectId(), username: "sam", avatarUrl: null };
+  const post = (score: number) => ({
+    _id: new mongoose.Types.ObjectId(),
+    content: `hello ${score}`,
+    imageUrl: null,
+    author,
+    likeCount: 0,
+    commentCount: 0,
+    createdAt: new Date(),
+    score,
+  });
+
+  it("continues after the last score and id of the previous page", async () => {
+    const rows = Array.from({ length: 21 }, (_, i) => post(30 - i));
+    const aggregate = vi.spyOn(Post, "aggregate").mockResolvedValueOnce(rows as never);
+    vi.spyOn(Post, "populate").mockImplementation(((r: unknown) => Promise.resolve(r)) as never);
+    vi.spyOn(Like, "find").mockReturnValue(queryChain([]) as never);
+    vi.spyOn(Bookmark, "find").mockReturnValue(queryChain([]) as never);
+    vi.spyOn(Purchase, "find").mockReturnValue(queryChain([]) as never);
+
+    const first = await request(app).get("/api/search/posts?q=hello").set(auth);
+    expect(first.body.items).toHaveLength(20);
+    expect(first.body.nextCursor).toEqual(expect.any(String));
+
+    aggregate.mockResolvedValueOnce([] as never);
+    await request(app).get(`/api/search/posts?q=hello&cursor=${first.body.nextCursor}`).set(auth);
+
+    const lastShown = rows[19]!;
+    const pipeline = aggregate.mock.calls[1]![0] as unknown as Record<string, unknown>[];
+    expect(pipeline[2]).toEqual({
+      $match: {
+        $or: [
+          { score: { $lt: lastShown.score } },
+          { score: lastShown.score, _id: { $lt: lastShown._id } },
+        ],
+      },
+    });
+  });
+
+  it("rejects a malformed cursor", async () => {
+    const cursor = encodeCursor({ score: 1, id: "not-an-id", depth: 1 } as never);
+    const res = await request(app).get(`/api/search/posts?q=hello&cursor=${cursor}`).set(auth);
+    expect(res.status).toBe(400);
   });
 });

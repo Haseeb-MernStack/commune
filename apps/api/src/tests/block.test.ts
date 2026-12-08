@@ -152,14 +152,15 @@ describe("feeds, search and notifications hide muted and blocked people", () => 
 
   it("post search excludes them", async () => {
     hiding(OTHER);
-    const find = vi.spyOn(Post, "find").mockReturnValue(chain([]));
+    const aggregate = vi.spyOn(Post, "aggregate").mockResolvedValue([] as never);
+    vi.spyOn(Post, "populate").mockResolvedValue([] as never);
     vi.spyOn(Like, "find").mockReturnValue(chain([]));
     vi.spyOn(Bookmark, "find").mockReturnValue(chain([]));
     await call(app, "get", "/api/search/posts?q=hello", token);
-    expect(find).toHaveBeenCalledWith(
-      { $text: { $search: "hello" }, author: { $nin: [OTHER] } },
-      { score: { $meta: "textScore" }, premiumContent: 0 },
-    );
+    const pipeline = aggregate.mock.calls[0]![0] as unknown as Record<string, unknown>[];
+    expect(pipeline[0]).toEqual({
+      $match: { $text: { $search: "hello" }, author: { $nin: [OTHER] } },
+    });
   });
 
   it("people search excludes them", async () => {
