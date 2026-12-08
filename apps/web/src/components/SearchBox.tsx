@@ -117,6 +117,11 @@ export default function SearchBox() {
       <input
         ref={inputRef}
         type="search"
+        enterKeyHint="search"
+        // The box shows its own recent searches; the browser's list would cover them.
+        autoComplete="off"
+        autoCapitalize="none"
+        autoCorrect="off"
         role="combobox"
         aria-autocomplete="list"
         value={text}
