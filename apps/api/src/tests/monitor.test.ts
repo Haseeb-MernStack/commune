@@ -140,7 +140,7 @@ describe("request id", () => {
 
     expect(res.status).toBe(500);
     expect(res.headers["x-request-id"]).toBe("trace-500-abc");
-    expect(res.body).toEqual({ error: "Internal server error", requestId: "trace-500-abc" });
+    expect(res.body).toEqual({ error: "Something went wrong", requestId: "trace-500-abc" });
     expect(JSON.stringify(res.body)).not.toContain("secret db crash");
 
     await vi.waitFor(() => expect(createSpy).toHaveBeenCalledOnce());
