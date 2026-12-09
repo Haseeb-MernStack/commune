@@ -30,16 +30,48 @@ const URL = configured && !pointsAtThisSite(configured) ? configured : undefined
 export const realtimeEnabled = Boolean(URL);
 
 const TYPING_SHOWN_MS = 4000;
+const RECONNECT_NOTICE_MS = 3000;
+
+export interface RealtimeMetrics {
+  reconnects: number;
+  recoveredReconnects: number;
+  catchUpRequests: number;
+  catchUpMessages: number;
+}
+
+const metrics: RealtimeMetrics = {
+  reconnects: 0,
+  recoveredReconnects: 0,
+  catchUpRequests: 0,
+  catchUpMessages: 0,
+};
+
+export function getRealtimeMetrics(): RealtimeMetrics {
+  return { ...metrics };
+}
+
+export function recordCatchUpMetric(messageCount: number): void {
+  metrics.catchUpRequests += 1;
+  metrics.catchUpMessages += messageCount;
+}
+
+export function resetRealtimeMetricsForTest(): void {
+  metrics.reconnects = 0;
+  metrics.recoveredReconnects = 0;
+  metrics.catchUpRequests = 0;
+  metrics.catchUpMessages = 0;
+}
 
 // ---- A tiny store so components can react to connection, typing and presence changes. ----
 interface State {
   connected: boolean;
+  reconnecting: boolean;
   /** conversation id -> the other person is typing */
   typing: Record<string, boolean>;
   /** user id -> online (only known for people in conversations that are open) */
   presence: Record<string, boolean>;
 }
-let state: State = { connected: false, typing: {}, presence: {} };
+let state: State = { connected: false, reconnecting: false, typing: {}, presence: {} };
 const listeners = new Set<() => void>();
 function setState(patch: Partial<State>) {
   state = { ...state, ...patch };
@@ -72,7 +104,25 @@ let socket: Socket | null = null;
 let hasConnectedBefore = false;
 const wanted = new Set<string>(); // conversations the screen currently shows
 const typingTimers = new Map<string, number>();
+let reconnectTimer: number | null = null;
 let authFailures = 0;
+
+function scheduleReconnectingNotice() {
+  if (!hasConnectedBefore || reconnectTimer !== null) return;
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = null;
+    if (!state.connected || !navigator.onLine) {
+      setState({ connected: false, reconnecting: true });
+    }
+  }, RECONNECT_NOTICE_MS);
+}
+
+function clearReconnectingNotice() {
+  if (reconnectTimer !== null) {
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+}
 
 /** Tells the server whether this tab is on screen, so it can skip push notifications meant for a screen you are already looking at. */
 function sendVisibility() {
@@ -121,6 +171,13 @@ export function startRealtime(handlers: RealtimeHandlers): void {
     .catch(() => undefined);
 }
 
+function onOnline() {
+  if (socket?.connected) {
+    clearReconnectingNotice();
+    setState({ connected: true, reconnecting: false });
+  }
+}
+
 function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHandlers): void {
   if (!URL) return;
   const s = io(URL, {
@@ -128,29 +185,41 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
     auth: (cb) => cb({ token: getAccessToken() }),
     transports: ["websocket", "polling"],
     reconnectionDelay: 1000,
-    reconnectionDelayMax: 10_000,
+    reconnectionDelayMax: 30_000,
+    randomizationFactor: 0.5,
   });
   socket = s;
 
   s.on("connect", () => {
     authFailures = 0;
-    setState({ connected: true });
-    for (const id of wanted) joinNow(id);
+    clearReconnectingNotice();
+    setState({ connected: true, reconnecting: false });
+    if (!s.recovered) {
+      for (const id of wanted) joinNow(id);
+    }
     sendVisibility();
-    if (hasConnectedBefore) handlers.onResync();
+    if (hasConnectedBefore) {
+      metrics.reconnects += 1;
+      if (s.recovered) metrics.recoveredReconnects += 1;
+      handlers.onResync();
+    }
     hasConnectedBefore = true;
   });
   s.on("disconnect", (reason) => {
     setState({ connected: false, presence: {}, typing: {} });
+    scheduleReconnectingNotice();
     // The server ends a connection when its token expires: renew and come back.
     if (reason === "io server disconnect") void renewAndReconnect();
   });
   s.on("connect_error", (err) => {
     setState({ connected: false });
+    scheduleReconnectingNotice();
     if (err.message === "unauthorized") void renewAndReconnect();
   });
 
   document.addEventListener("visibilitychange", sendVisibility);
+  window.addEventListener("offline", scheduleReconnectingNotice);
+  window.addEventListener("online", onOnline);
 
   s.on("message:new", handlers.onMessage);
   s.on("message:read", handlers.onRead);
@@ -176,7 +245,10 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
 
 export function stopRealtime(): void {
   startToken += 1;
+  clearReconnectingNotice();
   document.removeEventListener("visibilitychange", sendVisibility);
+  window.removeEventListener("offline", scheduleReconnectingNotice);
+  window.removeEventListener("online", onOnline);
   socket?.removeAllListeners();
   socket?.disconnect();
   socket = null;
@@ -184,7 +256,7 @@ export function stopRealtime(): void {
   wanted.clear();
   typingTimers.forEach((t) => window.clearTimeout(t));
   typingTimers.clear();
-  state = { connected: false, typing: {}, presence: {} };
+  state = { connected: false, reconnecting: false, typing: {}, presence: {} };
   listeners.forEach((l) => l());
 }
 

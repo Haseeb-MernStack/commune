@@ -51,8 +51,41 @@ export function loadOlder(id: string, cursor: string) {
   return api<MessagePage>(`/messages/${id}?cursor=${encodeURIComponent(cursor)}`);
 }
 
+export function catchUpMessages(id: string, after: string) {
+  return api<MessagePage>(`/messages/${id}?after=${encodeURIComponent(after)}`);
+}
+
 /** Ids of messages that are still being sent start with this. */
 export const PENDING_PREFIX = "tmp-";
+
+/**
+ * Merges incoming catch-up messages into an existing thread list without duplicates,
+ * keeping saved messages in chronological order and optimistic pending messages at the end.
+ */
+export function mergeMessages(existing: MessageDTO[], incoming: MessageDTO[]): MessageDTO[] {
+  if (incoming.length === 0) return existing;
+
+  const savedById = new Map<string, MessageDTO>();
+  const pending: MessageDTO[] = [];
+
+  for (const m of existing) {
+    if (m.id.startsWith(PENDING_PREFIX)) pending.push(m);
+    else if (!savedById.has(m.id)) savedById.set(m.id, m);
+  }
+  for (const m of incoming) {
+    if (!m.id.startsWith(PENDING_PREFIX) && !savedById.has(m.id)) {
+      savedById.set(m.id, m);
+    }
+  }
+
+  const saved = [...savedById.values()].sort((a, b) => {
+    const timeDiff = Date.parse(a.createdAt) - Date.parse(b.createdAt);
+    if (!Number.isNaN(timeDiff) && timeDiff !== 0) return timeDiff;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+
+  return [...saved, ...pending];
+}
 
 /**
  * Sending shows the message at once ("optimistic"), then swaps in the saved one. If sending
