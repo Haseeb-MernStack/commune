@@ -20,12 +20,12 @@ import { RefreshToken } from "../models/RefreshToken.js";
 import { AuthToken } from "../models/AuthToken.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
-import { removePost } from "../services/moderationService.js";
+import { removePosts } from "../services/moderationService.js";
 import { signAccessToken } from "../utils/tokens.js";
 import { call } from "./helpers.js";
 
 vi.mock("../services/moderationService.js", () => ({
-  removePost: vi.fn().mockResolvedValue(undefined),
+  removePosts: vi.fn().mockResolvedValue(undefined),
 }));
 
 const app = createApp();
@@ -185,10 +185,8 @@ describe("DELETE /api/users/me", () => {
     const bought = oid("507f1f77bcf86cd799439031");
     const free = oid("507f1f77bcf86cd799439032");
     vi.spyOn(Post, "find").mockReturnValue(chain([{ _id: bought }, { _id: free }]));
-    vi.spyOn(Purchase, "countDocuments").mockImplementation(((q: {
-      post: mongoose.Types.ObjectId;
-    }) => Promise.resolve(String(q.post) === String(bought) ? 1 : 0)) as never);
-    const removed = vi.mocked(removePost).mockClear();
+    const distinct = vi.spyOn(Purchase, "distinct").mockResolvedValue([bought] as never);
+    const removed = vi.mocked(removePosts).mockClear();
 
     const res = await call(app, "delete", "/api/users/me", token).send({
       confirm: "ALICE",
@@ -196,8 +194,10 @@ describe("DELETE /api/users/me", () => {
     });
 
     expect(res.status).toBe(204);
+    // One query for the bought posts, whatever the number of posts (#416).
+    expect(distinct).toHaveBeenCalledTimes(1);
     expect(removed).toHaveBeenCalledTimes(1);
-    expect(removed).toHaveBeenCalledWith(String(free));
+    expect(vi.mocked(removePosts).mock.calls[0]![0].map(String)).toEqual([String(free)]);
     const [filter, change] = update.mock.calls[0] as unknown as [
       { _id: mongoose.Types.ObjectId },
       { $set: Record<string, unknown>; $unset: Record<string, unknown> },

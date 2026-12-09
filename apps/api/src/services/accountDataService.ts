@@ -20,7 +20,7 @@ import { RefreshToken } from "../models/RefreshToken.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
 import { AppError, badRequest, forbidden, notFound } from "../utils/errors.js";
-import { removePost } from "./moderationService.js";
+import { removePosts } from "./moderationService.js";
 import { disconnectUser } from "./realtime.js";
 import { deleteUploadIfUnused } from "./uploadService.js";
 import { Block } from "../models/Block.js";
@@ -201,12 +201,15 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
     );
   }
 
-  // Posts: remove them, except ones other people have paid for.
+  // Posts: remove them, except ones other people have paid for. One query finds those, and the
+  // rest are removed in batches, so a person with thousands of posts does not mean thousands of
+  // queries in one request.
   const posts = (await Post.find({ author: uid }).select("_id").lean()) as unknown as Row[];
-  for (const post of posts) {
-    if ((await Purchase.countDocuments({ post: post._id })) === 0)
-      await removePost(String(post._id));
-  }
+  const ids = posts.map((p) => p._id);
+  const bought = new Set(
+    (ids.length > 0 ? await Purchase.distinct("post", { post: { $in: ids } }) : []).map(String),
+  );
+  await removePosts(ids.filter((id) => !bought.has(String(id))));
 
   // Comments and likes carry a counter on the post, so the counters are corrected as they go.
   const commentCounts = await Comment.aggregate<{ _id: Id; n: number }>([
