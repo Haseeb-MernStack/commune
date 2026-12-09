@@ -52,7 +52,7 @@ export function loadOlder(id: string, cursor: string) {
 }
 
 export function catchUpMessages(id: string, after: string) {
-  return api<MessagePage>(`/messages/${id}?after=${encodeURIComponent(after)}`);
+  return api<ThreadPage>(`/messages/${id}?after=${encodeURIComponent(after)}`);
 }
 
 /** Ids of messages that are still being sent start with this. */

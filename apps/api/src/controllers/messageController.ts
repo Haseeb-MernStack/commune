@@ -171,20 +171,24 @@ export async function getMessages(req: Request, res: Response) {
 
   const conversationFilter = { conversation: str(convo._id) };
 
-  // Catch-up mode: return messages newer than `after` (oldest first, capped at 100).
+  // Catch-up mode: return messages newer than `after` (oldest first, capped at 100) plus conversation metadata.
   if (after) {
     const cap = Math.min(limit ?? 100, 100);
-    const rows = (await Message.find({
-      ...conversationFilter,
-      _id: { $gt: new mongoose.Types.ObjectId(after) },
-    })
-      .sort({ _id: 1 })
-      .limit(cap)
-      .lean()) as unknown as LeanMessage[];
-    const result: MessagePage = {
+    const [rows, other] = await Promise.all([
+      Message.find({
+        ...conversationFilter,
+        _id: { $gt: new mongoose.Types.ObjectId(after) },
+      })
+        .sort({ _id: 1 })
+        .limit(cap)
+        .lean() as unknown as Promise<LeanMessage[]>,
+      User.findById(otherId).select(USER_FIELDS).lean() as unknown as Promise<LeanUser | null>,
+    ]);
+    const result: MessagePage & { conversation?: ConversationDTO } = {
       items: rows.map(toMessageDTO),
       nextCursor: null,
     };
+    if (other) result.conversation = toConversationDTO(convo, me, other);
     res.json(result);
     return;
   }

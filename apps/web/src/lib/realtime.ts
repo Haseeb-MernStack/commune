@@ -194,9 +194,8 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
     authFailures = 0;
     clearReconnectingNotice();
     setState({ connected: true, reconnecting: false });
-    if (!s.recovered) {
-      for (const id of wanted) joinNow(id);
-    }
+    // Always reconcile wanted rooms, including after recovery, so chats opened offline join.
+    for (const id of wanted) joinNow(id);
     sendVisibility();
     if (hasConnectedBefore) {
       metrics.reconnects += 1;

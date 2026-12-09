@@ -289,7 +289,7 @@ describe("connection state recovery", () => {
     ).opts;
     expect(opts.connectionStateRecovery).toEqual({
       maxDisconnectionDuration: 2 * 60 * 1000,
-      skipMiddlewares: true,
+      skipMiddlewares: false,
     });
   });
 });
@@ -308,7 +308,7 @@ describe("connection state recovery", () => {
     ).opts;
     expect(opts.connectionStateRecovery).toEqual({
       maxDisconnectionDuration: 2 * 60 * 1000,
-      skipMiddlewares: true,
+      skipMiddlewares: false,
     });
   });
 });

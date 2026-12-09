@@ -93,11 +93,11 @@ export function createRealtimeServer(config: Config, membership?: Membership) {
     pingInterval: 25_000,
     pingTimeout: 20_000,
     connectTimeout: 10_000,
-    // Recover missed packets across brief drops (up to 2 minutes). Requires an adapter that
-    // persists packets across instances (e.g. Redis Streams adapter in #390) when scaled out.
+    // Recover missed packets across brief drops (up to 2 minutes). Keep middlewares enabled so
+    // expired or revoked tokens are rejected before Socket.IO writes any replayed packets.
     connectionStateRecovery: {
       maxDisconnectionDuration: RECOVERY_WINDOW_MS,
-      skipMiddlewares: true,
+      skipMiddlewares: false,
     },
     // Browsers must come from the web app. Requests without an Origin are not browsers; they
     // still need a valid token below.
