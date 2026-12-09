@@ -110,7 +110,7 @@ function collectRoutes(stack: Layer[], prefix: string, onlyUnder = ""): RouteInf
 /** Routes in routes/index.ts plus the few registered on the app itself under /api. */
 function apiRoutes(): RouteInfo[] {
   const app = createApp() as Express & { _router: { stack: Layer[] } };
-  const appLevel = app._router.stack.filter((l) => l.route);
+  const appLevel = app._router.stack.filter((l: Layer) => l.route);
   return [
     ...collectRoutes(router.stack as Layer[], "/api"),
     ...collectRoutes(appLevel, "", "/api/"),
@@ -194,39 +194,37 @@ describe("every API route is authenticated or explicitly public (#423)", () => {
 
   describe("would catch mistakes", () => {
     const ok: RequestHandler = (_req, _res, next) => next();
-    const build = (define: (r: Router) => void): RouteInfo[] => {
-      const r = Router();
-      define(r);
-      return collectRoutes(r.stack as Layer[], "/api");
-    };
+    // Routes written out as data, so the checks run without mounting any handler on a router.
+    const route = (method: string, path: string, ...handlers: RequestHandler[]): RouteInfo => ({
+      key: `${method} ${path}`,
+      path,
+      handlers,
+    });
 
     it("flags a new route with no requireAuth", () => {
-      const fake = build((r) => r.get("/forgotten", ok));
+      const fake = [route("GET", "/api/forgotten", ok)];
       expect(findProblems(fake, {})).toEqual([expect.stringContaining("GET /api/forgotten")]);
       expect(findProblems(fake, {})[0]).toContain("not protected");
     });
 
     it("accepts a route that requires sign-in, or is on the list", () => {
-      const fake = build((r) => {
-        r.get("/mine", requireAuth, ok);
-        r.get("/open", ok);
-      });
+      const fake = [route("GET", "/api/mine", requireAuth, ok), route("GET", "/api/open", ok)];
       expect(findProblems(fake, { "GET /api/open": "test" })).toEqual([]);
     });
 
     it("flags an admin route without the admin guard, or with the guards out of order", () => {
-      const missing = build((r) => r.post("/admin/x", requireAuth, requireActive, ok));
+      const missing = [route("POST", "/api/admin/x", requireAuth, requireActive, ok)];
       expect(findProblems(missing, {})[0]).toContain("missing requireAdmin");
-      const reordered = build((r) =>
-        r.post("/admin/x", requireAuth, requireAdmin, requireActive, ok),
-      );
+      const reordered = [
+        route("POST", "/api/admin/x", requireAuth, requireAdmin, requireActive, ok),
+      ];
       expect(findProblems(reordered, {})[0]).toContain("wrong order");
-      const fine = build((r) => r.post("/admin/x", requireAuth, requireActive, requireAdmin, ok));
+      const fine = [route("POST", "/api/admin/x", requireAuth, requireActive, requireAdmin, ok)];
       expect(findProblems(fine, {})).toEqual([]);
     });
 
     it("flags stale or contradictory allow-list entries", () => {
-      const fake = build((r) => r.get("/mine", requireAuth, ok));
+      const fake = [route("GET", "/api/mine", requireAuth, ok)];
       const problems = findProblems(fake, {
         "GET /api/mine": "wrongly listed",
         "GET /api/gone": "no longer exists",
