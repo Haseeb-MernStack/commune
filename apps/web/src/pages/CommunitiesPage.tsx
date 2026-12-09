@@ -1,13 +1,33 @@
-import { useState } from "react";
+import { memo, useState } from "react";
 import { RowsSkeleton } from "../components/Skeleton";
 import type { FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { createCommunitySchema } from "@commune/shared";
 import { useCommunities, useCreateCommunity } from "../hooks/useCommunities";
+import { useStableCallback, useUrlState } from "../hooks/useUrlState";
+
+/** `?tab=` values; the first is the default. */
+const TABS = ["all", "mine"] as const;
+type Tab = (typeof TABS)[number];
 
 export default function CommunitiesPage() {
+  const [tab, setTab] = useUrlState("tab", TABS, "all");
+  // `useNavigate` re-renders its caller on every URL change, so it stays out of the view.
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"all" | "mine">("all");
+  const open = useStableCallback((slug: string) => void navigate(`/c/${slug}`));
+  return <CommunitiesView tab={tab} setTab={setTab} open={open} />;
+}
+
+/** Memoized so that query parameters this page does not use never re-render it. */
+const CommunitiesView = memo(function CommunitiesView({
+  tab,
+  setTab,
+  open,
+}: {
+  tab: Tab;
+  setTab: (tab: Tab) => void;
+  open: (slug: string) => void;
+}) {
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   const [form, setForm] = useState({ slug: "", name: "", description: "" });
@@ -25,7 +45,7 @@ export default function CommunitiesPage() {
       return;
     }
     create.mutate(parsed.data, {
-      onSuccess: (c) => navigate(`/c/${c.slug}`),
+      onSuccess: (c) => open(c.slug),
       onError: (err) => setError(err.message),
     });
   };
@@ -84,7 +104,7 @@ export default function CommunitiesPage() {
       />
 
       <div className="tabs" role="tablist">
-        {(["all", "mine"] as const).map((t) => (
+        {TABS.map((t) => (
           <button
             key={t}
             role="tab"
@@ -118,4 +138,4 @@ export default function CommunitiesPage() {
       ))}
     </>
   );
-}
+});

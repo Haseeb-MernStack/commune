@@ -1,5 +1,5 @@
 import RichText from "../components/RichText";
-import { Fragment, useState } from "react";
+import { Fragment, memo } from "react";
 import { Link } from "react-router-dom";
 import Avatar from "../components/Avatar";
 import Icon from "../components/Icon";
@@ -8,6 +8,7 @@ import AdSlot, { FEED_AD_SLOT } from "../components/AdSlot";
 import { timeAgo } from "../lib/time";
 import { PostListSkeleton } from "../components/Skeleton";
 import { useLoadMoreOnVisible } from "../hooks/useInfiniteScroll";
+import { useUrlState } from "../hooks/useUrlState";
 import { usePublicPosts, useTrendingPosts } from "../hooks/usePublic";
 import { assetUrl } from "../lib/api";
 import { useAuth } from "../store/auth";
@@ -15,14 +16,29 @@ import { useAuth } from "../store/auth";
 /** One ad after every N posts. */
 const AD_EVERY = 5;
 
+/** `?tab=` values; the first is the default. */
+const TABS = ["latest", "trending"] as const;
+type Tab = (typeof TABS)[number];
+
 /**
  * Public, read-only page for visitors who aren't logged in (and for search engines and ad
  * reviewers). It is the only page that shows ads, because ads must only appear on pages that
  * Google's crawler can actually read, which the logged-in app is not.
  */
 export default function ExplorePage() {
+  const [tab, setTab] = useUrlState("tab", TABS, "latest");
+  return <ExploreView tab={tab} setTab={setTab} />;
+}
+
+/** Memoized so that query parameters this page does not use never re-render it. */
+const ExploreView = memo(function ExploreView({
+  tab,
+  setTab,
+}: {
+  tab: Tab;
+  setTab: (tab: Tab) => void;
+}) {
   const { user } = useAuth();
-  const [tab, setTab] = useState<"latest" | "trending">("latest");
   const latest = usePublicPosts();
   const trending = useTrendingPosts(tab === "trending");
   const query = tab === "trending" ? trending : latest;
@@ -131,4 +147,4 @@ export default function ExplorePage() {
       )}
     </>
   );
-}
+});

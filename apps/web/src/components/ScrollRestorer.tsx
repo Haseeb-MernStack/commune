@@ -8,7 +8,8 @@ const RESTORE_TIMEOUT_MS = 1000;
 const positions = new Map<string, number>();
 
 /**
- * Back and Forward return to where the page was; any other navigation starts at the top.
+ * Back and Forward return to where the page was; any other navigation starts at the top, except
+ * a tab or filter change (`useUrlState`), which stays where it is.
  *
  * The app uses `BrowserRouter`, so React Router's `<ScrollRestoration>` (data routers only) is not
  * available, and the browser's own restoration runs before the feed has rendered and ends up at
@@ -28,7 +29,9 @@ export default function ScrollRestorer() {
   }, []);
 
   // Keep the current entry's position up to date, so leaving it never records the next page's.
-  useEffect(() => {
+  // A layout effect: the old listener must be gone before the scroll to the top below, or the
+  // browser can deliver that scroll event to it and overwrite the saved position with 0.
+  useLayoutEffect(() => {
     const key = location.key;
     const save = () => positions.set(key, window.scrollY);
     window.addEventListener("scroll", save, { passive: true });
@@ -37,6 +40,11 @@ export default function ScrollRestorer() {
 
   useLayoutEffect(() => {
     if (navigationType !== "POP") {
+      // A tab or filter change is the same page: do not move, but remember where this entry is.
+      if (location.state?.keepScroll) {
+        positions.set(location.key, window.scrollY);
+        return;
+      }
       // A hash link scrolls to its target on its own; everything else starts at the top.
       if (!location.hash) window.scrollTo(0, 0);
       return;
@@ -53,7 +61,7 @@ export default function ScrollRestorer() {
     };
     restore();
     return () => cancelAnimationFrame(frame);
-  }, [location.key, location.hash, navigationType]);
+  }, [location.key, location.hash, location.state, navigationType]);
 
   return null;
 }

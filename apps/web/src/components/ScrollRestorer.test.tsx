@@ -79,6 +79,35 @@ describe("ScrollRestorer", () => {
     expect(y).toBe(500);
   });
 
+  it("stays put on a tab change, and Back still restores both tabs", () => {
+    renderApp("/explore");
+    act(() => scrollBy(250));
+    scrollTo.mockClear();
+
+    act(() => navigate("/explore?tab=trending", { state: { keepScroll: true } }));
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    act(() => navigate("/posts/1"));
+    act(() => navigate(-1));
+    expect(y).toBe(250);
+
+    act(() => scrollBy(700));
+    act(() => navigate(-1));
+    expect(y).toBe(250);
+  });
+
+  it("does not record the next page's scroll to the top against the page being left", () => {
+    // A real browser can fire this scroll event before passive effects have run.
+    scrollTo.mockImplementationOnce(() => {});
+    renderApp("/");
+    act(() => scrollBy(900));
+    scrollTo.mockImplementationOnce((_x, top) => scrollBy(top));
+
+    act(() => navigate("/news"));
+    act(() => navigate(-1));
+    expect(y).toBe(900);
+  });
+
   it("leaves a hash link to scroll to its own target", () => {
     renderApp("/");
     act(() => scrollBy(400));

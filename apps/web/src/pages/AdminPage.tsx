@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo } from "react";
 import { Navigate } from "react-router-dom";
 import type { ReportDTO, ReportStatus } from "@commune/shared";
 import Avatar from "../components/Avatar";
@@ -6,6 +6,7 @@ import { timeAgo } from "../lib/time";
 import { REASON_LABELS } from "../components/ReportForm";
 import { useErrorEvents, useResolveError } from "../hooks/useErrors";
 import { useAdminReports, useDismissReport, useResolveReport } from "../hooks/useModeration";
+import { useUrlState, type SetUrlStateOptions } from "../hooks/useUrlState";
 import { assetUrl } from "../lib/api";
 import { useAuth } from "../store/auth";
 import { confirm } from "../lib/confirm";
@@ -15,6 +16,11 @@ const TABS: Array<{ id: ReportStatus; label: string }> = [
   { id: "resolved", label: "Resolved" },
   { id: "dismissed", label: "Dismissed" },
 ];
+
+/** `?view=` and `?status=` values; the first of each is the default. */
+const VIEWS = ["reports", "errors"] as const;
+type View = (typeof VIEWS)[number];
+const STATUSES: readonly ReportStatus[] = TABS.map((t) => t.id);
 
 function ReportItem({ report, actionable }: { report: ReportDTO; actionable: boolean }) {
   const dismiss = useDismissReport();
@@ -148,9 +154,24 @@ function ErrorsPanel() {
 }
 
 export default function AdminPage() {
+  const [view, setView] = useUrlState("view", VIEWS, "reports");
+  const [status, setStatus] = useUrlState("status", STATUSES, "open");
+  return <AdminView view={view} setView={setView} status={status} setStatus={setStatus} />;
+}
+
+/** Memoized so that query parameters this page does not use never re-render it. */
+const AdminView = memo(function AdminView({
+  view,
+  setView,
+  status,
+  setStatus,
+}: {
+  view: View;
+  setView: (view: View) => void;
+  status: ReportStatus;
+  setStatus: (status: ReportStatus, options?: SetUrlStateOptions) => void;
+}) {
   const { user } = useAuth();
-  const [view, setView] = useState<"reports" | "errors">("reports");
-  const [status, setStatus] = useState<ReportStatus>("open");
   const reports = useAdminReports(status);
 
   if (user?.role !== "admin") return <Navigate to="/" replace />;
@@ -189,7 +210,8 @@ export default function AdminPage() {
                 role="tab"
                 aria-selected={t.id === status}
                 className={`tab ${t.id === status ? "active" : ""}`}
-                onClick={() => setStatus(t.id)}
+                // A filter within the section: Back should leave it, not replay each choice.
+                onClick={() => setStatus(t.id, { replace: true })}
               >
                 {t.label}
               </button>
@@ -219,4 +241,4 @@ export default function AdminPage() {
       )}
     </>
   );
-}
+});
