@@ -6,6 +6,16 @@
 import fs from "node:fs";
 
 const ALLOWED = {
+  "GHSA-qmhq-mh7j-xr7c": {
+    reason:
+      "mongodb driver: SRV validation bypass. It needs control of the DNS answer for our cluster address. Fixed only in driver 7.8, which means Mongoose 9 (issue #670). Temporary: the exception ends soon so the upgrade cannot be forgotten.",
+    expires: "2026-12-31",
+  },
+  "GHSA-77w5-j825-v4qm": {
+    reason:
+      "mongodb driver: a timeout can expose another request's reply. Fixed in driver 6.22 and 7.8; the 7.8 fix comes with the Mongoose 9 upgrade (issue #670). Temporary, ends soon.",
+    expires: "2026-12-31",
+  },
   "GHSA-mrhx-c7xc-m3w5": {
     reason:
       "zod: memory use on oversized constrained collections. Every request body is capped at 10 kB, so it cannot be triggered. Fix needs the zod 3 to 4 major upgrade.",
