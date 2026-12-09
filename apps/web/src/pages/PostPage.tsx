@@ -5,7 +5,7 @@ import type { FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import Avatar from "../components/Avatar";
 import PostCard from "../components/PostCard";
-import { timeAgo } from "../lib/time";
+import RelativeTime from "../components/RelativeTime";
 import PlusBadge from "../components/PlusBadge";
 import { useTrackView } from "../hooks/useBilling";
 import {
@@ -104,7 +104,7 @@ export default function PostPage() {
                 </Link>
                 <PlusBadge plus={c.author.plus} />
                 <span className="muted">
-                  · {isPendingComment(c) ? "Sending…" : timeAgo(c.createdAt)}
+                  · {isPendingComment(c) ? "Sending…" : <RelativeTime value={c.createdAt} />}
                 </span>
                 {canDelete && confirmingId !== c.id && (
                   <button type="button" className="more-btn" onClick={() => setConfirmingId(c.id)}>
