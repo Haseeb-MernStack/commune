@@ -25,8 +25,9 @@ function mockPosts(stored: Row[]) {
   }) as never);
 }
 
-let related: ReturnType<typeof vi.spyOn>[];
-let deletePosts: ReturnType<typeof vi.spyOn>;
+type Spy = ReturnType<typeof vi.fn>;
+let related: Spy[];
+let deletePosts: Spy;
 
 beforeEach(() => {
   related = [
@@ -35,8 +36,8 @@ beforeEach(() => {
     vi.spyOn(Bookmark, "deleteMany").mockResolvedValue({} as never),
     vi.spyOn(Notification, "deleteMany").mockResolvedValue({} as never),
     vi.spyOn(Report, "updateMany").mockResolvedValue({} as never),
-  ];
-  deletePosts = vi.spyOn(Post, "deleteMany").mockResolvedValue({} as never);
+  ] as unknown as Spy[];
+  deletePosts = vi.spyOn(Post, "deleteMany").mockResolvedValue({} as never) as unknown as Spy;
   vi.spyOn(Post, "distinct").mockResolvedValue([] as never);
   vi.spyOn(User, "distinct").mockResolvedValue([] as never);
 });
@@ -57,7 +58,7 @@ describe("removePosts (#416)", () => {
     for (const spy of related) expect(spy).toHaveBeenCalledTimes(rounds);
     expect(deletePosts).toHaveBeenCalledTimes(rounds);
     const removed = deletePosts.mock.calls.flatMap(
-      (c) => (c[0] as { _id: { $in: unknown[] } })._id.$in,
+      (c: unknown[]) => (c[0] as { _id: { $in: unknown[] } })._id.$in,
     );
     expect(removed.map(String).sort()).toEqual(posts.map((p) => String(p._id)).sort());
   });
