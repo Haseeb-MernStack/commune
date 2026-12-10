@@ -621,3 +621,34 @@ export interface CommunityMemberDTO extends FollowListItemDTO {
   /** "owner" for the creator, "member" for everyone else. */
   role: "owner" | "member";
 }
+
+/**
+ * Stable, machine-readable codes in every API error body, next to the human `error` text. Clients
+ * branch on the code, never on the wording, which may change or be translated.
+ */
+export const API_ERROR_CODES = [
+  "BAD_REQUEST",
+  "VALIDATION_FAILED",
+  "INVALID_JSON",
+  "UNAUTHORIZED",
+  "FORBIDDEN",
+  "NOT_FOUND",
+  "CONFLICT",
+  "EMAIL_TAKEN",
+  "PAYLOAD_TOO_LARGE",
+  "RATE_LIMITED",
+  "QUOTA_EXCEEDED",
+  "INTERNAL",
+  "BAD_GATEWAY",
+  "SERVICE_UNAVAILABLE",
+] as const;
+export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
+
+/** The body of every API error response. */
+export interface ApiErrorBody {
+  error: string;
+  code: ApiErrorCode;
+  requestId: string;
+  /** For VALIDATION_FAILED: the field that failed. */
+  field?: string;
+}

@@ -29,7 +29,11 @@ describe("error responses (#440)", () => {
     const res = await request(app).get("/api/public/posts");
 
     expect(res.status).toBe(500);
-    expect(res.body).toEqual({ error: "Something went wrong", requestId: expect.any(String) });
+    expect(res.body).toEqual({
+      error: "Something went wrong",
+      code: "INTERNAL",
+      requestId: expect.any(String),
+    });
     expect(res.body.requestId).not.toBe("");
     const text = JSON.stringify(res.body);
     expect(text).not.toMatch(/E11000|commune\.posts|at .*\.ts|stack/);
@@ -45,7 +49,11 @@ describe("error responses (#440)", () => {
     const res = await request(app).get("/api/public/posts");
 
     expect(res.status).toBe(404);
-    expect(res.body).toEqual({ error: "Not found", requestId: expect.any(String) });
+    expect(res.body).toEqual({
+      error: "Not found",
+      code: "NOT_FOUND",
+      requestId: expect.any(String),
+    });
   });
 
   it("includes the request id in every error response", async () => {

@@ -55,7 +55,7 @@ export async function register(input: RegisterInput, res: Response, ip?: string)
     .or([{ username: input.username }])
     .collation({ locale: "en", strength: 2 })
     .lean();
-  if (existing) throw conflict("Email or username is already taken");
+  if (existing) throw conflict("Email or username is already taken", "EMAIL_TAKEN");
 
   const passwordHash = await bcrypt.hash(input.password, 12);
   const user = await User.create({

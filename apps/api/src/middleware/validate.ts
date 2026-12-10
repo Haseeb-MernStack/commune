@@ -13,7 +13,7 @@ export const validate =
     if (!result.success) {
       // The rule's message and the field's name only, never the value that was sent.
       const issue = result.error.issues[0];
-      const err = badRequest(issue?.message ?? "Invalid input");
+      const err = badRequest(issue?.message ?? "Invalid input", "VALIDATION_FAILED");
       const field = issue?.path.map(String).join(".");
       if (field) Object.assign(err, { field });
       return next(err);

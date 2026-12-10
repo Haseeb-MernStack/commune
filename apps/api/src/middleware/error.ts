@@ -1,4 +1,5 @@
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import type { ApiErrorBody, ApiErrorCode } from "@commune/shared";
 import { logger } from "../config/logger.js";
 import { recordError } from "../services/errorTracker.js";
 import { AppError } from "../utils/errors.js";
@@ -9,8 +10,13 @@ import { validRequestId } from "../utils/requestId.js";
  * error. The message is ours, never a stack, a database error or the raw input; details go to
  * the server log, where the request id finds them again.
  */
-function errorBody(req: Parameters<RequestHandler>[0], error: string, extra: object = {}) {
-  return { error, ...extra, requestId: validRequestId(req.id) ?? "" };
+function errorBody(
+  req: Parameters<RequestHandler>[0],
+  error: string,
+  code: ApiErrorCode,
+  extra: { field?: string } = {},
+): ApiErrorBody {
+  return { error, code, ...extra, requestId: validRequestId(req.id) ?? "" };
 }
 
 export const notFoundHandler: RequestHandler = (req, res) => {
@@ -18,7 +24,7 @@ export const notFoundHandler: RequestHandler = (req, res) => {
   // be diagnosed from the error shown in the browser.
   const path = req.originalUrl.split("?")[0];
   (req.log ?? logger).warn({ method: req.method, path }, "Route not found");
-  res.status(404).json(errorBody(req, `Route not found: ${req.method} ${path}`));
+  res.status(404).json(errorBody(req, `Route not found: ${req.method} ${path}`, "NOT_FOUND"));
 };
 
 export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
@@ -28,26 +34,32 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
       (req.log ?? logger).error({ err, ...(requestId ? { requestId } : {}) }, "Server error");
     }
     const field = (err as AppError & { field?: string }).field;
-    return res.status(err.status).json(errorBody(req, err.message, field ? { field } : {}));
+    return res
+      .status(err.status)
+      .json(errorBody(req, err.message, err.code, field ? { field } : {}));
   }
   // Malformed JSON body
   if (err instanceof SyntaxError && "body" in err) {
-    return res.status(400).json(errorBody(req, "Invalid JSON"));
+    return res.status(400).json(errorBody(req, "Invalid JSON", "INVALID_JSON"));
   }
   // Body too large or other client errors raised by the body parser
   const status = (err as { status?: number; statusCode?: number }).status;
   if (typeof status === "number" && status >= 400 && status < 500) {
     return res
       .status(status)
-      .json(errorBody(req, status === 413 ? "Request is too large" : "Invalid request"));
+      .json(
+        status === 413
+          ? errorBody(req, "Request is too large", "PAYLOAD_TOO_LARGE")
+          : errorBody(req, "Invalid request", "BAD_REQUEST"),
+      );
   }
   // A malformed id in a URL (not a valid ObjectId)
   if ((err as { name?: string }).name === "CastError") {
-    return res.status(404).json(errorBody(req, "Not found"));
+    return res.status(404).json(errorBody(req, "Not found", "NOT_FOUND"));
   }
   // Mongo duplicate key
   if (typeof err === "object" && err !== null && (err as { code?: number }).code === 11000) {
-    return res.status(409).json(errorBody(req, "Already exists"));
+    return res.status(409).json(errorBody(req, "Already exists", "CONFLICT"));
   }
   (req.log ?? logger).error({ err, ...(requestId ? { requestId } : {}) }, "Unhandled error");
   const e = err instanceof Error ? err : new Error(String(err));
@@ -60,5 +72,5 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
     requestId,
   });
   // The request id is also in the server log, so a user's report can be matched to it.
-  res.status(500).json(errorBody(req, "Something went wrong"));
+  res.status(500).json(errorBody(req, "Something went wrong", "INTERNAL"));
 };
