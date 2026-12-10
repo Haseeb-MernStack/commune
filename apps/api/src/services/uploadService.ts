@@ -193,6 +193,35 @@ export async function saveImage(buffer: Buffer, ext: ImageExt): Promise<string> 
  * The reference check also stops someone from deleting another user's image by attaching
  * its (public) URL to their own post and then deleting that post.
  */
+/**
+ * The same as deleteUploadIfUnused for many images at once: two queries find which ones are still
+ * used, whatever the number of images, then the unused files are removed.
+ */
+export async function deleteUploadsIfUnused(urls: (string | null | undefined)[]): Promise<void> {
+  const candidates = [
+    ...new Set(urls.filter((u): u is string => !!u && uploadUrlSchema.safeParse(u).success)),
+  ];
+  if (candidates.length === 0) return;
+  try {
+    const [byPosts, byUsers] = await Promise.all([
+      Post.distinct("imageUrl", { imageUrl: { $in: candidates } }),
+      User.distinct("avatarUrl", { avatarUrl: { $in: candidates } }),
+    ]);
+    const used = new Set<unknown>([...byPosts, ...byUsers]);
+    await Promise.all(
+      candidates
+        .filter((url) => !used.has(url))
+        .map((url) =>
+          removeStored(path.basename(url)).catch((err: unknown) =>
+            logger.warn({ err, url }, "Failed to delete upload"),
+          ),
+        ),
+    );
+  } catch (err) {
+    logger.warn({ err }, "Failed to delete uploads");
+  }
+}
+
 export async function deleteUploadIfUnused(url: string | null | undefined): Promise<void> {
   if (!url || !uploadUrlSchema.safeParse(url).success) return;
   try {
