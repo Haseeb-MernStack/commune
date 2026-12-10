@@ -5,7 +5,7 @@ import Avatar from "../components/Avatar";
 import Icon from "../components/Icon";
 import PlusBadge from "../components/PlusBadge";
 import AdSlot, { FEED_AD_SLOT } from "../components/AdSlot";
-import { timeAgo } from "../lib/time";
+import RelativeTime from "../components/RelativeTime";
 import { PostListSkeleton } from "../components/Skeleton";
 import { useLoadMoreOnVisible } from "../hooks/useInfiniteScroll";
 import { useUrlState } from "../hooks/useUrlState";
@@ -107,7 +107,9 @@ const ExploreView = memo(function ExploreView({
               <div className="post-meta">
                 <strong className="user-link">@{post.author.username}</strong>
                 <PlusBadge plus={post.author.plus} />
-                <span className="muted">· {timeAgo(post.createdAt)}</span>
+                <span className="muted">
+                  · <RelativeTime value={post.createdAt} />
+                </span>
               </div>
               {post.content && (
                 <p className="post-body">

@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom"
 import { MESSAGE_MAX_LENGTH, type MessageDTO } from "@commune/shared";
 import Avatar from "../components/Avatar";
 import PlusBadge from "../components/PlusBadge";
-import { timeAgo } from "../lib/time";
+import RelativeTime from "../components/RelativeTime";
 import {
   PENDING_PREFIX,
   loadOlder,
@@ -223,7 +223,7 @@ function Thread({ id }: { id: string }) {
                   dateTime={m.createdAt}
                   title={new Date(m.createdAt).toLocaleString()}
                 >
-                  {pending ? "Sending…" : timeAgo(m.createdAt)}
+                  {pending ? "Sending…" : <RelativeTime value={m.createdAt} />}
                 </time>
                 {mine &&
                   m.id === lastMineId &&
@@ -340,7 +340,9 @@ export default function MessagesPage() {
                 <strong>
                   @{c.other.username} <PlusBadge plus={c.other.plus} />
                 </strong>
-                <span className="muted small">{timeAgo(c.lastMessageAt)}</span>
+                <span className="muted small">
+                  <RelativeTime value={c.lastMessageAt} />
+                </span>
               </span>
               <span className="convo-last muted">
                 {c.lastMessage

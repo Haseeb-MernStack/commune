@@ -2,7 +2,7 @@ import { useState } from "react";
 import { NewsCardsSkeleton } from "../components/Skeleton";
 import { NEWS_TOPICS, type NewsTopic } from "@commune/shared";
 import { useNews } from "../hooks/useNews";
-import { timeAgo } from "../lib/time";
+import RelativeTime from "../components/RelativeTime";
 
 const LABELS: Record<NewsTopic, string> = {
   top: "Top",
@@ -51,7 +51,7 @@ export default function NewsPage() {
           rel="noopener noreferrer nofollow"
         >
           <span className="muted small">
-            {n.source} · {timeAgo(n.publishedAt)} ago
+            {n.source} · <RelativeTime value={n.publishedAt} suffix=" ago" />
           </span>
           <strong>{n.title}</strong>
         </a>

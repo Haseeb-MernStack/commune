@@ -5,7 +5,7 @@ import PushSettings from "../components/PushSettings";
 import SoundSettings from "../components/SoundSettings";
 import { RowsSkeleton } from "../components/Skeleton";
 import EmptyState from "../components/EmptyState";
-import { timeAgo } from "../lib/time";
+import RelativeTime from "../components/RelativeTime";
 import { useMarkAllRead, useNotifications } from "../hooks/useSocial";
 
 const TEXT: Record<NotificationDTO["type"], string> = {
@@ -54,7 +54,9 @@ export default function NotificationsPage() {
           <span>
             <strong>@{n.actor.username}</strong> {TEXT[n.type]}
           </span>
-          <span className="muted">{timeAgo(n.createdAt)}</span>
+          <span className="muted">
+            <RelativeTime value={n.createdAt} />
+          </span>
         </Link>
       ))}
     </>

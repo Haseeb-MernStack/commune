@@ -31,7 +31,7 @@ import ImageViewer from "./ImageViewer";
 import PostImage from "./PostImage";
 import { formatCount, formatExactCount } from "../lib/format";
 import { hueFor } from "../lib/hue";
-import { timeAgo } from "../lib/time";
+import RelativeTime from "./RelativeTime";
 import { previewText } from "../lib/preview";
 import { tap } from "../lib/haptics";
 import PostMenu, { type MenuItem } from "./PostMenu";
@@ -236,7 +236,7 @@ export default function PostCard({
               title={new Date(post.createdAt).toLocaleString()}
             >
               <span aria-hidden="true">· </span>
-              <time dateTime={post.createdAt}>{timeAgo(post.createdAt)}</time>
+              <RelativeTime value={post.createdAt} />
             </Link>
             {post.editedAt && (
               <span

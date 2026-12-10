@@ -2,7 +2,7 @@ import { memo } from "react";
 import { Navigate } from "react-router-dom";
 import type { ReportDTO, ReportStatus } from "@commune/shared";
 import Avatar from "../components/Avatar";
-import { timeAgo } from "../lib/time";
+import RelativeTime from "../components/RelativeTime";
 import { REASON_LABELS } from "../components/ReportForm";
 import { useErrorEvents, useResolveError } from "../hooks/useErrors";
 import { useAdminReports, useDismissReport, useResolveReport } from "../hooks/useModeration";
@@ -54,7 +54,7 @@ function ReportItem({ report, actionable }: { report: ReportDTO; actionable: boo
       <div className="report-head">
         <strong>{REASON_LABELS[report.reason]}</strong>
         <span className="muted">
-          reported by @{report.reporter.username} · {timeAgo(report.createdAt)}
+          reported by @{report.reporter.username} · <RelativeTime value={report.createdAt} />
         </span>
       </div>
       {report.details && <p className="report-details">“{report.details}”</p>}
@@ -126,7 +126,7 @@ function ErrorsPanel() {
             <strong>{e.message}</strong>
             <span className="muted">
               {e.source === "web" ? "Browser" : e.source === "csp" ? "Security policy" : "API"} ·{" "}
-              {e.count}× · last {timeAgo(e.lastSeen)}
+              {e.count}× · last <RelativeTime value={e.lastSeen} />
             </span>
           </div>
           <p className="muted">{e.route}</p>
