@@ -42,6 +42,16 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Says which database the secret points at, so a dump that finds nothing can be
+      # told apart from a dump pointed at the wrong database. The names of the
+      # collections are not printed: these logs are public.
+      - name: List what will be dumped
+        id: probe
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          docker run --rm -e MONGODB_URI -v "$PWD/scripts:/scripts:ro" mongo:7 \
+            mongosh "$MONGODB_URI" --quiet --file /scripts/backup_probe.js
+
       - name: Dump the database
         if: steps.check.outputs.enabled == 'true'
         run: |
@@ -49,7 +59,11 @@ jobs:
           docker run --rm -e MONGODB_URI -v "$PWD/backup:/backup" mongo:7 sh -c \
             'mongodump --uri="$MONGODB_URI" --archive=/backup/commune.archive --gzip \
               --excludeCollection=errorevents --excludeCollection=newscaches'
-          test "$(stat -c %s backup/commune.archive)" -gt 1024 || { echo "::error::The dump is suspiciously small"; exit 1; }
+          size=$(stat -c %s backup/commune.archive)
+          if [ "$size" -le 1024 ]; then
+            echo "::error::The dump is $size bytes, so it holds no documents. Check that the database in BACKUP_MONGODB_URI is the one the API writes to; the step above lists how many collections it saw."
+            exit 1
+          fi
 
       - name: Encrypt it
         if: steps.check.outputs.enabled == 'true'
@@ -68,3 +82,38 @@ jobs:
           path: backup/*.gpg
           retention-days: 30
           if-no-files-found: error
+
+  # A scheduled run only mails whoever last edited the cron line, which is how a
+  # failing nightly backup can stay unnoticed for weeks. The failure is reported on
+  # one issue instead, so it is visible to everyone watching the repository.
+  report:
+    name: Report a failed scheduled run
+    needs: backup
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Make sure the label exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create backup-failure \
+            --repo "$GITHUB_REPOSITORY" \
+            --color BFD4F2 \
+            --description "A scheduled database backup failed" || true
+
+      - name: Comment on the open issue, or open it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          body="The scheduled database backup failed: https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --label backup-failure --state open \
+            --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label backup-failure \
+              --title "The scheduled database backup is failing" --body "$body"
+          fi
