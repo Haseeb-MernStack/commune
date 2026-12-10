@@ -42,7 +42,7 @@ async function consumeToken(raw: string, purpose: Purpose) {
 }
 
 interface Recipient {
-  _id: unknown;
+  _id: Types.ObjectId;
   email: string;
   username: string;
 }
