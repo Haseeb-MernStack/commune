@@ -159,11 +159,41 @@ export async function unreadCount(req: Request, res: Response) {
   res.json({ count });
 }
 
-/** GET /messages/:id: a page of messages (newest page first request; older via cursor). */
+/** GET /messages/:id: a page of messages (newest page first request; older via cursor; newer via after). */
 export async function getMessages(req: Request, res: Response) {
   const me = req.userId!;
   const { convo, otherId } = await loadConversation(req.params.id, me);
-  const { cursor, limit } = res.locals.query as { cursor?: string; limit: number };
+  const { cursor, after, limit } = res.locals.query as {
+    cursor?: string;
+    after?: string;
+    limit?: number;
+  };
+
+  const conversationFilter = { conversation: str(convo._id) };
+
+  // Catch-up mode: return messages newer than `after` (oldest first, capped at 100) plus conversation metadata.
+  if (after) {
+    const cap = Math.min(limit ?? 100, 100);
+    const [rows, other] = await Promise.all([
+      Message.find({
+        ...conversationFilter,
+        _id: { $gt: new mongoose.Types.ObjectId(after) },
+      })
+        .sort({ _id: 1 })
+        .limit(cap)
+        .lean() as unknown as Promise<LeanMessage[]>,
+      User.findById(otherId).select(USER_FIELDS).lean() as unknown as Promise<LeanUser | null>,
+    ]);
+    const result: MessagePage & { conversation?: ConversationDTO } = {
+      items: rows.map(toMessageDTO),
+      nextCursor: null,
+    };
+    if (other) result.conversation = toConversationDTO(convo, me, other);
+    res.json(result);
+    return;
+  }
+
+  const effectiveLimit = Math.min(limit ?? 30, 50);
 
   // New cursors are message ids. An old cursor (an ISO timestamp from a tab opened before this
   // change) keeps the previous timestamp paging so that tab still loads its older messages.
@@ -171,7 +201,6 @@ export async function getMessages(req: Request, res: Response) {
   const before = cursor && !idCursor ? new Date(cursor) : null;
   if (before && Number.isNaN(before.getTime())) throw badRequest("Invalid cursor");
 
-  const conversationFilter = { conversation: str(convo._id) };
   const pageQuery = idCursor
     ? Message.find({
         ...conversationFilter,
@@ -183,12 +212,12 @@ export async function getMessages(req: Request, res: Response) {
 
   // The page of messages and the other person's profile do not depend on each other.
   const [rows, other] = await Promise.all([
-    pageQuery.limit(limit + 1).lean() as unknown as Promise<LeanMessage[]>,
+    pageQuery.limit(effectiveLimit + 1).lean() as unknown as Promise<LeanMessage[]>,
     User.findById(otherId).select(USER_FIELDS).lean() as unknown as Promise<LeanUser | null>,
   ]);
 
-  const hasMore = rows.length > limit;
-  const page = rows.slice(0, limit); // newest first
+  const hasMore = rows.length > effectiveLimit;
+  const page = rows.slice(0, effectiveLimit); // newest first
   const nextCursor = hasMore ? String(page[page.length - 1]!._id) : null;
 
   // Opening the latest page counts as reading the conversation.

@@ -215,6 +215,68 @@ describe("message routes", () => {
     }
     expect(texts.sort()).toEqual(all.map((m) => m.text).sort());
   });
+
+  it("catches up with messages after an id, capped at 100, and checks membership", async () => {
+    const convoId = oid();
+    const afterId = oid();
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: {},
+      })) as never);
+
+    const newer = [
+      { _id: oid(), conversation: convoId, sender: OTHER, text: "first", createdAt: new Date() },
+      { _id: oid(), conversation: convoId, sender: ME, text: "second", createdAt: new Date() },
+    ];
+    let capturedFilter: Record<string, unknown> | undefined;
+    let capturedLimit: number | undefined;
+    vi.spyOn(Message, "find").mockImplementation(((filter: Record<string, unknown>) => {
+      capturedFilter = filter;
+      return {
+        sort: () => ({
+          limit: (n: number) => {
+            capturedLimit = n;
+            return leanOf(newer);
+          },
+        }),
+      };
+    }) as never);
+
+    const res = await request(app)
+      .get(`/api/messages/${convoId}?after=${afterId}&limit=500`)
+      .set(auth);
+    // limit=500 is rejected by Zod (max 100).
+    expect(res.status).toBe(400);
+
+    const ok = await request(app).get(`/api/messages/${convoId}?after=${afterId}`).set(auth);
+    expect(ok.status).toBe(200);
+    expect(ok.body.items.map((m: { text: string }) => m.text)).toEqual(["first", "second"]);
+    expect(ok.body.nextCursor).toBeNull();
+    expect(capturedLimit).toBe(100);
+    expect((capturedFilter?._id as { $gt: mongoose.Types.ObjectId }).$gt.toString()).toBe(
+      afterId.toString(),
+    );
+
+    // Rejects combining cursor and after.
+    const both = await request(app)
+      .get(`/api/messages/${convoId}?cursor=${afterId}&after=${afterId}`)
+      .set(auth);
+    expect(both.status).toBe(400);
+
+    // Enforces membership: non-participant gets 404.
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [OTHER, oid()],
+        lastMessageAt: new Date(),
+        unread: {},
+      })) as never);
+    const outsider = await request(app).get(`/api/messages/${convoId}?after=${afterId}`).set(auth);
+    expect(outsider.status).toBe(404);
+  });
 });
 
 describe("POST /api/contact", () => {

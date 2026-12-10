@@ -2354,14 +2354,20 @@ paths:
           description: The `nextCursor` from the previous page. Leave it out to get the newest messages. A time in ISO 8601 format is still accepted from older versions of the web app.
           schema:
             type: string
+        - name: after
+          in: query
+          required: false
+          description: Id of the newest message already held; returns newer messages (oldest first, capped at 100) for reconnect catch-up. Cannot be combined with `cursor`.
+          schema:
+            type: string
         - name: limit
           in: query
           required: false
-          description: How many messages to return per page.
+          description: How many messages to return per page (max 50 for normal paging, max 100 with `after`).
           schema:
             type: integer
             minimum: 1
-            maximum: 50
+            maximum: 100
             default: 30
       responses:
         "200":

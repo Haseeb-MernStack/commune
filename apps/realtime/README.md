@@ -24,6 +24,10 @@ It reads `.env` from the repository root and exits with a list of problems if a 
 - `src/membership.ts` asks the API who is in a conversation, `src/limits.ts` rate limiting, `src/log.ts` logging
 - `src/tests/` the tests
 
+## Connection state recovery
+
+Socket.IO `connectionStateRecovery` is enabled with a 2-minute window so brief network drops recover missed packets and room memberships automatically. When scaling to multiple realtime instances with the Redis adapter (#390), standard pub/sub adapters do not persist missed packets across instances, so packet replay requires a recovery-capable adapter (such as `@socket.io/redis-streams-adapter`); sticky sessions are still required for HTTP long-polling/handshake routing, not as a replacement for packet persistence. Longer outages always fall back to the web catch-up request (`GET /api/messages/:id?after=<lastId>`).
+
 ## More
 
 [Real time](../../docs/REALTIME.md) (including how to deploy it with the `render.yaml` blueprint) · [Architecture](../../docs/ARCHITECTURE.md) · [Testing](../../docs/TESTING.md)

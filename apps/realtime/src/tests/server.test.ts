@@ -274,3 +274,41 @@ describe("health", () => {
     expect(await res.json()).toEqual({ status: "ok" });
   });
 });
+
+describe("connection state recovery", () => {
+  it("enables Socket.IO connectionStateRecovery with a 2-minute window", () => {
+    const opts = (
+      server.io as unknown as {
+        opts: {
+          connectionStateRecovery?: {
+            maxDisconnectionDuration?: number;
+            skipMiddlewares?: boolean;
+          };
+        };
+      }
+    ).opts;
+    expect(opts.connectionStateRecovery).toEqual({
+      maxDisconnectionDuration: 2 * 60 * 1000,
+      skipMiddlewares: false,
+    });
+  });
+});
+
+describe("connection state recovery", () => {
+  it("enables Socket.IO connectionStateRecovery with a 2-minute window", () => {
+    const opts = (
+      server.io as unknown as {
+        opts: {
+          connectionStateRecovery?: {
+            maxDisconnectionDuration?: number;
+            skipMiddlewares?: boolean;
+          };
+        };
+      }
+    ).opts;
+    expect(opts.connectionStateRecovery).toEqual({
+      maxDisconnectionDuration: 2 * 60 * 1000,
+      skipMiddlewares: false,
+    });
+  });
+});

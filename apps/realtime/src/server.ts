@@ -15,6 +15,7 @@ const MAX_ACTIVE_LOOKUP = 50;
 const MAX_BODY_BYTES = 10_000;
 const MAX_ROOMS_PER_SOCKET = 20;
 const MAX_TARGETS_PER_EMIT = 10;
+const RECOVERY_WINDOW_MS = 2 * 60 * 1000;
 
 const userRoom = (userId: string) => `user:${userId}`;
 const convRoom = (conversationId: string) => `conv:${conversationId}`;
@@ -92,6 +93,12 @@ export function createRealtimeServer(config: Config, membership?: Membership) {
     pingInterval: 25_000,
     pingTimeout: 20_000,
     connectTimeout: 10_000,
+    // Recover missed packets across brief drops (up to 2 minutes). Keep middlewares enabled so
+    // expired or revoked tokens are rejected before Socket.IO writes any replayed packets.
+    connectionStateRecovery: {
+      maxDisconnectionDuration: RECOVERY_WINDOW_MS,
+      skipMiddlewares: false,
+    },
     // Browsers must come from the web app. Requests without an Origin are not browsers; they
     // still need a valid token below.
     allowRequest: (req, cb) => {
@@ -182,6 +189,11 @@ export function createRealtimeServer(config: Config, membership?: Membership) {
     const data = socket.data as SocketData & { expiresAt: number };
     const userId = data.userId;
     data.conversations = new Set();
+    if (socket.recovered) {
+      for (const room of socket.rooms) {
+        if (room.startsWith("conv:")) data.conversations.add(room.slice(5));
+      }
+    }
 
     socket.join(userRoom(userId));
     const sockets = online.get(userId) ?? new Set<string>();

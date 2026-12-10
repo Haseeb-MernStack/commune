@@ -100,6 +100,7 @@ function Thread({ id }: { id: string }) {
   // Live: join this conversation's room for typing and online status.
   useEffect(() => joinConversation(id), [id]);
   const otherId = thread.data?.conversation?.other.id;
+  const reconnecting = useRealtime((s) => s.reconnecting);
   const typing = useRealtime((s) => s.typing[id] === true);
   const online = useRealtime((s) => (otherId ? s.presence[otherId] === true : false));
 
@@ -185,7 +186,9 @@ function Thread({ id }: { id: string }) {
               <strong>
                 @{other.username} <PlusBadge plus={other.plus} />
               </strong>
-              {typing ? (
+              {reconnecting ? (
+                <span className="chat-status">Reconnecting…</span>
+              ) : typing ? (
                 <span className="chat-status typing-label">typing…</span>
               ) : online ? (
                 <span className="chat-status">

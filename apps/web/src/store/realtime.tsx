@@ -1,11 +1,24 @@
 import { useEffect, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ConversationDTO, MessageDTO } from "@commune/shared";
-import type { ThreadPage } from "../hooks/useMessages";
-import { realtimeEnabled, startRealtime, stopRealtime } from "../lib/realtime";
+import {
+  PENDING_PREFIX,
+  catchUpMessages,
+  mergeMessages,
+  type ThreadPage,
+} from "../hooks/useMessages";
+import {
+  isRealtimeConnected,
+  realtimeEnabled,
+  recordCatchUpMetric,
+  startRealtime,
+  stopRealtime,
+} from "../lib/realtime";
 import { isViewingConversation, playSound } from "../lib/sound";
 import { showToast } from "../lib/toast";
 import { useAuth } from "./auth";
+
+const CATCH_UP_CAP = 100;
 
 /** Adds a message to a loaded conversation unless it is already there (own sends arrive twice). */
 export function appendUnique(page: ThreadPage, message: MessageDTO): ThreadPage {
@@ -25,8 +38,25 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!realtimeEnabled || !userId) return;
 
+    // Tracks the newest message id known to have a complete boundary per conversation, so HTTP
+    // sends made while offline do not advance the cursor past missed peer messages.
+    const syncedCursor = new Map<string, string>();
+    const unsubscribeCache = qc.getQueryCache().subscribe((event) => {
+      if (event.type !== "updated" || event.action.type !== "success") return;
+      const key = event.query.queryKey;
+      if (key[0] !== "thread" || typeof key[1] !== "string" || !isRealtimeConnected()) return;
+      const data = event.query.state.data as ThreadPage | undefined;
+      const lastSaved = [...(data?.items ?? [])]
+        .reverse()
+        .find((m) => !m.id.startsWith(PENDING_PREFIX));
+      if (lastSaved) syncedCursor.set(key[1], lastSaved.id);
+    });
+
     startRealtime({
       onMessage: ({ message }) => {
+        if (!message.id.startsWith(PENDING_PREFIX)) {
+          syncedCursor.set(message.conversationId, message.id);
+        }
         qc.setQueryData<ThreadPage>(["thread", message.conversationId], (old) => {
           if (!old) return old;
           const next = appendUnique(old, message);
@@ -75,19 +105,48 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         void qc.invalidateQueries({ queryKey: ["unread-count"] });
       },
       onResync: () => {
-        // Events sent while the connection was down are gone, so ask the server what changed.
-        for (const key of [
-          "thread",
-          "conversations",
-          "unread-messages",
-          "notifications",
-          "unread-count",
-        ]) {
+        // Recover missed messages precisely for each cached thread via ?after=<lastId>.
+        const threadQueries = qc.getQueryCache().findAll({ queryKey: ["thread"] });
+        for (const query of threadQueries) {
+          const convoId = query.queryKey[1];
+          if (typeof convoId !== "string") continue;
+          const afterId = syncedCursor.get(convoId);
+          if (!afterId) {
+            void qc.invalidateQueries({ queryKey: ["thread", convoId] });
+            continue;
+          }
+          void catchUpMessages(convoId, afterId)
+            .then((page) => {
+              recordCatchUpMetric(page.items.length);
+              const lastFetched = page.items[page.items.length - 1];
+              if (lastFetched) syncedCursor.set(convoId, lastFetched.id);
+              qc.setQueryData<ThreadPage>(["thread", convoId], (old) => {
+                if (!old) return old;
+                const items =
+                  page.items.length > 0 ? mergeMessages(old.items, page.items) : old.items;
+                return {
+                  ...old,
+                  items,
+                  ...(page.conversation ? { conversation: page.conversation } : {}),
+                };
+              });
+              if (page.items.length >= CATCH_UP_CAP) {
+                void qc.invalidateQueries({ queryKey: ["thread", convoId] });
+              }
+            })
+            .catch(() => {
+              void qc.invalidateQueries({ queryKey: ["thread", convoId] });
+            });
+        }
+        for (const key of ["conversations", "unread-messages", "notifications", "unread-count"]) {
           void qc.invalidateQueries({ queryKey: [key] });
         }
       },
     });
-    return () => stopRealtime();
+    return () => {
+      unsubscribeCache();
+      stopRealtime();
+    };
   }, [userId, qc]);
 
   return <>{children}</>;
