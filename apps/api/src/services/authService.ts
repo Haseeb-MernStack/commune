@@ -75,7 +75,7 @@ async function recordFailedLogin(userId: unknown) {
   const updated = await User.findOneAndUpdate(
     { _id: userId },
     { $inc: { failedLogins: 1 } },
-    { new: true },
+    { returnDocument: "after" },
   ).select("+failedLogins");
   if (updated && (updated.failedLogins ?? 0) >= MAX_FAILED_LOGINS) {
     await User.updateOne(

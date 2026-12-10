@@ -262,7 +262,7 @@ export async function start(req: Request, res: Response) {
   const convo = (await Conversation.findOneAndUpdate(
     { key },
     { $setOnInsert: { key, participants: [me, targetId], lastMessageAt: new Date() } },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: "after" },
   ).lean()) as unknown as LeanConversation;
 
   const message = await saveMessage(str(convo._id), me, targetId, req.body.text);
