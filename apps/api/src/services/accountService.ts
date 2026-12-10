@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import type { Types } from "mongoose";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
 import { AuthToken } from "../models/AuthToken.js";
@@ -19,7 +20,7 @@ const TTL_MS: Record<Purpose, number> = {
 };
 
 /** Replaces any earlier token of this kind for the user and returns the new raw token. */
-async function createToken(userId: unknown, purpose: Purpose) {
+async function createToken(userId: Types.ObjectId, purpose: Purpose) {
   const { token, hash } = generateRefreshToken();
   await AuthToken.deleteMany({ user: userId, purpose });
   await AuthToken.create({

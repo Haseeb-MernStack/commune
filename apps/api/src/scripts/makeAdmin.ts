@@ -18,7 +18,11 @@ async function main() {
   }
 
   await mongoose.connect(env.MONGODB_URI, { serverSelectionTimeoutMS: 8000 });
-  const user = await User.findOneAndUpdate({ email }, { $set: { role: "admin" } }, { returnDocument: "after" });
+  const user = await User.findOneAndUpdate(
+    { email },
+    { $set: { role: "admin" } },
+    { returnDocument: "after" },
+  );
   await mongoose.disconnect();
 
   if (!user) {
