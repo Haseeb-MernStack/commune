@@ -122,8 +122,6 @@ export async function leave(req: Request, res: Response) {
 
 export async function posts(req: Request, res: Response) {
   const community = await findBySlug(req.params.slug);
-  await sendPostPage(req, res, { community: community._id });
-
   const hidden = await hiddenAuthorIds(req.userId!);
   await sendPostPage(req, res, {
     community: community._id,
