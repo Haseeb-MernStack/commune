@@ -179,10 +179,76 @@ describe("POST /api/webhooks/lemonsqueezy", () => {
     expect(res.status).toBe(200);
     expect(del).toHaveBeenCalledWith({ provider: "lemonsqueezy", providerOrderId: "9001" });
   });
+
+  it("revokes access on a full refund payload", async () => {
+    const del = vi.spyOn(Purchase, "deleteOne").mockResolvedValue({} as never);
+    const res = await send(
+      order(
+        { status: "refunded", refunded: true, total: 1000, refunded_amount: 1000 },
+        "order_refunded",
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(del).toHaveBeenCalledWith({ provider: "lemonsqueezy", providerOrderId: "9001" });
+  });
+
+  it("keeps the purchase on a partial refund", async () => {
+    const del = vi.spyOn(Purchase, "deleteOne").mockResolvedValue({} as never);
+    const res = await send(
+      order(
+        { status: "partial_refund", refunded: false, total: 1000, refunded_amount: 300 },
+        "order_refunded",
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect(del).not.toHaveBeenCalled();
+  });
 });
 
 describe("parseWebhook", () => {
   it("ignores payloads without an order id", () => {
     expect(parseWebhook({})).toEqual({ kind: "ignored" });
+  });
+
+  it("reads a full refund", () => {
+    const event = parseWebhook(
+      order(
+        { status: "refunded", refunded: true, total: 1200, refunded_amount: 1200 },
+        "order_refunded",
+      ),
+    );
+    expect(event).toEqual({
+      kind: "refunded",
+      testMode: false,
+      orderId: "9001",
+      full: true,
+      refundedCents: 1200,
+      totalCents: 1200,
+    });
+  });
+
+  it("reads a partial refund", () => {
+    const event = parseWebhook(
+      order(
+        { status: "partial_refund", refunded: false, total: 1200, refunded_amount: 200 },
+        "order_refunded",
+      ),
+    );
+    expect(event).toMatchObject({
+      kind: "refunded",
+      full: false,
+      refundedCents: 200,
+      totalCents: 1200,
+    });
+  });
+
+  it("treats a refund below the total as partial even without the status", () => {
+    const event = parseWebhook(order({ total: 1200, refunded_amount: 200 }, "order_refunded"));
+    expect(event).toMatchObject({ kind: "refunded", full: false });
+  });
+
+  it("treats a refund with no amounts as full, as before", () => {
+    const event = parseWebhook(order({}, "order_refunded"));
+    expect(event).toMatchObject({ kind: "refunded", full: true });
   });
 });

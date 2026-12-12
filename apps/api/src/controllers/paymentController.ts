@@ -111,9 +111,16 @@ export async function lemonSqueezyWebhook(req: Request, res: Response) {
     res.json({ received: true, ignored: "test_mode" });
     return;
   }
-  if (event.kind === "refunded") {
+  if (event.kind === "refunded" && event.full) {
     // Revoke access and take the sale out of the creator's earnings.
     await Purchase.deleteOne({ provider: "lemonsqueezy", providerOrderId: String(event.orderId) });
+  } else if (event.kind === "refunded") {
+    // A partial refund (a goodwill credit, say) keeps the buyer's access and the sale. The
+    // creator's share is not changed automatically: log it so it can be settled by hand.
+    logger.warn(
+      { orderId: event.orderId, refundedCents: event.refundedCents, totalCents: event.totalCents },
+      "Partial refund on a post purchase: access kept, review the creator's earnings by hand",
+    );
   } else if (event.kind === "subscription") {
     await applySubscriptionEvent(event);
   } else if (event.kind === "paid") {
