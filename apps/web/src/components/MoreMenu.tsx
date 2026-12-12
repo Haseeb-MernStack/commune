@@ -17,9 +17,16 @@ export type MoreItem =
  * button. Choosing a page, a click outside, scrolling or a route change closes it.
  */
 export default function MoreMenu({ items, children }: { items: MoreItem[]; children: ReactNode }) {
-  // The menu belongs to the page it was opened on, so navigating closes it without an effect.
+  // The menu belongs to the page it was opened on.
   const { pathname } = useLocation();
   const [openAt, setOpenAt] = useState<string | null>(null);
+  // Forget the open menu as soon as the path changes, so returning to the same page (Back, Forward)
+  // does not bring it back. Done during render so it never flashes open.
+  const [seenAt, setSeenAt] = useState(pathname);
+  if (seenAt !== pathname) {
+    setSeenAt(pathname);
+    setOpenAt(null);
+  }
   const open = openAt === pathname;
   const setOpen = (next: boolean | ((was: boolean) => boolean)) =>
     setOpenAt((was) =>
