@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, useNavigate } from "react-router-dom";
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import SearchBox from "./SearchBox";
 
@@ -57,6 +57,17 @@ describe("SearchBox", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Forward" }));
     expect(box).toHaveValue("dogs");
+  });
+
+  it("clears the too-short hint when the URL query changes", async () => {
+    const box = show();
+    await userEvent.clear(box);
+    await userEvent.type(box, "a{Enter}");
+    expect(screen.getByRole("status")).toHaveTextContent("Type at least 2 characters");
+
+    await userEvent.click(screen.getByRole("button", { name: "Dogs" }));
+    expect(box).toHaveValue("dogs");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
   it("does not interrupt typing while q stays the same", async () => {

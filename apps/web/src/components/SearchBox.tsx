@@ -70,6 +70,7 @@ export default function SearchBox() {
   // change of `q` resets the text: typing never touches the URL, so it is left alone.
   useEffect(() => {
     setText(query);
+    setTooShort(false);
   }, [query]);
 
   const showRecent = open && text.trim() === "" && recent.length > 0;
