@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import Composer from "./Composer";
+import Composer, { afterSent } from "./Composer";
 
 const h = vi.hoisted(() => ({
   create: vi.fn(),
@@ -70,5 +70,75 @@ describe("Composer paid posts", () => {
     expect(ui.price().validity.rangeOverflow).toBe(true);
     expect(screen.getByText(/within the range/i)).toBeInTheDocument();
     expect(ui.post()).toBeDisabled();
+  });
+});
+
+describe("Composer while a post is sending", () => {
+  /** Resolves the post that was sent, as the server answering after the person kept typing. */
+  const succeed = () => {
+    const options = h.create.mock.calls[0]?.[1] as { onSuccess: () => void };
+    act(() => options.onSuccess());
+  };
+
+  it("clears the sent text when the post succeeds", async () => {
+    const user = userEvent.setup();
+    render(<Composer />);
+    await user.type(ui.teaser(), "First post");
+    await user.click(ui.post());
+    succeed();
+    expect(ui.teaser()).toHaveValue("");
+  });
+
+  it("keeps text typed after pressing Post", async () => {
+    const user = userEvent.setup();
+    render(<Composer />);
+    await user.type(ui.teaser(), "First post");
+    await user.click(ui.post());
+    await user.type(ui.teaser(), " Second post");
+    succeed();
+    expect(ui.teaser()).toHaveValue("Second post");
+  });
+
+  it("keeps text that was rewritten while sending", async () => {
+    const user = userEvent.setup();
+    render(<Composer />);
+    await user.type(ui.teaser(), "First post");
+    await user.click(ui.post());
+    await user.clear(ui.teaser());
+    await user.type(ui.teaser(), "Something new");
+    succeed();
+    expect(ui.teaser()).toHaveValue("Something new");
+  });
+
+  it("keeps paid content typed while sending", async () => {
+    const user = userEvent.setup();
+    render(<Composer />);
+    await fillPaidPost(user, "5");
+    await user.click(ui.post());
+    await user.type(ui.premium(), " and more");
+    succeed();
+    expect(ui.premium()).toHaveValue("and more");
+    expect(screen.getByRole("checkbox", { name: /paid/i })).toBeChecked();
+  });
+
+  it("resets the paid fields when nothing was typed", async () => {
+    const user = userEvent.setup();
+    render(<Composer />);
+    await fillPaidPost(user, "5");
+    await user.click(ui.post());
+    succeed();
+    expect(screen.getByRole("checkbox", { name: /paid/i })).not.toBeChecked();
+  });
+});
+
+describe("afterSent", () => {
+  it.each([
+    ["hello", "hello", ""],
+    ["hello world", "hello", "world"],
+    ["edited", "hello", "edited"],
+    ["", "hello", ""],
+    ["new", "", "new"],
+  ])("%j after sending %j is %j", (current, sent, expected) => {
+    expect(afterSent(current, sent)).toBe(expected);
   });
 });
