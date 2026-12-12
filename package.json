@@ -19,6 +19,7 @@
     "test": "npm run test -w @commune/api && npm run test -w @commune/realtime && npm run test -w @commune/web",
     "format": "prettier --write .",
     "lint": "eslint .",
+    "lint:api-docs": "redocly lint docs/openapi.yaml",
     "format:check": "prettier --check .",
     "e2e": "playwright test",
     "prepare": "husky"
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.0",
+    "@redocly/cli": "^2.87.0",
     "concurrently": "^9.0.0",
     "eslint": "^10.14.0",
     "eslint-plugin-jsx-a11y-x": "^0.2.0",
