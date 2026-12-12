@@ -161,8 +161,14 @@ export const createPostSchema = z
 
 /** Search results come in pages of 20, up to 10 pages. */
 export const SEARCH_PAGE_SIZE = 20;
+/** The shortest search the API accepts; the search box and page explain it. */
+export const MIN_SEARCH_LENGTH = 2;
 export const searchQuerySchema = z.object({
-  q: z.string().trim().min(2, "Type at least 2 characters").max(50),
+  q: z
+    .string()
+    .trim()
+    .min(MIN_SEARCH_LENGTH, `Type at least ${MIN_SEARCH_LENGTH} characters`)
+    .max(50),
   // Opaque position returned as `nextCursor`; the API checks it and caps the depth.
   cursor: z.string().max(200).optional(),
 });
