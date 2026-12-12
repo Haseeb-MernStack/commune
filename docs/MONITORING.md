@@ -12,6 +12,12 @@ Three layers, all built in. None needs a paid service.
 Neither reveals versions, settings or paths. Point an uptime monitor at the **ready** URL:
 `https://commune-mu.vercel.app/api/health/ready`.
 
+When the database is down, API requests fail fast with 503
+`{"code":"DATABASE_UNAVAILABLE"}` and a `Retry-After: 5` header, instead of
+waiting for the 8s server-selection timeout. The health endpoints still answer:
+`/api/health` stays 200, and `/api/health/ready` answers `503` with
+`{"status":"degraded","database":"down"}`.
+
 ### Automatic uptime check (built in)
 
 `.github/workflows/uptime.yml` checks every 15 minutes: the website (through the rewrite to the

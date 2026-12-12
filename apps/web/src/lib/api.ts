@@ -163,10 +163,12 @@ export async function api<T>(
   }
 
   if (!res.ok) {
-    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    const data = (await res.json().catch(() => ({}))) as { error?: string ; code?: string};
     // Hosting platforms answer some failures (too large, overloaded) with a plain page, not our JSON.
-    const fallback =
-      res.status === 413
+    const fallback =      
+      res.status === 503 && data?.code === "DATABASE_UNAVAILABLE"      
+      ? "The database is temporarily unavailable. Try again in a moment."
+      : res.status === 413
         ? "That file is too large."
         : res.status === 429
           ? "Too many requests, wait a moment and try again."
