@@ -16,6 +16,16 @@ import { useAuth } from "../store/auth";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 
+/**
+ * What a field should hold once a post has been sent. The fields stay editable while the post
+ * is sending, so only the text that was sent is removed: anything typed after it is kept.
+ */
+export function afterSent(current: string, sent: string): string {
+  if (current === sent) return "";
+  if (sent && current.startsWith(sent)) return current.slice(sent.length).replace(/^\s+/, "");
+  return current;
+}
+
 export default function Composer({ communitySlug }: { communitySlug?: string }) {
   const { user } = useAuth();
   const MAX = user?.plus ? PLUS_POST_LENGTH : FREE_POST_LENGTH;
@@ -42,6 +52,9 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const [premium, setPremium] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const create = useCreatePost();
+  // The latest field values, read when a post finishes sending (its callback sees old state).
+  const latest = useRef({ content, imageUrl, imageAlt, preview, premium });
+  latest.current = { content, imageUrl, imageAlt, preview, premium };
   const upload = useUploadImage("post");
 
   // Free the temporary preview when it is replaced or the composer goes away.
@@ -126,6 +139,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const submit = (e: FormEvent) => {
     e.preventDefault();
     if (!canPost) return;
+    const sent = { content, imageUrl, imageAlt, preview, paid, premium };
     create.mutate(
       {
         content,
@@ -139,13 +153,18 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       },
       {
         onSuccess: () => {
-          setContent("");
-          setImageUrl(null);
-          setImageSize(null);
-          setImageAlt("");
-          setPreview(null);
-          setPaid(false);
-          setPremium("");
+          const now = latest.current;
+          setContent(afterSent(now.content, sent.content));
+          setImageAlt(afterSent(now.imageAlt, sent.imageAlt));
+          const premiumLeft = afterSent(now.premium, sent.premium);
+          setPremium(premiumLeft);
+          if (sent.paid && premiumLeft === "") setPaid(false);
+          // Keep an image that was attached or replaced while the post was sending.
+          if (now.imageUrl === sent.imageUrl && now.preview === sent.preview) {
+            setImageUrl(null);
+            setImageSize(null);
+            setPreview(null);
+          }
         },
       },
     );
