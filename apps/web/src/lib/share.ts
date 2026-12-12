@@ -47,7 +47,7 @@ export async function copyLink({
   } catch {
     showToast({
       title: "Could not copy the link",
-      body: "Copy this page's address from the address bar instead.",
+      body: targetUrl,
       to,
     });
     return false;
