@@ -12,6 +12,7 @@ vi.hoisted(() => {
 });
 
 import { createApp } from "../app.js";
+import { logger } from "../config/logger.js";
 import { Post } from "../models/Post.js";
 import { Purchase } from "../models/Purchase.js";
 import { User } from "../models/User.js";
@@ -162,8 +163,30 @@ describe("POST /api/webhooks/lemonsqueezy", () => {
     vi.spyOn(Purchase, "create").mockRejectedValue(
       Object.assign(new Error("dup"), { code: 11000 }),
     );
+    // The order is already recorded, so this is a retry and nothing is reported.
+    vi.spyOn(Purchase, "exists").mockResolvedValue({ _id: POST_ID } as never);
+    const logError = vi.spyOn(logger, "error").mockImplementation(() => undefined);
     const res = await send(order());
     expect(res.status).toBe(200);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
+  it("logs an error for a second paid order on a post the buyer already owns", async () => {
+    vi.spyOn(Post, "findById").mockReturnValue(
+      chain({ author: CREATOR, priceCents: 1000 }) as never,
+    );
+    vi.spyOn(Purchase, "create").mockRejectedValue(
+      Object.assign(new Error("dup"), { code: 11000 }),
+    );
+    // No purchase with this order id exists, so this is a new order, not a retry.
+    vi.spyOn(Purchase, "exists").mockResolvedValue(null as never);
+    const logError = vi.spyOn(logger, "error").mockImplementation(() => undefined);
+    const res = await send(order());
+    expect(res.status).toBe(200);
+    expect(logError).toHaveBeenCalledWith(
+      expect.objectContaining({ orderId: "9001", userId: BUYER, postId: POST_ID }),
+      expect.any(String),
+    );
   });
 
   it("ignores unpaid orders and unrelated events", async () => {
