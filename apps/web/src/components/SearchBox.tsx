@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../store/auth";
@@ -57,11 +57,18 @@ export default function SearchBox() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const { user } = useAuth();
-  const [text, setText] = useState(params.get("q") ?? "");
+  const query = params.get("q") ?? "";
+  const [text, setText] = useState(query);
   const [recent, setRecent] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // The header box stays mounted across pages, so Back and Forward must update it. Only a
+  // change of `q` resets the text: typing never touches the URL, so it is left alone.
+  useEffect(() => {
+    setText(query);
+  }, [query]);
 
   const showRecent = open && text.trim() === "" && recent.length > 0;
 
