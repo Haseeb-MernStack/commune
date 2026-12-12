@@ -125,10 +125,16 @@ export const createPostSchema = z
     path: ["priceCents"],
   });
 
+/** Searches shorter than this are not sent to the API. */
+export const MIN_SEARCH_LENGTH = 2;
 /** Search results come in pages of 20, up to 10 pages. */
 export const SEARCH_PAGE_SIZE = 20;
 export const searchQuerySchema = z.object({
-  q: z.string().trim().min(2, "Type at least 2 characters").max(50),
+  q: z
+    .string()
+    .trim()
+    .min(MIN_SEARCH_LENGTH, `Type at least ${MIN_SEARCH_LENGTH} characters`)
+    .max(50),
   // Opaque position returned as `nextCursor`; the API checks it and caps the depth.
   cursor: z.string().max(200).optional(),
 });

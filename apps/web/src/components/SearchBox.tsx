@@ -1,7 +1,10 @@
 import { useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { MIN_SEARCH_LENGTH } from "@commune/shared";
 import { useAuth } from "../store/auth";
+
+export { MIN_SEARCH_LENGTH };
 
 /** One list per account, so people sharing a browser never see each other's searches. */
 const storageKey = (userId: string) => `commune:recent-searches:${userId}`;
@@ -61,13 +64,20 @@ export default function SearchBox() {
   const [recent, setRecent] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  const [tooShort, setTooShort] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const showRecent = open && text.trim() === "" && recent.length > 0;
 
   const runSearch = (query: string) => {
     const q = query.trim();
-    if (q.length < 2) return;
+    if (q.length < MIN_SEARCH_LENGTH) {
+      setTooShort(true);
+      setOpen(false);
+      setActive(-1);
+      return;
+    }
+    setTooShort(false);
     recordRecentSearch(q, user?.id);
     setText(q);
     setOpen(false);
@@ -127,6 +137,7 @@ export default function SearchBox() {
         value={text}
         onChange={(e) => {
           setText(e.target.value);
+          setTooShort(false);
           setActive(-1);
         }}
         onFocus={() => {
@@ -145,6 +156,26 @@ export default function SearchBox() {
         aria-activedescendant={showRecent && active >= 0 ? `recent-search-${active}` : undefined}
         maxLength={50}
       />
+      {tooShort && (
+        <p
+          role="status"
+          className="muted small"
+          style={{
+            position: "absolute",
+            top: "calc(100% + 4px)",
+            left: 0,
+            right: 0,
+            margin: 0,
+            background: "var(--surface)",
+            border: "1px solid var(--border)",
+            borderRadius: 8,
+            padding: "4px 8px",
+            zIndex: 50,
+          }}
+        >
+          Type at least {MIN_SEARCH_LENGTH} characters
+        </p>
+      )}
       {showRecent && (
         <div
           id="recent-searches"
