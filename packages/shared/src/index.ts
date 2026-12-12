@@ -125,10 +125,10 @@ export const createPostSchema = z
     path: ["priceCents"],
   });
 
-/** Searches shorter than this are not sent to the API. */
-export const MIN_SEARCH_LENGTH = 2;
 /** Search results come in pages of 20, up to 10 pages. */
 export const SEARCH_PAGE_SIZE = 20;
+/** The shortest search the API accepts; the search box and page explain it. */
+export const MIN_SEARCH_LENGTH = 2;
 export const searchQuerySchema = z.object({
   q: z
     .string()

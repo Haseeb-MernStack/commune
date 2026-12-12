@@ -1,22 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import SearchBox from "./SearchBox";
 
 vi.mock("../store/auth", () => ({ useAuth: () => ({ user: null }) }));
-
-function renderSearchBox() {
-  render(
-    <MemoryRouter initialEntries={["/"]}>
-      <Routes>
-        <Route path="/" element={<SearchBox />} />
-        <Route path="/search" element={<p>Search results</p>} />
-      </Routes>
-    </MemoryRouter>,
-  );
-  return screen.getByRole("combobox", { name: "Search people and posts" });
-}
 
 describe("SearchBox on phones (#623)", () => {
   it("shows a Search key and no browser suggestions over its own list", () => {
@@ -32,36 +20,50 @@ describe("SearchBox on phones (#623)", () => {
   });
 });
 
-describe("SearchBox short searches (#700)", () => {
-  it("shows a hint and stays on the page for one character", async () => {
+describe("SearchBox with a query that is too short (#700)", () => {
+  it("explains the minimum instead of doing nothing, and does not navigate", async () => {
     const user = userEvent.setup();
-    const box = renderSearchBox();
+    renderAtSearch();
 
-    await user.type(box, "a{Enter}");
+    await user.type(searchBox(), "a{Enter}");
 
     expect(screen.getByRole("status")).toHaveTextContent("Type at least 2 characters");
-    expect(screen.queryByText("Search results")).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/feed");
   });
 
-  it("clears the hint as soon as the text changes", async () => {
+  it("clears the hint when the text changes", async () => {
     const user = userEvent.setup();
-    const box = renderSearchBox();
+    renderAtSearch();
 
-    await user.type(box, "a{Enter}");
-    expect(screen.getByRole("status")).toBeInTheDocument();
+    await user.type(searchBox(), "a{Enter}");
+    await user.type(searchBox(), "b");
 
-    await user.type(box, "b");
-
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 
-  it("navigates to the results for two characters", async () => {
+  it("searches with two characters and shows no hint", async () => {
     const user = userEvent.setup();
-    const box = renderSearchBox();
+    renderAtSearch();
 
-    await user.type(box, "ab{Enter}");
+    await user.type(searchBox(), "ab{Enter}");
 
-    expect(await screen.findByText("Search results")).toBeInTheDocument();
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByTestId("location")).toHaveTextContent("/search?q=ab");
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
   });
 });
+
+const searchBox = () => screen.getByRole("combobox", { name: "Search people and posts" });
+
+function renderAtSearch() {
+  render(
+    <MemoryRouter initialEntries={["/feed"]}>
+      <SearchBox />
+      <Location />
+    </MemoryRouter>,
+  );
+}
+
+function Location() {
+  const location = useLocation();
+  return <p data-testid="location">{location.pathname + location.search}</p>;
+}

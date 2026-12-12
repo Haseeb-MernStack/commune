@@ -4,8 +4,6 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { MIN_SEARCH_LENGTH } from "@commune/shared";
 import { useAuth } from "../store/auth";
 
-export { MIN_SEARCH_LENGTH };
-
 /** One list per account, so people sharing a browser never see each other's searches. */
 const storageKey = (userId: string) => `commune:recent-searches:${userId}`;
 const MAX_RECENT = 5;
@@ -72,9 +70,8 @@ export default function SearchBox() {
   const runSearch = (query: string) => {
     const q = query.trim();
     if (q.length < MIN_SEARCH_LENGTH) {
+      // The API needs a longer query, so explain why nothing happened.
       setTooShort(true);
-      setOpen(false);
-      setActive(-1);
       return;
     }
     setTooShort(false);
@@ -137,8 +134,8 @@ export default function SearchBox() {
         value={text}
         onChange={(e) => {
           setText(e.target.value);
-          setTooShort(false);
           setActive(-1);
+          setTooShort(false);
         }}
         onFocus={() => {
           if (user) setRecent(loadRecentSearches(user.id));
@@ -156,26 +153,9 @@ export default function SearchBox() {
         aria-activedescendant={showRecent && active >= 0 ? `recent-search-${active}` : undefined}
         maxLength={50}
       />
-      {tooShort && (
-        <p
-          role="status"
-          className="muted small"
-          style={{
-            position: "absolute",
-            top: "calc(100% + 4px)",
-            left: 0,
-            right: 0,
-            margin: 0,
-            background: "var(--surface)",
-            border: "1px solid var(--border)",
-            borderRadius: 8,
-            padding: "4px 8px",
-            zIndex: 50,
-          }}
-        >
-          Type at least {MIN_SEARCH_LENGTH} characters
-        </p>
-      )}
+      <span role="status" className="muted small">
+        {tooShort ? `Type at least ${MIN_SEARCH_LENGTH} characters` : ""}
+      </span>
       {showRecent && (
         <div
           id="recent-searches"
