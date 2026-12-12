@@ -67,6 +67,64 @@ describe("POST /api/auth/forgot-password", () => {
     expect(stored.tokenHash).not.toBe(raw);
   });
 
+  it("waits for the reset email send before answering", async () => {
+    vi.spyOn(User, "findOne").mockReturnValue(
+      chain({ _id: USER_ID, email: "sam@example.com", username: "sam", banned: false }) as never,
+    );
+    let resolveMail!: () => void;
+    vi.mocked(sendMail).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveMail = resolve;
+        }),
+    );
+    let responseSettled = false;
+    const responsePromise = request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "sam@example.com" })
+      .then((res) => {
+        responseSettled = true;
+        return res;
+      });
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+    expect(responseSettled).toBe(false);
+    resolveMail();
+    const res = await responsePromise;
+    expect(res.status).toBe(202);
+  });
+
+  it("still answers 202 when the token write fails, so the error reveals nothing", async () => {
+    vi.spyOn(User, "findOne").mockReturnValue(
+      chain({ _id: USER_ID, email: "sam@example.com", username: "sam", banned: false }) as never,
+    );
+    vi.mocked(AuthToken.create).mockRejectedValue(new Error("database down") as never);
+    const res = await request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "sam@example.com" });
+    expect(res.status).toBe(202);
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it("gives the same status and body for known and unknown emails", async () => {
+    vi.spyOn(User, "findOne")
+      .mockReturnValueOnce(chain(null) as never)
+      .mockReturnValueOnce(
+        chain({ _id: USER_ID, email: "sam@example.com", username: "sam", banned: false }) as never,
+      );
+    const unknown = await request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "ghost@example.com" });
+    const known = await request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "sam@example.com" });
+    expect(known.status).toBe(202);
+    expect({ status: known.status, body: known.body }).toEqual({
+      status: unknown.status,
+      body: unknown.body,
+    });
+  });
+
   it("does not email suspended accounts", async () => {
     vi.spyOn(User, "findOne").mockReturnValue(
       chain({ _id: USER_ID, email: "a@b.co", username: "x", banned: true }) as never,
