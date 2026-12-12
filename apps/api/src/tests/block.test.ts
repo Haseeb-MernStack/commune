@@ -4,6 +4,7 @@ import { setBlockSchema } from "@commune/shared";
 import { createApp } from "../app.js";
 import { Block } from "../models/Block.js";
 import { Comment } from "../models/Comment.js";
+import { Community } from "../models/Community.js";
 import { Conversation } from "../models/Conversation.js";
 import { Follow } from "../models/Follow.js";
 import { Bookmark } from "../models/Bookmark.js";
@@ -138,6 +139,20 @@ describe("feeds, search and notifications hide muted and blocked people", () => 
     vi.spyOn(Bookmark, "find").mockReturnValue(chain([]));
     expect((await call(app, "get", "/api/posts", token)).status).toBe(200);
     expect(find).toHaveBeenCalledWith({ author: { $nin: [OTHER] } });
+  });
+
+  it("a community feed excludes them, and answers once", async () => {
+    const community = oid();
+    vi.spyOn(Community, "findOne").mockReturnValue({
+      lean: () => Promise.resolve({ _id: community, slug: "typescript" }),
+    } as never);
+    hiding(OTHER);
+    const find = vi.spyOn(Post, "find").mockReturnValue(chain([]));
+    vi.spyOn(Like, "find").mockReturnValue(chain([]));
+    vi.spyOn(Bookmark, "find").mockReturnValue(chain([]));
+    expect((await call(app, "get", "/api/communities/typescript/posts", token)).status).toBe(200);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(find).toHaveBeenCalledWith({ community, author: { $nin: [OTHER] } });
   });
 
   it("the following feed drops them from the list of authors", async () => {
