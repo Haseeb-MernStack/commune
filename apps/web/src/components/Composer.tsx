@@ -184,7 +184,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
               type="number"
               min={MIN_PRICE_CENTS / 100}
               max={MAX_PRICE_CENTS / 100}
-              step="0.5"
+              step="0.01"
               value={price}
               onChange={(e) => setPrice(e.target.value)}
             />

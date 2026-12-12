@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -84,17 +84,46 @@ describe("ProfileQrSheet", () => {
     await user.click(screen.getByRole("button", { name: "Open QR" }));
     await user.click(await screen.findByRole("button", { name: "Download image" }));
 
-    await waitFor(() => {
-      expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
-      expect(clickSpy).toHaveBeenCalledTimes(1);
-      expect(revokeObjectURL).toHaveBeenCalledWith("blob:commune-qr");
-    });
+    await waitFor(
+      () => {
+        expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+        expect(clickSpy).toHaveBeenCalledTimes(1);
+        expect(revokeObjectURL).toHaveBeenCalledWith("blob:commune-qr");
+      },
+      { timeout: 2000 },
+    );
 
     expect(mockToCanvas).toHaveBeenCalledWith(
       expect.any(HTMLCanvasElement),
       `${window.location.origin}/u/sam?ref=qr`,
       expect.objectContaining({ width: 1024, margin: 4, errorCorrectionLevel: "M" }),
     );
+  });
+
+  it("delays revoking the object URL so the download can start", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    const createObjectURL = vi.fn().mockReturnValue("blob:commune-qr");
+    const revokeObjectURL = vi.fn();
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+
+    render(<Harness username="sam" />);
+    fireEvent.click(screen.getByRole("button", { name: "Open QR" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download image" }));
+
+    for (let i = 0; i < 10 && clickSpy.mock.calls.length === 0; i++) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).not.toHaveBeenCalled();
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:commune-qr");
+    vi.useRealTimers();
   });
 
   it("shares the PNG file when navigator.canShare({ files }) is true", async () => {

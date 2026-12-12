@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { MIN_SEARCH_LENGTH } from "@commune/shared";
 import { useAuth } from "../store/auth";
 
 /** One list per account, so people sharing a browser never see each other's searches. */
@@ -62,6 +63,7 @@ export default function SearchBox() {
   const [recent, setRecent] = useState<string[]>([]);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
+  const [tooShort, setTooShort] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   // The header box stays mounted across pages, so Back and Forward must update it. Only a
@@ -74,7 +76,12 @@ export default function SearchBox() {
 
   const runSearch = (query: string) => {
     const q = query.trim();
-    if (q.length < 2) return;
+    if (q.length < MIN_SEARCH_LENGTH) {
+      // The API needs a longer query, so explain why nothing happened.
+      setTooShort(true);
+      return;
+    }
+    setTooShort(false);
     recordRecentSearch(q, user?.id);
     setText(q);
     setOpen(false);
@@ -135,6 +142,7 @@ export default function SearchBox() {
         onChange={(e) => {
           setText(e.target.value);
           setActive(-1);
+          setTooShort(false);
         }}
         onFocus={() => {
           if (user) setRecent(loadRecentSearches(user.id));
@@ -152,6 +160,9 @@ export default function SearchBox() {
         aria-activedescendant={showRecent && active >= 0 ? `recent-search-${active}` : undefined}
         maxLength={50}
       />
+      <span role="status" className="muted small">
+        {tooShort ? `Type at least ${MIN_SEARCH_LENGTH} characters` : ""}
+      </span>
       {showRecent && (
         <div
           id="recent-searches"

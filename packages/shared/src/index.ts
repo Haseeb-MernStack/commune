@@ -13,8 +13,42 @@ export const usernameSchema = z
   .max(24)
   .regex(/^[a-z0-9_]+$/, "Lowercase letters, numbers and underscores only");
 
+/**
+ * Names nobody can register: "me" is a route ("/users/me" is matched before "/users/:username"),
+ * and the others could pass for the site itself. One list for the API and the web app.
+ */
+export const RESERVED_USERNAMES: readonly string[] = [
+  "me",
+  "admin",
+  "administrator",
+  "api",
+  "support",
+  "help",
+  "moderator",
+  "root",
+  "system",
+  "staff",
+  "security",
+  "commune",
+];
+
+export function isReservedUsername(username: string): boolean {
+  return RESERVED_USERNAMES.includes(username.trim().toLowerCase());
+}
+
+/**
+ * A username someone picks for a new account. Lookups keep using `usernameSchema`, so an account
+ * that already has one of these names can still be found.
+ */
+export const newUsernameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .refine((name) => !isReservedUsername(name), "This username is reserved, please pick another one")
+  .pipe(usernameSchema);
+
 export const registerSchema = z.object({
-  username: usernameSchema,
+  username: newUsernameSchema,
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(8).max(128),
 });
@@ -127,8 +161,14 @@ export const createPostSchema = z
 
 /** Search results come in pages of 20, up to 10 pages. */
 export const SEARCH_PAGE_SIZE = 20;
+/** The shortest search the API accepts; the search box and page explain it. */
+export const MIN_SEARCH_LENGTH = 2;
 export const searchQuerySchema = z.object({
-  q: z.string().trim().min(2, "Type at least 2 characters").max(50),
+  q: z
+    .string()
+    .trim()
+    .min(MIN_SEARCH_LENGTH, `Type at least ${MIN_SEARCH_LENGTH} characters`)
+    .max(50),
   // Opaque position returned as `nextCursor`; the API checks it and caps the depth.
   cursor: z.string().max(200).optional(),
 });

@@ -464,8 +464,10 @@ export async function deleteComment(req: Request, res: Response) {
     post?.author.toString() === req.userId ||
     req.userRole === "admin";
   if (!allowed) throw forbidden("You can only delete your own comments");
-  await Comment.deleteOne({ _id: comment._id });
-  if (post) {
+  // Two deletes of one comment (its author and the post's author at once, or a repeated request)
+  // both pass the checks above; only the one that actually removed it lowers the count.
+  const { deletedCount } = await Comment.deleteOne({ _id: comment._id });
+  if (deletedCount === 1 && post) {
     // The count never goes below zero, even if it drifted.
     await Post.updateOne(
       { _id: post._id, commentCount: { $gt: 0 } },

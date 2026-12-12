@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Outlet, RouterProvider, createMemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
 
@@ -77,5 +77,35 @@ describe("More menu", () => {
     await userEvent.click(screen.getByRole("button", { name: "More" }));
     await userEvent.click(document.body);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
+  it("stays closed when a page is left and come back to by navigation", async () => {
+    const router = createMemoryRouter(
+      [
+        {
+          // A layout route, like the side column: the menu stays mounted across pages.
+          element: (
+            <>
+              <MoreMenu items={items}>
+                <span>More</span>
+              </MoreMenu>
+              <Outlet />
+            </>
+          ),
+          children: [
+            { path: "/", element: <p>Home</p> },
+            { path: "/elsewhere", element: <p>Elsewhere</p> },
+          ],
+        },
+      ],
+      { initialEntries: ["/"] },
+    );
+    render(<RouterProvider router={router} />);
+    await userEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    await act(() => router.navigate("/elsewhere"));
+    await act(() => router.navigate("/"));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "false");
   });
 });
