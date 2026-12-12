@@ -1,6 +1,9 @@
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import userEvent from "@testing-library/user-event";
+import type { MessageDTO } from "@commune/shared";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
+import { loadOlder, useMarkRead, useSendMessage, useThread } from "../hooks/useMessages";
 import MessagesPage from "./MessagesPage";
 
 const mockUseConversations = vi.fn();
@@ -77,3 +80,55 @@ describe("MessagesPage empty conversations state", () => {
     expect(screen.queryByRole("heading", { name: "No conversations yet" })).not.toBeInTheDocument();
   });
 });
+
+describe("MessagesPage loading earlier messages (#710)", () => {
+  it("shows an error and lets the person try again when the request fails", async () => {
+    const user = userEvent.setup();
+    renderThread();
+    vi.mocked(loadOlder)
+      .mockRejectedValueOnce(new Error("Network error"))
+      .mockResolvedValueOnce({ items: [message("m0", "First hello")], nextCursor: null });
+
+    await user.click(screen.getByRole("button", { name: "Load earlier messages" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load earlier messages.");
+    expect(screen.getByText("Latest message")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("First hello")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(loadOlder).toHaveBeenLastCalledWith("c1", "cursor-1");
+  });
+});
+
+function renderThread() {
+  Element.prototype.scrollIntoView = vi.fn();
+  mockUseConversations.mockReturnValue({ data: [], isLoading: false, isError: false });
+  vi.mocked(useMarkRead).mockReturnValue({ mutate: vi.fn() } as never);
+  vi.mocked(useSendMessage).mockReturnValue({ isError: false, mutateAsync: vi.fn() } as never);
+  vi.mocked(useThread).mockReturnValue({
+    isLoading: false,
+    isError: false,
+    isSuccess: true,
+    data: { conversation: null, items: [message("m1", "Latest message")], nextCursor: "cursor-1" },
+  } as never);
+
+  render(
+    <MemoryRouter initialEntries={["/messages/c1"]}>
+      <Routes>
+        <Route path="/messages/:id" element={<MessagesPage />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+function message(id: string, text: string): MessageDTO {
+  return {
+    id,
+    conversationId: "c1",
+    text,
+    senderId: "other",
+    createdAt: "2026-12-01T10:00:00.000Z",
+  };
+}

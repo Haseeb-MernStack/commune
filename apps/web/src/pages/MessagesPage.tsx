@@ -93,6 +93,7 @@ function Thread({ id }: { id: string }) {
   const [older, setOlder] = useState<MessageDTO[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -108,6 +109,7 @@ function Thread({ id }: { id: string }) {
   useEffect(() => {
     setOlder([]);
     setOlderCursor(undefined);
+    setOlderError(false);
     stick.current = true;
   }, [id]);
 
@@ -158,11 +160,15 @@ function Thread({ id }: { id: string }) {
   const showOlder = async () => {
     if (!cursor) return;
     setLoadingOlder(true);
+    setOlderError(false);
     stick.current = false;
     try {
       const page = await loadOlder(id, cursor);
       setOlder((o) => [...page.items, ...o]);
       setOlderCursor(page.nextCursor);
+    } catch {
+      // Keep what is already shown; the button stays to try again.
+      setOlderError(true);
     } finally {
       setLoadingOlder(false);
     }
@@ -207,8 +213,13 @@ function Thread({ id }: { id: string }) {
             onClick={() => void showOlder()}
             disabled={loadingOlder}
           >
-            {loadingOlder ? "Loading…" : "Load earlier messages"}
+            {loadingOlder ? "Loading…" : olderError ? "Try again" : "Load earlier messages"}
           </button>
+        )}
+        {cursor && olderError && (
+          <p className="error small center" role="alert">
+            Could not load earlier messages.
+          </p>
         )}
         {messages.length === 0 && <p className="muted center">No messages yet. Say hello!</p>}
         {messages.map((m) => {
