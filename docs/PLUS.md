@@ -15,6 +15,11 @@ tax/VAT, sends receipts and hosts the customer portal. We never see card details
   `LEMONSQUEEZY_ACCEPT_TEST_MODE` off (the default in production) test-mode checkouts are refused and
   test-mode webhooks are ignored, so nobody can get Plus without really paying.
 - Mock mode (no Lemon Squeezy keys) exists only outside production.
+- **Refunds of a paid post.** Lemon Squeezy sends `order_refunded` for full and partial refunds. A full
+  refund (status `refunded`) removes the purchase: the buyer loses access and the sale leaves the
+  creator's earnings. A partial refund (status `partial_refund`, `refunded_amount` below `total`) keeps
+  the purchase and access, and the API logs a warning ("Partial refund on a post purchase") so the
+  creator's share can be adjusted by hand.
 
 ## 1. Lemon Squeezy setup
 1. Products → New product → pricing **Subscription**, e.g. $5 / month. Copy the **variant id**.
