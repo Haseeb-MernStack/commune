@@ -1,7 +1,12 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import type { Response } from "express";
-import type { AuthResponse, LoginInput, RegisterInput } from "@commune/shared";
+import {
+  isReservedUsername,
+  type AuthResponse,
+  type LoginInput,
+  type RegisterInput,
+} from "@commune/shared";
 import { env, isProd } from "../config/env.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { User } from "../models/User.js";
@@ -147,7 +152,7 @@ async function uniqueUsername(profile: GoogleProfile): Promise<string> {
       locale: "en",
       strength: 2,
     });
-    if (!taken) return candidate;
+    if (!taken && !isReservedUsername(candidate)) return candidate;
   }
   return `user${crypto.randomBytes(5).toString("hex")}`;
 }
