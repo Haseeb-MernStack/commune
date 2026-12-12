@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import type { ConversationDTO, MessageDTO, MessagePage } from "@commune/shared";
+import { logger } from "../config/logger.js";
 import { Conversation } from "../models/Conversation.js";
 import { Message } from "../models/Message.js";
 import { User } from "../models/User.js";
@@ -92,15 +93,20 @@ async function loadConversation(id: string | undefined, me: string) {
 /** Push notification for the recipient when they are not looking at the site. Never throws. */
 async function notifyByPush(convoId: string, me: string, otherId: string, text: string) {
   if (!pushConfigured()) return;
-  const sender = (await User.findById(me).select("username").lean()) as {
-    username?: string;
-  } | null;
-  await pushToUser(otherId, "message", {
-    title: `@${sender?.username ?? "Someone"}`,
-    body: text,
-    url: `/messages/${convoId}`,
-    tag: `msg-${convoId}`,
-  });
+  try {
+    const sender = (await User.findById(me).select("username").lean()) as {
+      username?: string;
+    } | null;
+    await pushToUser(otherId, "message", {
+      title: `@${sender?.username ?? "Someone"}`,
+      body: text,
+      url: `/messages/${convoId}`,
+      tag: `msg-${convoId}`,
+    });
+  } catch (err) {
+    // The message is already saved and delivered live; a push failure must not fail the send.
+    logger.warn({ err: String(err), convoId }, "Message push failed");
+  }
 }
 
 async function saveMessage(convoId: string, me: string, otherId: string, text: string) {
