@@ -51,8 +51,10 @@ export async function register(input: RegisterInput, res: Response, ip?: string)
     throw badRequest("Please use a permanent email address");
   }
 
-  const existing = await User.findOne({ email: input.email })
-    .or([{ username: input.username }])
+  // One account holding either value is enough: chaining .or() onto { email } would AND them.
+  const existing = await User.findOne({
+    $or: [{ email: input.email }, { username: input.username }],
+  })
     .collation({ locale: "en", strength: 2 })
     .lean();
   if (existing) throw conflict("Email or username is already taken", "EMAIL_TAKEN");
