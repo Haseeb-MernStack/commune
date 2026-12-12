@@ -4,6 +4,7 @@ import { PostListSkeleton } from "../components/Skeleton";
 import type { FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import Avatar from "../components/Avatar";
+import BackLink from "../components/BackLink";
 import PostCard from "../components/PostCard";
 import RelativeTime from "../components/RelativeTime";
 import PlusBadge from "../components/PlusBadge";
@@ -56,9 +57,7 @@ export default function PostPage() {
   };
   return (
     <>
-      <Link to="/" className="muted">
-        ← Back to feed
-      </Link>
+      <BackLink />
       {post.isLoading && <PostListSkeleton count={1} />}
       {post.isError && <p className="error center">Post not found.</p>}
       {justPaid && post.data?.locked && (
