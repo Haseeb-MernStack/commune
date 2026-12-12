@@ -115,7 +115,22 @@ describe("share helpers", () => {
     expect(copied).toBe(false);
     expect(showToastSpy).toHaveBeenCalledWith({
       title: "Could not copy the link",
-      body: "Copy this page's address from the address bar instead.",
+      body: `${window.location.origin}/u/bob`,
+      to: "/u/bob",
+    });
+  });
+
+  it("shows an error toast with the link when writeText rejects", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("Clipboard failed"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    const copied = await copyLink({ to: "/u/bob" });
+
+    expect(copied).toBe(false);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/u/bob`);
+    expect(showToastSpy).toHaveBeenCalledWith({
+      title: "Could not copy the link",
+      body: `${window.location.origin}/u/bob`,
       to: "/u/bob",
     });
   });
