@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 10
     if: github.repository == 'Haseeb-MernStack/commune'
     steps:
-      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
+      - uses: googleapis/release-please-action@21a2b05a5faf3c5fea4996318c611f7d506ce848 # v5.0.1
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
