@@ -3,6 +3,7 @@ import type { ChangeEvent, ClipboardEvent, DragEvent, FormEvent } from "react";
 import { useCreatePost } from "../hooks/usePosts";
 import { useUploadImage } from "../hooks/useUpload";
 import { assetUrl } from "../lib/api";
+import { DRAFT_SAVE_DELAY, clearDraft, readDraft, writeDraft } from "../lib/draft";
 import { measureImage, validateImage, type ImageSize } from "../lib/images";
 import {
   FREE_POST_LENGTH,
@@ -29,7 +30,19 @@ export function afterSent(current: string, sent: string): string {
 export default function Composer({ communitySlug }: { communitySlug?: string }) {
   const { user } = useAuth();
   const MAX = user?.plus ? PLUS_POST_LENGTH : FREE_POST_LENGTH;
-  const [content, setContent] = useState("");
+  const [initialDraft] = useState(() => readDraft(user?.id));
+  const [content, setContent] = useState(initialDraft);
+  // Set while the box holds a draft from an earlier visit, cleared once they edit or discard it.
+  const [restored, setRestored] = useState(initialDraft.trim() !== "");
+  // The account this box belongs to. When another account signs in on this tab the composer keeps
+  // running, so its text has to go with the account instead of being saved for the new one.
+  const [draftOwner, setDraftOwner] = useState(user?.id);
+  if (draftOwner !== user?.id) {
+    const next = readDraft(user?.id);
+    setDraftOwner(user?.id);
+    setContent(next);
+    setRestored(next.trim() !== "");
+  }
   // Three counter states: normal, under 50 characters left, and at the limit.
   const remaining = MAX - content.length;
   const countState = remaining <= 0 ? "at-limit" : remaining < 50 ? "near" : "normal";
@@ -51,10 +64,14 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const [price, setPrice] = useState("5");
   const [premium, setPremium] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
-  const create = useCreatePost();
   // The latest field values, read when a post finishes sending (its callback sees old state).
   const latest = useRef({ content, imageUrl, imageAlt, preview, premium });
   latest.current = { content, imageUrl, imageAlt, preview, premium };
+  const create = useCreatePost((sent) => {
+    // The mutation runs this even when the composer has already gone, so a sent post cannot come
+    // back on the next visit. Anything typed after it was sent stays a draft.
+    writeDraft(user?.id, afterSent(latest.current.content, sent.content));
+  });
   const upload = useUploadImage("post");
 
   // Free the temporary preview when it is replaced or the composer goes away.
@@ -64,6 +81,18 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
     },
     [preview],
   );
+
+  // Keep the draft current while they write, and drop the key once the box is empty.
+  useEffect(() => {
+    const timer = setTimeout(() => writeDraft(user?.id, content), DRAFT_SAVE_DELAY);
+    return () => clearTimeout(timer);
+  }, [content, user?.id]);
+
+  const discardDraft = () => {
+    setContent("");
+    setRestored(false);
+    clearDraft(user?.id);
+  };
 
   /** Used by the file picker, paste and drag-and-drop. */
   const handleFile = (file: File) => {
@@ -155,6 +184,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
         onSuccess: () => {
           const now = latest.current;
           setContent(afterSent(now.content, sent.content));
+          setRestored(false);
           setImageAlt(afterSent(now.imageAlt, sent.imageAlt));
           const premiumLeft = afterSent(now.premium, sent.premium);
           setPremium(premiumLeft);
@@ -185,7 +215,10 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
         {user && <Avatar username={user.username} url={user.avatarUrl} size={42} />}
         <textarea
           value={content}
-          onChange={(e) => setContent(e.target.value)}
+          onChange={(e) => {
+            setContent(e.target.value);
+            setRestored(false);
+          }}
           placeholder={
             communitySlug ? `Post in c/${communitySlug}` : "What's happening in your community?"
           }
@@ -195,6 +228,14 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           onPaste={onPaste}
         />
       </div>
+      {restored && (
+        <p className="muted small composer-draft" role="status">
+          Draft restored.{" "}
+          <button type="button" className="link-btn" onClick={discardDraft}>
+            Discard
+          </button>
+        </p>
+      )}
       {paid && (
         <div className="paid-fields">
           <label>

@@ -53,12 +53,17 @@ export function useComments(id: string) {
   });
 }
 
-export function useCreatePost() {
+export function useCreatePost(onSent?: (input: CreatePostInput) => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: CreatePostInput) => api<PostDTO>("/posts", { method: "POST", body: input }),
-    // ["feed"] also covers community feeds, which are keyed ["feed", "community", slug].
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["feed"] }),
+    // ["feed"] also covers community feeds, which are keyed ["feed", "community", slug]. The
+    // mutation keeps this callback even after the component that started it unmounts, which is why
+    // the draft cleanup lives here and not in a per-call callback.
+    onSuccess: (_post: PostDTO, input: CreatePostInput) => {
+      void qc.invalidateQueries({ queryKey: ["feed"] });
+      onSent?.(input);
+    },
   });
 }
 
