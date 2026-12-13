@@ -69,6 +69,64 @@ function spies(existing: unknown = null) {
   return { upsert, user };
 }
 
+/** The filter the webhook writes with for a live snapshot of sub_77 updated on 2030-01-01. */
+const upsertFilter = {
+  $or: [
+    {
+      providerSubscriptionId: "sub_77",
+      providerUpdatedAt: { $not: { $gt: new Date("2030-01-01T00:00:00.000Z") } },
+    },
+    {
+      user: USER_ID,
+      providerSubscriptionId: { $ne: "sub_77" },
+      $or: [{ cancelled: true }, { status: { $in: ["cancelled", "expired"] } }],
+    },
+    { user: USER_ID, providerUpdatedAt: { $not: { $gt: new Date("2030-01-01T00:00:00.000Z") } } },
+  ],
+};
+
+/** Evaluates the parts of a Mongo filter the webhook uses against one in-memory row. */
+function matches(row: Record<string, unknown>, filter: Record<string, unknown>): boolean {
+  const same = (a: unknown, b: unknown) =>
+    a instanceof Date && b instanceof Date ? a.getTime() === b.getTime() : String(a) === String(b);
+  return Object.entries(filter).every(([key, cond]) => {
+    if (key === "$or") return (cond as Record<string, unknown>[]).some((f) => matches(row, f));
+    const actual = row[key];
+    if (cond && typeof cond === "object" && !(cond instanceof Date) && !("getTime" in cond)) {
+      const op = cond as Record<string, unknown>;
+      if ("$ne" in op) return !same(actual, op.$ne);
+      if ("$in" in op) return (op.$in as unknown[]).some((v) => same(actual, v));
+      if ("$not" in op) {
+        const gt = (op.$not as { $gt: Date }).$gt;
+        return !(actual instanceof Date && actual.getTime() > gt.getTime());
+      }
+    }
+    return same(actual, cond);
+  });
+}
+
+/** An in-memory stand-in for the subscriptions collection, with the webhook's unique indexes. */
+function fakeStore(initial: Record<string, unknown> | null) {
+  const store: { row: Record<string, unknown> | null } = { row: initial };
+  vi.spyOn(Subscription, "findOne").mockImplementation(((filter: Record<string, unknown>) =>
+    chain(store.row && matches(store.row, filter) ? store.row : null)) as never);
+  vi.spyOn(Subscription, "findOneAndUpdate").mockImplementation(((
+    filter: Record<string, unknown>,
+    update: { $set: Record<string, unknown> },
+  ) => {
+    if (!store.row) {
+      store.row = { ...update.$set };
+      return Promise.resolve({});
+    }
+    if (matches(store.row, filter)) {
+      store.row = { ...store.row, ...update.$set };
+      return Promise.resolve({});
+    }
+    return Promise.reject(Object.assign(new Error("E11000 duplicate key"), { code: 11000 }));
+  }) as never);
+  return store;
+}
+
 const plusUntilOf = (user: ReturnType<typeof spies>["user"]) =>
   (user.mock.calls[0] as unknown as [unknown, { $set: { plusUntil: Date } }])[1].$set.plusUntil;
 
@@ -78,10 +136,11 @@ describe("subscription webhooks", () => {
     const res = await send(subscriptionEvent("subscription_created"));
     expect(res.status).toBe(200);
     expect(upsert).toHaveBeenCalledWith(
-      { providerSubscriptionId: "sub_77" },
+      upsertFilter,
       {
         $set: expect.objectContaining({
           user: USER_ID,
+          providerSubscriptionId: "sub_77",
           provider: "lemonsqueezy",
           status: "active",
         }),
@@ -90,6 +149,94 @@ describe("subscription webhooks", () => {
     );
     expect(user).toHaveBeenCalledWith({ _id: USER_ID }, expect.anything());
     expect(plusUntilOf(user).getTime()).toBe(Date.parse("2030-02-01T00:00:00Z") + RENEWAL_GRACE_MS);
+  });
+
+  it("records a re-subscription on the cancelled row, not a second row", async () => {
+    // One row per user, as the unique index on `user` enforces.
+    let row: Record<string, unknown> = {
+      user: USER_ID,
+      providerSubscriptionId: "sub_old",
+      providerUpdatedAt: new Date("2030-01-15T00:00:00.000Z"),
+      status: "cancelled",
+      cancelled: true,
+    };
+    const sameRow = (cond: Record<string, unknown>) =>
+      ("providerSubscriptionId" in cond &&
+        cond.providerSubscriptionId === row.providerSubscriptionId) ||
+      ("user" in cond && String(cond.user) === String(row.user));
+    vi.spyOn(Subscription, "findOne").mockImplementation(((filter: Record<string, unknown>) =>
+      chain(sameRow(filter) ? row : null)) as never);
+    vi.spyOn(Subscription, "findOneAndUpdate").mockImplementation(((
+      filter: { $or?: Record<string, unknown>[] } & Record<string, unknown>,
+      update: { $set: Record<string, unknown> },
+    ) => {
+      const conditions = filter.$or ?? [filter];
+      if (conditions.some(sameRow)) {
+        row = { ...row, ...update.$set };
+        return Promise.resolve({});
+      }
+      if (row)
+        return Promise.reject(Object.assign(new Error("E11000 duplicate key"), { code: 11000 }));
+      row = { ...update.$set };
+      return Promise.resolve({});
+    }) as never);
+    const user = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+
+    const res = await send(
+      subscriptionEvent("subscription_created", {
+        updated_at: "2030-03-01T00:00:00.000Z",
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(row.providerSubscriptionId).toBe("sub_77");
+    expect(row.status).toBe("active");
+    expect(plusUntilOf(user).getTime()).toBe(Date.parse("2030-02-01T00:00:00Z") + RENEWAL_GRACE_MS);
+  });
+
+  it("ignores an event for an older subscription when the stored row is newer", async () => {
+    const store = fakeStore({
+      user: USER_ID,
+      providerSubscriptionId: "sub_new",
+      providerUpdatedAt: new Date("2030-03-01T00:00:00.000Z"),
+      status: "active",
+      cancelled: false,
+    });
+    const user = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    const payload = subscriptionEvent("subscription_updated");
+    payload.data.id = "sub_old";
+    const res = await send(payload);
+    expect(res.status).toBe(200);
+    expect(store.row?.providerSubscriptionId).toBe("sub_new");
+    expect(user).not.toHaveBeenCalled();
+  });
+
+  it("records a new subscription over a stored row that has an older, ended date", async () => {
+    const store = fakeStore({
+      user: USER_ID,
+      providerSubscriptionId: "sub_old",
+      providerUpdatedAt: new Date("2030-03-01T00:00:00.000Z"),
+      status: "cancelled",
+      cancelled: true,
+    });
+    const user = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    const res = await send(subscriptionEvent("subscription_created"));
+    expect(res.status).toBe(200);
+    expect(store.row?.providerSubscriptionId).toBe("sub_77");
+    expect(plusUntilOf(user).getTime()).toBe(Date.parse("2030-02-01T00:00:00Z") + RENEWAL_GRACE_MS);
+  });
+
+  it("applies a live snapshot over a legacy row that has no providerUpdatedAt", async () => {
+    const store = fakeStore({
+      user: USER_ID,
+      providerSubscriptionId: "sub_old",
+      status: "active",
+      cancelled: false,
+    });
+    const user = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    const res = await send(subscriptionEvent("subscription_created"));
+    expect(res.status).toBe(200);
+    expect(store.row?.providerSubscriptionId).toBe("sub_77");
+    expect(user).toHaveBeenCalled();
   });
 
   it("keeps access to the end of the period after a cancellation", async () => {
@@ -277,7 +424,7 @@ describe("finding the account behind a subscription", () => {
     expect(res.status).toBe(200);
     expect(findByEmail).toHaveBeenCalledWith({ email: "sam@example.com" });
     expect(upsert).toHaveBeenCalledWith(
-      { providerSubscriptionId: "sub_77" },
+      upsertFilter,
       { $set: expect.objectContaining({ user: USER_ID }) },
       { upsert: true },
     );
@@ -291,7 +438,7 @@ describe("finding the account behind a subscription", () => {
     });
     await send(subscriptionEvent("subscription_updated", {}, null));
     expect(upsert).toHaveBeenCalledWith(
-      { providerSubscriptionId: "sub_77" },
+      upsertFilter,
       { $set: expect.objectContaining({ user: USER_ID }) },
       { upsert: true },
     );

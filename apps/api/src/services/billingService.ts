@@ -18,7 +18,11 @@ export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<
   const existing = await Subscription.findOne({ providerSubscriptionId: event.subscriptionId })
     .select("user providerUpdatedAt")
     .lean();
-  if (existing && existing.providerUpdatedAt.getTime() > event.updatedAt.getTime()) return; // stale
+  if (
+    existing?.providerUpdatedAt &&
+    existing.providerUpdatedAt.getTime() > event.updatedAt.getTime()
+  )
+    return; // stale
 
   // Whose subscription is this? Our checkout tags it with the user id. If that is missing (a
   // subscription made outside our checkout), fall back to the account we already linked to it,
@@ -47,21 +51,60 @@ export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<
     renewsAt: event.renewsAt,
     endsAt: event.endsAt,
   };
-  await Subscription.findOneAndUpdate(
-    { providerSubscriptionId: event.subscriptionId },
-    {
-      $set: {
-        user: userObjectId,
-        provider: "lemonsqueezy",
-        providerCustomerId: event.customerId,
-        providerUpdatedAt: event.updatedAt,
-        testMode: event.testMode,
-        ...snapshot,
+  try {
+    await Subscription.findOneAndUpdate(
+      replaceFilter(event, userObjectId),
+      {
+        $set: {
+          user: userObjectId,
+          providerSubscriptionId: event.subscriptionId,
+          provider: "lemonsqueezy",
+          providerCustomerId: event.customerId,
+          providerUpdatedAt: event.updatedAt,
+          testMode: event.testMode,
+          ...snapshot,
+        },
       },
-    },
-    { upsert: true },
-  );
+      { upsert: true },
+    );
+  } catch (err) {
+    // No row matched the filter, so the upsert tried to insert a second row (the unique indexes on
+    // `user` and `providerSubscriptionId` refused it): the stored row is newer. Nothing to apply.
+    if ((err as { code?: number }).code === 11000) {
+      logger.info({ subscriptionId: event.subscriptionId }, "Ignored a stale subscription event");
+      return;
+    }
+    throw err;
+  }
   await User.updateOne({ _id: userObjectId }, { $set: { plusUntil: plusUntilFor(snapshot) } });
+}
+
+const ENDED_STATUSES = ["cancelled", "expired"];
+
+/**
+ * Which stored row this snapshot may overwrite. The database evaluates it in the same write, so a
+ * concurrent delivery cannot slip in between a check and the update.
+ *  - The same provider subscription, unless the stored snapshot is newer.
+ *  - The user's row, when its subscription has already ended (cancelled or expired). A member who
+ *    cancels and subscribes again gets a new provider subscription id, and must be recorded then,
+ *    whatever the dates say.
+ *  - The user's row, when the snapshot is live and not older than the stored one. An ended
+ *    snapshot from an earlier subscription never replaces a live row.
+ */
+function replaceFilter(
+  event: SubscriptionEvent,
+  userId: mongoose.Types.ObjectId,
+): Record<string, unknown> {
+  // Missing on legacy rows, which then count as older.
+  const notNewer = { $not: { $gt: event.updatedAt } };
+  const ended = { $or: [{ cancelled: true }, { status: { $in: ENDED_STATUSES } }] };
+  const live = !event.cancelled && !ENDED_STATUSES.includes(event.status);
+  const options: Record<string, unknown>[] = [
+    { providerSubscriptionId: event.subscriptionId, providerUpdatedAt: notNewer },
+    { user: userId, providerSubscriptionId: { $ne: event.subscriptionId }, ...ended },
+  ];
+  if (live) options.push({ user: userId, providerUpdatedAt: notNewer });
+  return { $or: options };
 }
 
 /** Local-development stand-in for a purchase: 30 days of Plus, no payment. Never in production. */
