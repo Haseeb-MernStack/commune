@@ -152,6 +152,8 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
 
   const removeImage = () => {
     attempt.current++;
+    // Drop the upload in flight too, or its pending state keeps Post and Photo disabled.
+    upload.reset();
     setImageUrl(null);
     setImageSize(null);
     setImageAlt("");
