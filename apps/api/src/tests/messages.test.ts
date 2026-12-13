@@ -125,6 +125,32 @@ describe("message routes", () => {
     expect(res.body[0].other.username).toBe("samrivers");
   });
 
+  it("count unread conversations, leaving out suspended, blocked, and missing people", async () => {
+    const [fine, suspended, blocked, missing] = [oid(), oid(), oid(), oid()];
+    const convo = (other: mongoose.Types.ObjectId) => ({
+      _id: oid(),
+      participants: [ME, other],
+    });
+    vi.spyOn(Conversation, "find").mockImplementation((() => ({
+      select: () => leanOf([convo(fine), convo(suspended), convo(blocked), convo(missing)]),
+    })) as never);
+    vi.spyOn(User, "find").mockImplementation((() => ({
+      select: () =>
+        leanOf([
+          { _id: fine, username: "sam", banned: false },
+          { _id: suspended, username: "gone", banned: true },
+          { _id: blocked, username: "blocked_one", banned: false },
+        ]),
+    })) as never);
+    vi.spyOn(Block, "find").mockImplementation((() => ({
+      select: () => leanOf([{ blocked }]),
+    })) as never);
+
+    const res = await request(app).get("/api/messages/unread-count").set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ count: 1 });
+  });
+
   it("hide other people's conversations (404, not 403)", async () => {
     vi.spyOn(Conversation, "findById").mockImplementation((() =>
       leanOf({ _id: oid(), participants: [oid(), oid()], lastMessageAt: new Date() })) as never);
