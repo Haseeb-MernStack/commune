@@ -130,8 +130,10 @@ export function RouteMeta() {
 
 function Protected({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <PageSkeleton />;
-  return user ? <>{children}</> : <Navigate to="/login" replace />;
+  // Remember the page asked for, so sign-in can send the visitor back to it.
+  return user ? <>{children}</> : <Navigate to="/login" replace state={{ from: location }} />;
 }
 
 /** "/" shows the feed to members and the public Explore page to everyone else. */
