@@ -154,7 +154,7 @@ export default function MoreMenu({ items, children }: { items: MoreItem[]; child
         className="more-item"
         tabIndex={-1}
         onClick={() => {
-          close(false);
+          close(true);
           item.onSelect();
         }}
       >

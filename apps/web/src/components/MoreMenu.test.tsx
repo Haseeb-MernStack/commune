@@ -1,8 +1,10 @@
-import { act, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Outlet, RouterProvider, createMemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import MoreMenu, { type MoreItem } from "./MoreMenu";
+import ShortcutsDialog from "./ShortcutsDialog";
 
 const onSelect = vi.fn();
 const items: MoreItem[] = [
@@ -107,5 +109,48 @@ describe("More menu", () => {
     await act(() => router.navigate("/"));
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("returns focus to the More button after opening and closing the Keyboard shortcuts dialog", async () => {
+    function Harness() {
+      const [shortcutsOpen, setShortcutsOpen] = useState(false);
+      const harnessItems: MoreItem[] = [
+        { key: "saved", label: "Saved", icon: "bookmark", to: "/saved" },
+        {
+          key: "shortcuts",
+          label: "Keyboard shortcuts",
+          icon: "help",
+          onSelect: () => setShortcutsOpen(true),
+        },
+      ];
+      return (
+        <MemoryRouter>
+          <MoreMenu items={harnessItems}>
+            <span>More</span>
+          </MoreMenu>
+          <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        </MemoryRouter>
+      );
+    }
+
+    render(<Harness />);
+    const moreButton = screen.getByRole("button", { name: "More" });
+    await userEvent.click(moreButton);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Keyboard shortcuts" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Keyboard shortcuts" });
+    expect(dialog).toBeVisible();
+    fireEvent(dialog, new Event("cancel"));
+    expect(dialog).not.toBeVisible();
+    expect(moreButton).toHaveFocus();
+  });
+
+  it("closes without returning focus to the More button when clicking a link row", async () => {
+    show();
+    const moreButton = screen.getByRole("button", { name: "More" });
+    await userEvent.click(moreButton);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Saved" }));
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    expect(moreButton).not.toHaveFocus();
   });
 });
