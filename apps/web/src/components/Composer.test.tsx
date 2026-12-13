@@ -7,10 +7,14 @@ const h = vi.hoisted(() => ({
   create: vi.fn(),
   upload: vi.fn(),
   user: null as null | { id: string; username: string },
+  onSent: null as null | ((input: { content: string }) => void),
 }));
 
 vi.mock("../hooks/usePosts", () => ({
-  useCreatePost: () => ({ mutate: h.create, isPending: false, isError: false }),
+  useCreatePost: (onSent?: (input: { content: string }) => void) => {
+    h.onSent = onSent ?? null;
+    return { mutate: h.create, isPending: false, isError: false };
+  },
 }));
 vi.mock("../hooks/useUpload", () => ({
   useUploadImage: () => ({ mutate: h.upload, isPending: false, progress: null }),
@@ -79,8 +83,14 @@ describe("Composer paid posts", () => {
 describe("Composer while a post is sending", () => {
   /** Resolves the post that was sent, as the server answering after the person kept typing. */
   const succeed = () => {
-    const options = h.create.mock.calls[0]?.[1] as { onSuccess: () => void };
-    act(() => options.onSuccess());
+    const [input, options] = h.create.mock.calls[0] as [
+      { content: string },
+      { onSuccess: () => void },
+    ];
+    act(() => {
+      h.onSent?.(input);
+      options.onSuccess();
+    });
   };
 
   it("clears the sent text when the post succeeds", async () => {
@@ -198,11 +208,53 @@ describe("Composer drafts", () => {
     render(<Composer />);
 
     await user.click(ui.post());
-    const options = h.create.mock.calls[0]?.[1] as { onSuccess: () => void };
-    act(() => options.onSuccess());
+    const [input, options] = h.create.mock.calls[0] as [
+      { content: string },
+      { onSuccess: () => void },
+    ];
+    act(() => {
+      h.onSent?.(input);
+      options.onSuccess();
+    });
 
     expect(ui.teaser()).toHaveValue("");
     expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it("keeps text rewritten while a post was sending as the draft", async () => {
+    const user = userEvent.setup();
+    render(<Composer />);
+    await user.type(ui.teaser(), "hello");
+    await user.click(ui.post());
+    await user.clear(ui.teaser());
+    await user.type(ui.teaser(), "goodbye");
+    await saved("goodbye");
+
+    const [input, options] = h.create.mock.calls[0] as [
+      { content: string },
+      { onSuccess: () => void },
+    ];
+    act(() => {
+      h.onSent?.(input);
+      options.onSuccess();
+    });
+
+    expect(ui.teaser()).toHaveValue("goodbye");
+    expect(localStorage.getItem(key)).toBe("goodbye");
+  });
+
+  it("drops the previous account's text when another account signs in", async () => {
+    const user = userEvent.setup();
+    const view = render(<Composer />);
+    await user.type(ui.teaser(), "alice was here");
+    await saved("alice was here");
+
+    h.user = { id: "u-bob", username: "bob" };
+    view.rerender(<Composer />);
+
+    expect(ui.teaser()).toHaveValue("");
+    await waitFor(() => expect(localStorage.getItem("commune:draft:u-bob")).toBeNull());
+    expect(localStorage.getItem(key)).toBe("alice was here");
   });
 
   it("shows nobody another account's draft", async () => {

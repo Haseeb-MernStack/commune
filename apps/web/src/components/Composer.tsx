@@ -34,6 +34,15 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const [content, setContent] = useState(initialDraft);
   // Set while the box holds a draft from an earlier visit, cleared once they edit or discard it.
   const [restored, setRestored] = useState(initialDraft.trim() !== "");
+  // The account this box belongs to. When another account signs in on this tab the composer keeps
+  // running, so its text has to go with the account instead of being saved for the new one.
+  const [draftOwner, setDraftOwner] = useState(user?.id);
+  if (draftOwner !== user?.id) {
+    const next = readDraft(user?.id);
+    setDraftOwner(user?.id);
+    setContent(next);
+    setRestored(next.trim() !== "");
+  }
   // Three counter states: normal, under 50 characters left, and at the limit.
   const remaining = MAX - content.length;
   const countState = remaining <= 0 ? "at-limit" : remaining < 50 ? "near" : "normal";
@@ -55,10 +64,14 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const [price, setPrice] = useState("5");
   const [premium, setPremium] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
-  const create = useCreatePost();
   // The latest field values, read when a post finishes sending (its callback sees old state).
   const latest = useRef({ content, imageUrl, imageAlt, preview, premium });
   latest.current = { content, imageUrl, imageAlt, preview, premium };
+  const create = useCreatePost((sent) => {
+    // The mutation runs this even when the composer has already gone, so a sent post cannot come
+    // back on the next visit. Anything typed after it was sent stays a draft.
+    writeDraft(user?.id, afterSent(latest.current.content, sent.content));
+  });
   const upload = useUploadImage("post");
 
   // Free the temporary preview when it is replaced or the composer goes away.
@@ -172,7 +185,6 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           const now = latest.current;
           setContent(afterSent(now.content, sent.content));
           setRestored(false);
-          clearDraft(user?.id);
           setImageAlt(afterSent(now.imageAlt, sent.imageAlt));
           const premiumLeft = afterSent(now.premium, sent.premium);
           setPremium(premiumLeft);
