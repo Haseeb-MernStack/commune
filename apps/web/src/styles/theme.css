@@ -575,6 +575,13 @@ h3,
   box-shadow: none;
 }
 
+.composer-draft {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 0;
+}
+
 .composer-footer {
   margin-top: 8px;
   padding-top: 10px;

@@ -3,6 +3,7 @@ import type { ChangeEvent, ClipboardEvent, DragEvent, FormEvent } from "react";
 import { useCreatePost } from "../hooks/usePosts";
 import { useUploadImage } from "../hooks/useUpload";
 import { assetUrl } from "../lib/api";
+import { DRAFT_SAVE_DELAY, clearDraft, readDraft, writeDraft } from "../lib/draft";
 import { measureImage, validateImage, type ImageSize } from "../lib/images";
 import {
   FREE_POST_LENGTH,
@@ -29,7 +30,10 @@ export function afterSent(current: string, sent: string): string {
 export default function Composer({ communitySlug }: { communitySlug?: string }) {
   const { user } = useAuth();
   const MAX = user?.plus ? PLUS_POST_LENGTH : FREE_POST_LENGTH;
-  const [content, setContent] = useState("");
+  const [initialDraft] = useState(() => readDraft(user?.id));
+  const [content, setContent] = useState(initialDraft);
+  // Set while the box holds a draft from an earlier visit, cleared once they edit or discard it.
+  const [restored, setRestored] = useState(initialDraft.trim() !== "");
   // Three counter states: normal, under 50 characters left, and at the limit.
   const remaining = MAX - content.length;
   const countState = remaining <= 0 ? "at-limit" : remaining < 50 ? "near" : "normal";
@@ -64,6 +68,18 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
     },
     [preview],
   );
+
+  // Keep the draft current while they write, and drop the key once the box is empty.
+  useEffect(() => {
+    const timer = setTimeout(() => writeDraft(user?.id, content), DRAFT_SAVE_DELAY);
+    return () => clearTimeout(timer);
+  }, [content, user?.id]);
+
+  const discardDraft = () => {
+    setContent("");
+    setRestored(false);
+    clearDraft(user?.id);
+  };
 
   /** Used by the file picker, paste and drag-and-drop. */
   const handleFile = (file: File) => {
@@ -155,6 +171,8 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
         onSuccess: () => {
           const now = latest.current;
           setContent(afterSent(now.content, sent.content));
+          setRestored(false);
+          clearDraft(user?.id);
           setImageAlt(afterSent(now.imageAlt, sent.imageAlt));
           const premiumLeft = afterSent(now.premium, sent.premium);
           setPremium(premiumLeft);
@@ -185,7 +203,10 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
         {user && <Avatar username={user.username} url={user.avatarUrl} size={42} />}
         <textarea
           value={content}
-          onChange={(e) => setContent(e.target.value)}
+          onChange={(e) => {
+            setContent(e.target.value);
+            setRestored(false);
+          }}
           placeholder={
             communitySlug ? `Post in c/${communitySlug}` : "What's happening in your community?"
           }
@@ -195,6 +216,14 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           onPaste={onPaste}
         />
       </div>
+      {restored && (
+        <p className="muted small composer-draft" role="status">
+          Draft restored.{" "}
+          <button type="button" className="link-btn" onClick={discardDraft}>
+            Discard
+          </button>
+        </p>
+      )}
       {paid && (
         <div className="paid-fields">
           <label>
