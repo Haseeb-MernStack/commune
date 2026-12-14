@@ -16,6 +16,8 @@ import { useAuth } from "../store/auth";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 
+type ImageUploadStatus = "idle" | "uploading" | "uploaded" | "failed";
+
 export default function Composer({ communitySlug }: { communitySlug?: string }) {
   const { user } = useAuth();
   const MAX = user?.plus ? PLUS_POST_LENGTH : FREE_POST_LENGTH;
@@ -29,6 +31,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       : countState === "near"
         ? `${remaining} characters remaining.`
         : "";
+  const [imageStatus, setImageStatus] = useState<ImageUploadStatus>("idle");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null); // local copy, shown instantly
@@ -59,6 +62,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       setImageError(problem);
       return;
     }
+    setImageStatus("uploading");
     setImageError(null);
     setImageUrl(null);
     setLastFile(file);
@@ -73,11 +77,14 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
     upload.mutate(file, {
       onSuccess: ({ url }) => {
         if (mine !== attempt.current) return;
+        setImageStatus("uploaded");
         setImageUrl(url);
         setLastFile(null);
       },
       onError: (err) => {
-        if (mine === attempt.current) setImageError(err.message);
+        if (mine !== attempt.current) return;
+        setImageStatus("failed");
+        setImageError(err.message);
       },
     });
   };
@@ -110,6 +117,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
 
   const removeImage = () => {
     attempt.current++;
+    setImageStatus("idle");
     setImageUrl(null);
     setImageSize(null);
     setImageAlt("");
@@ -121,7 +129,9 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const priceCents = Math.round(Number(price) * 100);
   const priceOk = priceCents >= MIN_PRICE_CENTS && priceCents <= MAX_PRICE_CENTS;
   const paidOk = !paid || (priceOk && premium.trim().length > 0);
-  const canPost = (content.trim().length > 0 || imageUrl !== null) && !upload.isPending && paidOk;
+  const imageReady =
+    imageStatus === "uploaded" || (imageStatus === "idle" && content.trim().length > 0);
+  const canPost = imageReady && paidOk;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -140,10 +150,13 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       {
         onSuccess: () => {
           setContent("");
+          setImageStatus("idle");
           setImageUrl(null);
           setImageSize(null);
           setImageAlt("");
           setPreview(null);
+          setLastFile(null);
+          setImageError(null);
           setPaid(false);
           setPremium("");
         },
@@ -202,7 +215,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       {(preview || imageUrl) && (
         <div className="image-preview">
           <img src={preview ?? assetUrl(imageUrl)} alt="Attached preview" />
-          {upload.isPending && (
+          {imageStatus === "uploading" && (
             <div
               className="upload-progress"
               role="progressbar"
@@ -236,7 +249,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           />
         </label>
       )}
-      {upload.isPending && (
+      {imageStatus === "uploading" && (
         <p className="muted small" role="status">
           {upload.progress ? `Uploading… ${upload.progress}%` : "Preparing photo…"}
         </p>
@@ -244,10 +257,18 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       {imageError && (
         <p className="error" role="alert">
           {imageError}{" "}
-          {lastFile && !upload.isPending && (
+          {lastFile && imageStatus !== "uploading" && (
             <button type="button" className="link-btn" onClick={() => handleFile(lastFile)}>
               Try again
             </button>
+          )}
+          {imageStatus === "failed" && (
+            <>
+              {" "}
+              <button type="button" className="link-btn" onClick={removeImage}>
+                Remove
+              </button>
+            </>
           )}
         </p>
       )}
@@ -264,7 +285,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
             type="button"
             className="btn btn-ghost"
             onClick={() => fileRef.current?.click()}
-            disabled={upload.isPending}
+            disabled={imageStatus === "uploading"}
             aria-label="Attach an image"
           >
             <Icon name="image" size={20} /> Photo
