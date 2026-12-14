@@ -43,6 +43,7 @@ vi.mock("../hooks/useModeration", () => ({
 vi.mock("../hooks/useErrors", () => ({
   useErrorEvents: () => ({ ...empty, isSuccess: true, data: [] }),
   useResolveError: () => ({}),
+  useSlowInteractions: () => ({ ...empty, isSuccess: true, data: [] }),
 }));
 vi.mock("../hooks/useSearch", () => ({
   useSearchUsers: mocks.searchUsers,

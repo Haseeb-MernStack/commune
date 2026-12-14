@@ -5,6 +5,7 @@ import { createApp } from "../app.js";
 import { env } from "../config/env.js";
 import { errorHandler } from "../middleware/error.js";
 import { ErrorEvent } from "../models/ErrorEvent.js";
+import { SlowInteraction } from "../models/SlowInteraction.js";
 import { fingerprintOf, recordError, scrub } from "../services/errorTracker.js";
 import { AppError } from "../utils/errors.js";
 import { resolveRequestId } from "../utils/requestId.js";
@@ -307,5 +308,74 @@ describe("admin error list", () => {
     const res = await request(app).get("/api/admin/errors").set("Authorization", `Bearer ${token}`);
     expect(res.status).toBe(200);
     expect(res.body[0]).toMatchObject({ message: "boom", count: 3, source: "web" });
+  });
+});
+
+describe("slow interaction reports", () => {
+  const body = {
+    route: "/posts/:id",
+    target: 'button[data-testid="like"]',
+    duration: 340,
+    scripts: [
+      { source: "https://commune.example/assets/index-abc.js", function: "onClick", duration: 210 },
+    ],
+  };
+
+  it("stores a valid report from anyone, with no content in the answer", async () => {
+    const create = vi.spyOn(SlowInteraction, "create").mockResolvedValue({} as never);
+    const res = await request(app).post("/api/vitals/slow-interactions").send(body);
+    expect(res.status).toBe(204);
+    expect(create).toHaveBeenCalledWith(body);
+  });
+
+  it.each([
+    ["a text-like target", { ...body, target: "<script>alert(1)</script>" }],
+    [
+      "a query string in a script address",
+      { ...body, scripts: [{ source: "https://x.test/a.js?token=1", duration: 5 }] },
+    ],
+    ["a negative duration", { ...body, duration: -1 }],
+    ["a huge duration", { ...body, duration: 10_000_000 }],
+    ["too many scripts", { ...body, scripts: Array.from({ length: 6 }, () => body.scripts[0]) }],
+    ["a missing route", { ...body, route: "" }],
+  ])("refuses %s", async (_name, payload) => {
+    const create = vi.spyOn(SlowInteraction, "create").mockResolvedValue({} as never);
+    const res = await request(app).post("/api/vitals/slow-interactions").send(payload);
+    expect(res.status).toBe(400);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("lists the worst interactions only for an admin", async () => {
+    const anonymous = await request(app).get("/api/admin/slow-interactions");
+    expect(anonymous.status).toBe(401);
+  });
+
+  it("lists the worst interactions of the last day for an admin", async () => {
+    mockUser({ role: "admin", banned: false });
+    const aggregate = vi.spyOn(SlowInteraction, "aggregate").mockResolvedValue([
+      {
+        _id: { route: "/", target: "button" },
+        worst: 410,
+        count: 3,
+        lastSeen: new Date("2026-12-14T10:00:00Z"),
+        scripts: [{ source: "https://x.test/a.js", function: "onClick", duration: 300 }],
+      },
+    ] as never);
+    const res = await request(app)
+      .get("/api/admin/slow-interactions")
+      .set("Authorization", `Bearer ${token}`);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual([
+      {
+        route: "/",
+        target: "button",
+        worst: 410,
+        count: 3,
+        lastSeen: "2026-12-14T10:00:00.000Z",
+        scripts: [{ source: "https://x.test/a.js", function: "onClick", duration: 300 }],
+      },
+    ]);
+    const pipeline = aggregate.mock.calls[0]![0] as Array<Record<string, unknown>>;
+    expect(pipeline[0]).toHaveProperty("$match.createdAt.$gte");
   });
 });

@@ -7,6 +7,7 @@ import { AuthProvider } from "./store/auth";
 import { RealtimeProvider } from "./store/realtime";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { installErrorReporting } from "./lib/report";
+import { installVitalsReporting } from "./lib/vitals";
 import { createMutationCache } from "./lib/mutationFailures";
 import { registerServiceWorker } from "./lib/pwa";
 import { armSoundUnlock } from "./lib/sound";
@@ -44,5 +45,6 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 );
 
 installErrorReporting();
+installVitalsReporting();
 
 registerServiceWorker();
