@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import type { NewsItemDTO, NewsTopic } from "@commune/shared";
 import { logger } from "../config/logger.js";
 import { NewsCache } from "../models/NewsCache.js";
+import { cache } from "./cache.js";
 
 /**
  * Live English news from the public RSS feeds of established publishers. Only the headline,
@@ -171,18 +172,28 @@ interface CacheEntry {
   items: NewsItemDTO[];
   at: number;
 }
-const cache = new Map<NewsTopic, CacheEntry>();
+const memory = new Map<NewsTopic, CacheEntry>();
 const inFlight = new Map<NewsTopic, Promise<NewsItemDTO[]>>();
 
 export function clearNewsCache() {
-  cache.clear();
+  memory.clear();
   inFlight.clear();
 }
 
-// ---- The copy shared by all server instances (skipped when there is no database connection) ----
+// ---- The copy shared by all server instances ----
+// With a shared Redis (see services/cache.ts) the copy lives there, which keeps these reads and
+// writes off the database. Without Redis it lives in MongoDB, as before. Either way it is skipped
+// when it cannot be reached, and the visitor then gets the publishers' feeds.
 const dbReady = () => mongoose.connection.readyState === 1;
+const sharedKey = (topic: NewsTopic) => `news:${topic}`;
 
 async function readShared(topic: NewsTopic): Promise<CacheEntry | null> {
+  if (cache.shared) {
+    const hit = await cache.get<CacheEntry>(sharedKey(topic));
+    if (hit && Array.isArray(hit.items) && typeof hit.at === "number") return hit;
+    // Not in Redis (new database, expired or unreachable): the older database copy is still
+    // better than waiting for the publishers' feeds.
+  }
   if (!dbReady()) return null;
   try {
     const doc = await NewsCache.findOne({ topic }).lean();
@@ -195,6 +206,11 @@ async function readShared(topic: NewsTopic): Promise<CacheEntry | null> {
 }
 
 async function writeShared(topic: NewsTopic, items: NewsItemDTO[], at: number): Promise<void> {
+  if (cache.shared) {
+    // Kept as long as an old copy is still allowed to be served when every feed is down.
+    await cache.set(sharedKey(topic), { items, at }, STALE_MS / 1000);
+    return;
+  }
   if (!dbReady()) return;
   try {
     await NewsCache.updateOne(
@@ -217,7 +233,7 @@ async function refresh(topic: NewsTopic): Promise<NewsItemDTO[]> {
   const items = mergeItems(lists);
   if (items.length === 0) throw new Error("No news feeds could be read");
   const at = Date.now();
-  cache.set(topic, { items, at });
+  memory.set(topic, { items, at });
   await writeShared(topic, items, at);
   return items;
 }
@@ -233,17 +249,17 @@ function startRefresh(topic: NewsTopic): Promise<NewsItemDTO[]> {
 }
 
 /**
- * Fastest copy wins: this instance's memory, then the copy shared through the database, and only
+ * Fastest copy wins: this instance's memory, then the copy shared through Redis or the database, and only
  * then the publishers' feeds. A copy that is a little old is still returned immediately while a
  * refresh runs in the background.
  */
 export async function getNews(topic: NewsTopic): Promise<NewsItemDTO[]> {
-  let hit = cache.get(topic);
+  let hit = memory.get(topic);
   if (!hit || Date.now() - hit.at >= FRESH_MS) {
     const shared = await readShared(topic);
     if (shared && (!hit || shared.at > hit.at)) {
       hit = shared;
-      cache.set(topic, shared);
+      memory.set(topic, shared);
     }
   }
 

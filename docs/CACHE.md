@@ -28,3 +28,7 @@ const items = await cache.remember("news:world", 600, () => loadNews());
 ```
 
 Available: `get`, `set`, `del`, `incr` (a counter that expires) and `remember`.
+
+## What uses it
+
+- **News**: the shared copy of the headlines for each topic. With Redis it lives there (kept for six hours, the longest an older copy may be served when every feed is down); without Redis it stays in the `newscaches` MongoDB collection as before.
