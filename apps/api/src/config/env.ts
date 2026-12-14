@@ -88,6 +88,16 @@ const schema = z.object({
     .string()
     .default("")
     .transform((v) => v.trim() || undefined),
+  // Optional shared cache (an Upstash-style Redis reached over HTTPS). Set both to share cached
+  // data between serverless instances. Without them each instance keeps its own memory cache.
+  REDIS_REST_URL: z
+    .string()
+    .default("")
+    .transform((v) => v.trim().replace(/\/+$/, "") || undefined),
+  REDIS_REST_TOKEN: z
+    .string()
+    .default("")
+    .transform((v) => v.trim() || undefined),
   // Where "new error" alerts are emailed (needs RESEND_API_KEY). Falls back to CONTACT_EMAIL.
   ALERT_EMAIL: z
     .string()
