@@ -2818,3 +2818,30 @@ button.side-link {
 .image-alt-field span {
   color: var(--muted);
 }
+
+/* Swiping between the feed tabs on touch screens: the new feed slides in from the side it came
+   from. People who prefer reduced motion get an instant change. */
+.feed-slide {
+  animation: feed-slide-in 0.22s ease-out;
+}
+.feed-slide-prev {
+  --feed-slide-from: -28px;
+}
+.feed-slide-next {
+  --feed-slide-from: 28px;
+}
+@keyframes feed-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(var(--feed-slide-from));
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .feed-slide {
+    animation: none;
+  }
+}
