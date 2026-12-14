@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_PREMIUM_LENGTH, PLUS_POST_LENGTH } from "@commune/shared";
 import { createApp } from "../app.js";
 import { lastDays } from "../controllers/insightsController.js";
 import { Follow } from "../models/Follow.js";
@@ -163,6 +164,41 @@ describe("Plus features", () => {
       .set(auth)
       .send({ content: "x".repeat(2001) });
     expect(res.status).toBe(400);
+  });
+
+  it("accepts a max-length paid post in a 3-byte UTF-8 script", async () => {
+    asUser({ plusUntil: future() });
+    const content = "中".repeat(PLUS_POST_LENGTH);
+    const premiumContent = "文".repeat(MAX_PREMIUM_LENGTH);
+    const author = { _id: oid(), username: "sam", avatarUrl: null, plusUntil: future() };
+    vi.spyOn(Post, "create").mockResolvedValue({ _id: oid() } as never);
+    vi.spyOn(Post, "findById").mockReturnValue({
+      populate: () => ({
+        populate: () => ({
+          lean: () =>
+            Promise.resolve({
+              ...row(author, content),
+              priceCents: 500,
+              premiumContent,
+            }),
+        }),
+      }),
+    } as never);
+    const res = await request(app)
+      .post("/api/posts")
+      .set(auth)
+      .send({ content, premiumContent, priceCents: 500 });
+    expect(res.status).toBe(201);
+  });
+
+  it("still rejects oversized JSON payloads", async () => {
+    asUser({ plusUntil: future() });
+    const res = await request(app)
+      .post("/api/posts")
+      .set(auth)
+      .send({ content: "a".repeat(40 * 1024) });
+    expect(res.status).toBe(413);
+    expect(res.body.code).toBe("PAYLOAD_TOO_LARGE");
   });
 
   it("charges Plus creators the lower platform fee", async () => {

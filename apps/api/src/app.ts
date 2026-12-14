@@ -93,7 +93,8 @@ export function createApp() {
   // registered before the JSON parser.
   app.post("/api/webhooks/lemonsqueezy", rawBody, asyncHandler(lemonSqueezyWebhook));
 
-  app.use(express.json({ limit: "10kb" }));
+  // 32 KB covers max-length posts (2000 + 5000 chars) in 3-byte UTF-8 scripts plus metadata.
+  app.use(express.json({ limit: "32kb" }));
   app.use(cookieParser());
 
   // API answers carry personal data and tokens: never let a browser or proxy cache them. Handlers
