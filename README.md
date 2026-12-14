@@ -6,7 +6,12 @@
 
 **An open-source community platform for the MERN stack. Posts, communities, live news, real-time messages, push notifications and creator payments, in one TypeScript monorepo.**
 
-[**Live demo**](https://commune-mu.vercel.app) · [Documentation](docs/) · [Report a bug](https://github.com/Haseeb-MernStack/commune/issues) · [Request a feature](https://github.com/Haseeb-MernStack/commune/issues) · [Discord](https://discord.gg/qk2gfMaAf)
+<a href="https://www.instagram.com/commune.open/"><img alt="Follow Commune on Instagram" src="https://img.shields.io/badge/Follow_%40commune.open-Instagram-E4405F?style=for-the-badge&logo=instagram&logoColor=white" /></a>
+<a href="https://www.instagram.com/haseeb.mernstack/"><img alt="Follow Haseeb MernStack on Instagram" src="https://img.shields.io/badge/Follow_%40haseeb.mernstack-Instagram-C13584?style=for-the-badge&logo=instagram&logoColor=white" /></a>
+
+**Building in public: follow the project and its maintainer on Instagram for release notes, behind-the-scenes builds and open-source tips.**
+
+[**Live demo**](https://commune-mu.vercel.app) · [Documentation](docs/) · [Report a bug](https://github.com/Haseeb-MernStack/commune/issues) · [Request a feature](https://github.com/Haseeb-MernStack/commune/issues) · [Discord](https://discord.gg/qk2gfMaAf) · [Instagram](https://www.instagram.com/commune.open/) · [Maintainer](https://www.instagram.com/haseeb.mernstack/)
 
 [![CI](https://github.com/Haseeb-MernStack/commune/actions/workflows/ci.yml/badge.svg)](https://github.com/Haseeb-MernStack/commune/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-1b2559.svg)](LICENSE)
@@ -379,6 +384,15 @@ The full reference, with every route's sign-in rules, request and response forma
 Contributors and users hang out on Discord. Come say hello, ask questions, share ideas and find something to work on.
 
 **[Join the Commune Discord](https://discord.gg/qk2gfMaAf)**
+
+### Follow along
+
+Hey contributors: connect and follow so you never miss a release, a new "good first issue" or a shout-out for your merged pull request.
+
+| | |
+|---|---|
+| <a href="https://www.instagram.com/commune.open/"><img alt="Instagram" src="https://img.shields.io/badge/Instagram-%40commune.open-E4405F?style=flat-square&logo=instagram&logoColor=white" /></a> | The project: updates, new features and community highlights. |
+| <a href="https://www.instagram.com/haseeb.mernstack/"><img alt="Instagram" src="https://img.shields.io/badge/Instagram-%40haseeb.mernstack-C13584?style=flat-square&logo=instagram&logoColor=white" /></a> | The maintainer: MERN stack tips, open-source lessons and how Commune is built. |
 
 ## Contributing
 
