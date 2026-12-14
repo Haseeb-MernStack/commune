@@ -15,7 +15,7 @@ Emails, uploads and checkouts are limited per address, per account and for the w
 | Passwords | bcrypt (cost 12); login answers are identical for unknown email, wrong password and locked account; dummy hash keeps timing similar |
 | Brute force | IP rate limits on auth and email routes, plus a database-backed lock: 8 wrong passwords lock the account for 15 minutes (works across serverless instances) |
 | Sessions | 15-minute access token (HS256 pinned, kept in memory only); refresh token is an opaque random value, stored hashed, rotated on every use, httpOnly + Secure + SameSite=Lax cookie scoped to `/api/auth` |
-| CSRF | SameSite cookies, Bearer tokens for writes, and an Origin check that refuses cross-origin writes in production |
+| CSRF | SameSite cookies, Bearer tokens for writes, and two checks on every write: Fetch Metadata (`Sec-Fetch-Site: cross-site` is refused in all environments) and an Origin check that refuses cross-origin writes in production. See [Layers against cross-site requests](#layers-against-cross-site-requests) |
 | Input | Zod validation on every body and query; objects such as `{"$ne": ""}` are rejected, so NoSQL operator injection is not possible through validated routes; 10 kB JSON limit |
 | Output | React escapes all text; no raw HTML is rendered; uploaded image URLs must match a strict pattern; external links use `rel="noopener noreferrer"` |
 | Uploads | Random file names, server-checked image type, size limits, signed direct upload tickets, deletion only when unreferenced |
@@ -57,3 +57,18 @@ a week of clean browsing (sign-in with Google, ads, uploads, payments), rename i
 - A login lock can be triggered by someone else for 15 minutes. This is the usual trade-off; the
   owner can still use "Forgot password", which also unlocks the account.
 - Messages are protected in transit and at rest by the platform, but are not end-to-end encrypted.
+
+## Layers against cross-site requests
+
+A write (any method other than GET, HEAD or OPTIONS) goes through `originGuard` in `apps/api/src/middleware/security.ts` before it reaches a route:
+
+1. **Fetch Metadata** (every environment). Browsers set `Sec-Fetch-Site` themselves and page scripts cannot change it.
+   - `cross-site`: refused with 403, except for the paths in `CROSS_SITE_WRITE_PATHS` (today only `/csp-report`, which browsers send themselves and which carries no cookies).
+   - `none`: refused for writes, because it means the person opened the address in the browser itself (a navigation).
+   - `same-origin` and `same-site`: allowed.
+   - Missing or unknown (curl, server to server calls, older browsers): this layer has no opinion and the next one decides.
+2. **Origin** (production only). A write that carries an `Origin` other than `CLIENT_ORIGIN` is refused. A write with no `Origin` is left to the token checks.
+
+The payment webhook is mounted outside this guard. It is called by the provider's servers, so it has no browser headers, and it is protected by its signature over the raw body.
+
+The web app calls the API through the same-origin `/api` rewrite, so its requests arrive as `same-origin`. If you ever point the web app straight at an API on another site, those writes would be refused by layer 1 and the API address would need to be added to the plan first.
