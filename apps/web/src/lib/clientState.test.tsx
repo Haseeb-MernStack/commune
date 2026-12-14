@@ -44,6 +44,7 @@ describe("resetClientState (#435)", () => {
     qc.setQueryData(["feed", "all"], { pages: [] });
     localStorage.setItem("commune_user", JSON.stringify(alice));
     localStorage.setItem("commune:recent-searches:u-alice", '["cats"]');
+    localStorage.setItem("commune:draft:u-alice", "a half-written post");
     sessionStorage.setItem("commune:recent-searches:u-alice", '["dogs"]');
     const preferences = {
       commune_theme: "dark",
@@ -60,6 +61,7 @@ describe("resetClientState (#435)", () => {
     expect(localStorage.getItem("commune_user")).toBeNull();
     expect(localStorage.getItem("commune:recent-searches:u-alice")).toBeNull();
     expect(sessionStorage.getItem("commune:recent-searches:u-alice")).toBeNull();
+    expect(localStorage.getItem("commune:draft:u-alice")).toBeNull();
     for (const [k, v] of Object.entries(preferences)) expect(localStorage.getItem(k)).toBe(v);
     expect(h.stopRealtime).toHaveBeenCalledTimes(1);
   });
@@ -67,6 +69,7 @@ describe("resetClientState (#435)", () => {
   it("knows which keys belong to an account", () => {
     expect(isAccountKey("commune_user")).toBe(true);
     expect(isAccountKey("commune:recent-searches:anyone")).toBe(true);
+    expect(isAccountKey("commune:draft:anyone")).toBe(true);
     expect(isAccountKey("commune_theme")).toBe(false);
     expect(isAccountKey("commune-consent")).toBe(false);
   });

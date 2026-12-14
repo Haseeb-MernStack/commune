@@ -91,7 +91,7 @@ export async function updateMe(req: Request, res: Response) {
   }
 
   const user = await User.findByIdAndUpdate(req.userId, update, {
-    new: true,
+    returnDocument: "after",
     runValidators: true,
   }).lean();
   if (!user) throw notFound("User not found");

@@ -12,19 +12,20 @@ export default function ResetPasswordPage() {
   const navigate = useNavigate();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // A form mistake is fixed in the form; only an API error means the link itself is the problem.
+  const [error, setError] = useState<{ message: string; fromApi: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
     if (password !== confirm) {
-      setError("The two passwords don't match");
+      setError({ message: "The two passwords don't match", fromApi: false });
       return;
     }
     const parsed = resetPasswordSchema.safeParse({ token, password });
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "Invalid input");
+      setError({ message: parsed.error.issues[0]?.message ?? "Invalid input", fromApi: false });
       return;
     }
     setBusy(true);
@@ -33,7 +34,10 @@ export default function ResetPasswordPage() {
       clearLinkToken();
       navigate("/login", { replace: true, state: { notice: "Password updated. Log in with it." } });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError({
+        message: err instanceof Error ? err.message : "Something went wrong",
+        fromApi: true,
+      });
     } finally {
       setBusy(false);
     }
@@ -75,7 +79,7 @@ export default function ResetPasswordPage() {
       <p className="muted">At least 8 characters. You'll be signed out on all devices.</p>
       {error && (
         <p className="error">
-          {error} <Link to="/forgot-password">Request a new link</Link>
+          {error.message} {error.fromApi && <Link to="/forgot-password">Request a new link</Link>}
         </p>
       )}
       <button className="btn block" disabled={busy}>

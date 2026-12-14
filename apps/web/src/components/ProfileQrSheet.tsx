@@ -125,7 +125,9 @@ export default function ProfileQrSheet({
         link.click();
         link.remove();
       } finally {
-        URL.revokeObjectURL(objectUrl);
+        // Some browsers start the download after the click handler returns,
+        // so release the URL after a short delay (same as AccountData).
+        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
       }
     } catch {
       setError("Could not download QR code.");

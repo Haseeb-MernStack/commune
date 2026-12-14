@@ -111,9 +111,16 @@ export async function lemonSqueezyWebhook(req: Request, res: Response) {
     res.json({ received: true, ignored: "test_mode" });
     return;
   }
-  if (event.kind === "refunded") {
+  if (event.kind === "refunded" && event.full) {
     // Revoke access and take the sale out of the creator's earnings.
     await Purchase.deleteOne({ provider: "lemonsqueezy", providerOrderId: String(event.orderId) });
+  } else if (event.kind === "refunded") {
+    // A partial refund (a goodwill credit, say) keeps the buyer's access and the sale. The
+    // creator's share is not changed automatically: log it so it can be settled by hand.
+    logger.warn(
+      { orderId: event.orderId, refundedCents: event.refundedCents, totalCents: event.totalCents },
+      "Partial refund on a post purchase: access kept, review the creator's earnings by hand",
+    );
   } else if (event.kind === "subscription") {
     await applySubscriptionEvent(event);
   } else if (event.kind === "paid") {
@@ -127,7 +134,7 @@ export async function lemonSqueezyWebhook(req: Request, res: Response) {
       // Paid for a post that no longer exists. Log loudly: this needs a manual refund.
       logger.error({ event }, "Payment received for a missing or free post");
     } else {
-      await recordPurchase({
+      const recorded = await recordPurchase({
         userId: event.userId,
         postId: event.postId,
         creatorId: post.author.toString(),
@@ -136,6 +143,20 @@ export async function lemonSqueezyWebhook(req: Request, res: Response) {
         provider: "lemonsqueezy",
         orderId: event.orderId,
       });
+      if (!recorded) {
+        // Not recorded: either this order was delivered again (a retry, stay silent), or a
+        // second order for a post the buyer already owns, which the buyer paid for and must be refunded.
+        const retry = await Purchase.exists({
+          provider: "lemonsqueezy",
+          providerOrderId: String(event.orderId),
+        });
+        if (!retry) {
+          logger.error(
+            { orderId: event.orderId, userId: event.userId, postId: event.postId },
+            "Duplicate payment for a post the buyer already owns: needs a manual refund",
+          );
+        }
+      }
     }
   }
   res.json({ received: true });

@@ -352,7 +352,7 @@ paths:
             schema:
               $ref: "#/components/schemas/ResetPasswordRequest"
             example:
-              token: example-token-value
+              token: "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
               password: another-example-password-456
       responses:
         "204":
@@ -385,7 +385,7 @@ paths:
             schema:
               $ref: "#/components/schemas/VerifyEmailRequest"
             example:
-              token: example-token-value
+              token: "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
       responses:
         "204":
           description: The email address is confirmed. No content.
@@ -2815,7 +2815,7 @@ paths:
             example:
               endpoint: https://fcm.googleapis.com/fcm/send/example-device-id
               keys:
-                p256dh: example-p256dh-public-key
+                p256dh: BF3D9tU85DD2YQSbCqUNBTMxXoVDDNurHCVF1pzmGpzcyg2geAA0HBo4J1Z7EpFxmS7A1TSIFZT5La6RJrsJPXA
                 auth: example-auth-secret
       responses:
         "204":

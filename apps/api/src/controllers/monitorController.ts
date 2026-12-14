@@ -81,7 +81,7 @@ export async function reportCsp(req: Request, res: Response) {
   res.status(204).end();
 }
 
-function toDTO(e: {
+export function toDTO(e: {
   _id: unknown;
   source: string;
   message: string;
@@ -94,9 +94,10 @@ function toDTO(e: {
   lastSeen: Date;
   resolved?: boolean | null;
 }): ErrorEventDTO {
+  const source = e.source === "web" || e.source === "csp" ? e.source : "api";
   return {
     id: String(e._id),
-    source: e.source === "web" ? "web" : "api",
+    source,
     message: e.message,
     route: e.route ?? "",
     status: e.status ?? null,

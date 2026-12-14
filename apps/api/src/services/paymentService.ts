@@ -164,7 +164,17 @@ export type WebhookEvent =
       amountCents: number;
       currency: string;
     }
-  | { kind: "refunded"; testMode: boolean; orderId: string }
+  | {
+      kind: "refunded";
+      testMode: boolean;
+      orderId: string;
+      /** False for a partial refund: the buyer keeps access and the sale stays recorded. */
+      full: boolean;
+      /** What Lemon Squeezy has refunded so far, in cents of the order currency (if sent). */
+      refundedCents: number | null;
+      /** The order total in cents of the order currency (if sent). */
+      totalCents: number | null;
+    }
   | {
       kind: "subscription";
       testMode: boolean;
@@ -200,6 +210,9 @@ interface OrderPayload {
       status?: string;
       subtotal?: number;
       discount_total?: number;
+      total?: number;
+      refunded?: boolean;
+      refunded_amount?: number;
       currency?: string;
     };
   };
@@ -235,7 +248,21 @@ export function parseWebhook(payload: unknown): WebhookEvent {
     };
   }
 
-  if (event === "order_refunded") return { kind: "refunded", testMode, orderId };
+  if (event === "order_refunded") {
+    // Lemon Squeezy sends order_refunded for full AND partial refunds. A full refund sets
+    // status "refunded" and refunded: true; a partial one sets status "partial_refund" and
+    // only refunded_amount (cumulative, in cents, the same currency as total).
+    const a = p.data?.attributes;
+    const cents = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    const refundedCents = cents(a?.refunded_amount);
+    const totalCents = cents(a?.total);
+    const partial =
+      a?.refunded !== true &&
+      a?.status !== "refunded" &&
+      (a?.status === "partial_refund" ||
+        (refundedCents != null && totalCents != null && refundedCents < totalCents));
+    return { kind: "refunded", testMode, orderId, full: !partial, refundedCents, totalCents };
+  }
 
   const a = p.data?.attributes;
   const postId = p.meta?.custom_data?.post_id;

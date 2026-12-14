@@ -4,6 +4,7 @@ import { Bookmark } from "../models/Bookmark.js";
 import { Like } from "../models/Like.js";
 import { Notification } from "../models/Notification.js";
 import { Post } from "../models/Post.js";
+import { PostView } from "../models/PostView.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { Report } from "../models/Report.js";
 import { User } from "../models/User.js";
@@ -11,7 +12,7 @@ import { disconnectUser } from "./realtime.js";
 import { deleteUploadIfUnused, deleteUploadsIfUnused } from "./uploadService.js";
 
 /**
- * Deletes a post and everything attached to it (comments, likes, notifications, image).
+ * Deletes a post and everything attached to it (comments, likes, notifications, views, image).
  * Open reports about the post are marked resolved so they leave the admin queue.
  * Used both when authors delete their own posts and when admins remove posts.
  */
@@ -25,6 +26,8 @@ export async function removePost(postId: string, resolvedBy?: string): Promise<v
     Like.deleteMany({ post: postId }),
     Bookmark.deleteMany({ post: postId }),
     Notification.deleteMany({ post: postId }),
+    // Insights' daily chart counts these rows, so a deleted post must take them along.
+    PostView.deleteMany({ post: postId }),
     Report.updateMany(
       { post: postId, status: "open" },
       { $set: { status: "resolved", resolvedAt: new Date(), resolvedBy: resolvedBy ?? null } },
@@ -56,6 +59,7 @@ export async function removePosts(
       Like.deleteMany({ post: { $in: ids } }),
       Bookmark.deleteMany({ post: { $in: ids } }),
       Notification.deleteMany({ post: { $in: ids } }),
+      PostView.deleteMany({ post: { $in: ids } }),
       Report.updateMany(
         { post: { $in: ids }, status: "open" },
         { $set: { status: "resolved", resolvedAt: new Date(), resolvedBy: resolvedBy ?? null } },

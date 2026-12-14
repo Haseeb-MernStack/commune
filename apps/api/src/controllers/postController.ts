@@ -303,18 +303,20 @@ export async function unpinPost(req: Request, res: Response) {
   res.json({ pinned: false });
 }
 
-/** Toggles the current user's like. The unique index makes this safe under concurrent clicks. */
+/**
+ * Toggles the current user's like. The unique index makes this safe under concurrent clicks.
+ * Only a new like is refused when the author has blocked the viewer: taking one back never is.
+ */
 export async function toggleLike(req: Request, res: Response) {
   const id = param(req, "id");
   const target = await Post.findById(id).select("author").lean();
   if (!target) throw notFound("Post not found");
 
-  await assertNotBlockedBy(req.userId!, target.author);
-
   const removed = await Like.findOneAndDelete({ post: id, user: req.userId });
   if (removed) {
     await Post.updateOne({ _id: id }, { $inc: { likeCount: -1 } });
   } else {
+    await assertNotBlockedBy(req.userId!, target.author);
     try {
       await Like.create({ post: id, user: req.userId });
       await Post.updateOne({ _id: id }, { $inc: { likeCount: 1 } });
@@ -330,15 +332,18 @@ export async function toggleLike(req: Request, res: Response) {
   res.json(await withViewer(req.userId!, post, liked));
 }
 
-/** Saves or un-saves a post for the signed-in person. Saves are private to them. */
+/**
+ * Saves or un-saves a post for the signed-in person. Saves are private to them.
+ * A block stops a new save, never the removal of an old one.
+ */
 export async function toggleBookmark(req: Request, res: Response) {
   const id = param(req, "id");
   const target = await Post.findById(id).select("author").lean();
   if (!target) throw notFound("Post not found");
-  await assertNotBlockedBy(req.userId!, target.author);
 
   const removed = await Bookmark.findOneAndDelete({ post: id, user: req.userId });
   if (!removed) {
+    await assertNotBlockedBy(req.userId!, target.author);
     try {
       await Bookmark.create({ post: id, user: req.userId });
     } catch (err) {
@@ -464,8 +469,10 @@ export async function deleteComment(req: Request, res: Response) {
     post?.author.toString() === req.userId ||
     req.userRole === "admin";
   if (!allowed) throw forbidden("You can only delete your own comments");
-  await Comment.deleteOne({ _id: comment._id });
-  if (post) {
+  // Two deletes of one comment (its author and the post's author at once, or a repeated request)
+  // both pass the checks above; only the one that actually removed it lowers the count.
+  const { deletedCount } = await Comment.deleteOne({ _id: comment._id });
+  if (deletedCount === 1 && post) {
     // The count never goes below zero, even if it drifted.
     await Post.updateOne(
       { _id: post._id, commentCount: { $gt: 0 } },

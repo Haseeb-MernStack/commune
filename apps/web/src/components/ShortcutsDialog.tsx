@@ -16,10 +16,13 @@ export default function ShortcutsDialog({ open, onClose }: { open: boolean; onCl
     if (open) {
       if (!dialog.open) {
         returnFocusRef.current = document.activeElement as HTMLElement | null;
-        dialog.showModal();
+        // Older browsers and test environments may not have showModal().
+        if (typeof dialog.showModal === "function") dialog.showModal();
+        else dialog.setAttribute("open", "");
       }
     } else {
-      if (dialog.open) dialog.close();
+      if (dialog.open && typeof dialog.close === "function") dialog.close();
+      else dialog.removeAttribute("open");
       returnFocusRef.current?.focus();
       returnFocusRef.current = null;
     }

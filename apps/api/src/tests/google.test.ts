@@ -139,6 +139,20 @@ describe("POST /api/auth/google: accounts", () => {
     expect(String(doc.passwordHash)).toMatch(/^\$2[aby]\$/);
   });
 
+  it("does not give a new Google account a reserved username", async () => {
+    vi.spyOn(User, "findOne").mockResolvedValue(null as never);
+    vi.spyOn(User, "exists").mockReturnValue({ collation: () => Promise.resolve(null) } as never);
+    let doc: Record<string, unknown> = {};
+    vi.spyOn(User, "create").mockImplementation((async (input: Record<string, unknown>) => {
+      doc = input;
+      return newUser(input);
+    }) as never);
+
+    const res = await post(idToken({ name: "Admin" }));
+    expect(res.status).toBe(200);
+    expect(doc.username).toMatch(/^admin\d{4}$/);
+  });
+
   it("links an existing password account and cancels a password set before verification", async () => {
     const save = vi.fn().mockResolvedValue(undefined);
     const existing: Record<string, unknown> = newUser({

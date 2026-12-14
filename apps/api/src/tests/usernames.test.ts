@@ -1,6 +1,11 @@
 import mongoose from "mongoose";
 import { describe, expect, it } from "vitest";
-import { registerSchema, usernameSchema } from "@commune/shared";
+import {
+  RESERVED_USERNAMES,
+  isReservedUsername,
+  registerSchema,
+  usernameSchema,
+} from "@commune/shared";
 import { handle, toPostDTO, type PopulatedPost } from "../utils/serializers.js";
 
 describe("usernameSchema", () => {
@@ -30,6 +35,43 @@ describe("usernameSchema", () => {
     });
     expect(parsed.username).toBe("sam_dev");
     expect(parsed.email).toBe("sam@example.com");
+  });
+});
+
+describe("reserved usernames", () => {
+  const register = (username: string) =>
+    registerSchema.safeParse({ username, email: "sam@example.com", password: "correct-horse" });
+
+  it("refuses to register any reserved name, in any case, with a clear message", () => {
+    for (const name of [...RESERVED_USERNAMES, "Admin", "  SUPPORT  ", "Me"]) {
+      const parsed = register(name);
+      expect(parsed.success, name).toBe(false);
+      expect(parsed.error?.issues.map((issue) => issue.message)).toEqual([
+        "This username is reserved, please pick another one",
+      ]);
+    }
+  });
+
+  it("refuses 'me', the name that clashes with GET /users/me", () => {
+    expect(isReservedUsername("me")).toBe(true);
+    expect(register("me").success).toBe(false);
+  });
+
+  it("still lets people register names that only contain a reserved word", () => {
+    for (const name of ["admin_sam", "support2", "meme", "api_fan", "my_commune"]) {
+      expect(register(name).success, name).toBe(true);
+    }
+  });
+
+  it("keeps the other username rules for new accounts", () => {
+    expect(register("ab").success).toBe(false);
+    expect(register("sam-dev").success).toBe(false);
+    expect(register("Sam_Dev").data?.username).toBe("sam_dev");
+  });
+
+  it("does not stop lookups of accounts that already have a reserved name", () => {
+    expect(usernameSchema.parse("admin")).toBe("admin");
+    expect(usernameSchema.parse("Support")).toBe("support");
   });
 });
 

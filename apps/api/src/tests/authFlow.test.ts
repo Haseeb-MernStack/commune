@@ -42,11 +42,36 @@ function fakeUser(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** register: User.findOne(...).or(...).collation(...).lean() */
-const registerLookup = (value: unknown) =>
-  vi.spyOn(User, "findOne").mockReturnValue({
-    or: () => ({ collation: () => ({ lean: () => Promise.resolve(value) }) }),
-  } as never);
+type Conditions = Record<string, unknown>;
+
+/** Case-insensitive, like the { locale: "en", strength: 2 } collation of the unique indexes. */
+const matches = (doc: Conditions, conditions: Conditions): boolean =>
+  Object.entries(conditions).every(([field, value]) =>
+    field === "$or"
+      ? (value as Conditions[]).some((branch) => matches(doc, branch))
+      : String(doc[field]).toLowerCase() === String(value).toLowerCase(),
+  );
+
+/**
+ * register: the duplicate lookup, answered from an in-memory list of existing accounts. The
+ * query's conditions are evaluated as MongoDB would, so a wrong filter finds the wrong account.
+ */
+const registerLookup = (...accounts: Conditions[]) =>
+  vi.spyOn(User, "findOne").mockImplementation(((filter: Conditions = {}) => {
+    const conditions = [filter];
+    const query = {
+      or: (branches: Conditions[]) => {
+        conditions.push({ $or: branches });
+        return query;
+      },
+      collation: () => query,
+      lean: () =>
+        Promise.resolve(
+          accounts.find((doc) => conditions.every((condition) => matches(doc, condition))) ?? null,
+        ),
+    };
+    return query;
+  }) as never);
 
 /** login: User.findOne(...).select(...) */
 const loginLookup = (value: unknown) =>
@@ -71,7 +96,7 @@ afterEach(() => {
 
 describe("POST /api/auth/register", () => {
   it("creates the account, hashes the password and starts a session", async () => {
-    registerLookup(null);
+    registerLookup();
     const create = vi
       .spyOn(User, "create")
       .mockImplementation((async (doc: object) =>
@@ -94,7 +119,7 @@ describe("POST /api/auth/register", () => {
   });
 
   it("stores a username typed with capitals in lowercase", async () => {
-    registerLookup(null);
+    registerLookup();
     const create = vi
       .spyOn(User, "create")
       .mockImplementation((async (doc: object) =>
@@ -108,7 +133,7 @@ describe("POST /api/auth/register", () => {
   });
 
   it("sets the refresh token as an httpOnly cookie limited to the auth routes", async () => {
-    registerLookup(null);
+    registerLookup();
     vi.spyOn(User, "create").mockResolvedValue(fakeUser() as never);
     const res = await request(app)
       .post("/api/auth/register")
@@ -128,6 +153,35 @@ describe("POST /api/auth/register", () => {
       .send({ username: "sam", email: "sam@example.com", password: PASSWORD });
     expect(res.status).toBe(409);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["only the email", { username: "alex", email: "Sam@Example.com" }],
+    ["only the username", { username: "Sam", email: "alex@example.com" }],
+  ])("answers EMAIL_TAKEN when %s is taken, before hashing the password", async (_, taken) => {
+    registerLookup(fakeUser(taken));
+    const hash = vi.spyOn(bcrypt, "hash");
+    // What the unique index answers if the lookup lets the request through.
+    const create = vi
+      .spyOn(User, "create")
+      .mockRejectedValue(Object.assign(new Error("E11000 duplicate key"), { code: 11000 }));
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({ username: "sam", email: "sam@example.com", password: PASSWORD });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("EMAIL_TAKEN");
+    expect(hash).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("creates the account when another account uses a different email and username", async () => {
+    registerLookup(fakeUser({ username: "alex", email: "alex@example.com" }));
+    vi.spyOn(User, "create").mockImplementation((async (doc: object) =>
+      fakeUser(doc as Record<string, unknown>)) as never);
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({ username: "sam", email: "sam@example.com", password: PASSWORD });
+    expect(res.status).toBe(201);
   });
 
   it("rejects a bad email, a short password and an invalid username", async () => {

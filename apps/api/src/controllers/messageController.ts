@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import type { ConversationDTO, MessageDTO, MessagePage } from "@commune/shared";
+import { logger } from "../config/logger.js";
 import { Conversation } from "../models/Conversation.js";
 import { Message } from "../models/Message.js";
 import { User } from "../models/User.js";
@@ -92,15 +93,20 @@ async function loadConversation(id: string | undefined, me: string) {
 /** Push notification for the recipient when they are not looking at the site. Never throws. */
 async function notifyByPush(convoId: string, me: string, otherId: string, text: string) {
   if (!pushConfigured()) return;
-  const sender = (await User.findById(me).select("username").lean()) as {
-    username?: string;
-  } | null;
-  await pushToUser(otherId, "message", {
-    title: `@${sender?.username ?? "Someone"}`,
-    body: text,
-    url: `/messages/${convoId}`,
-    tag: `msg-${convoId}`,
-  });
+  try {
+    const sender = (await User.findById(me).select("username").lean()) as {
+      username?: string;
+    } | null;
+    await pushToUser(otherId, "message", {
+      title: `@${sender?.username ?? "Someone"}`,
+      body: text,
+      url: `/messages/${convoId}`,
+      tag: `msg-${convoId}`,
+    });
+  } catch (err) {
+    // The message is already saved and delivered live; a push failure must not fail the send.
+    logger.warn({ err: String(err), convoId }, "Message push failed");
+  }
 }
 
 async function saveMessage(convoId: string, me: string, otherId: string, text: string) {
@@ -125,6 +131,29 @@ async function saveMessage(convoId: string, me: string, otherId: string, text: s
   return dto;
 }
 
+/** Filters conversations to those whose other participant exists, is not banned, and is not blocked by `me`. */
+async function visibleConversations(convos: LeanConversation[], me: string) {
+  if (convos.length === 0) return [];
+  const otherIds = convos.map((c) => c.participants.map(str).find((p) => p !== me) ?? me);
+  const [users, blockedIds] = await Promise.all([
+    User.find({ _id: { $in: otherIds } })
+      .select(USER_FIELDS)
+      .lean() as unknown as Promise<(LeanUser & { banned?: boolean })[]>,
+    blockedByMeIds(me),
+  ]);
+  const byId = new Map(users.map((u) => [str(u._id), u]));
+  const blocked = new Set(blockedIds.map(String));
+
+  const visible: { convo: LeanConversation; other: LeanUser }[] = [];
+  convos.forEach((c, i) => {
+    const other = byId.get(otherIds[i]!);
+    if (other && !other.banned && !blocked.has(str(other._id))) {
+      visible.push({ convo: c, other });
+    }
+  });
+  return visible;
+}
+
 /** GET /messages: your conversations, most recent first. */
 export async function listConversations(req: Request, res: Response) {
   const me = req.userId!;
@@ -133,30 +162,22 @@ export async function listConversations(req: Request, res: Response) {
     .limit(50)
     .lean()) as unknown as LeanConversation[];
 
-  const otherIds = convos.map((c) => c.participants.map(str).find((p) => p !== me) ?? me);
-  const users = (await User.find({ _id: { $in: otherIds } })
-    .select(USER_FIELDS)
-    .lean()) as unknown as (LeanUser & { banned?: boolean })[];
-  const byId = new Map(users.map((u) => [str(u._id), u]));
-
-  const blocked = new Set((await blockedByMeIds(me)).map(String));
-  const out: ConversationDTO[] = [];
-  convos.forEach((c, i) => {
-    const other = byId.get(otherIds[i]!);
-    if (other && !other.banned && !blocked.has(str(other._id)))
-      out.push(toConversationDTO(c, me, other));
-  });
-  res.json(out);
+  const visible = await visibleConversations(convos, me);
+  res.json(visible.map(({ convo, other }) => toConversationDTO(convo, me, other)));
 }
 
-/** GET /messages/unread-count: how many conversations have unread messages. */
+/** GET /messages/unread-count: how many visible conversations have unread messages. */
 export async function unreadCount(req: Request, res: Response) {
   const me = req.userId!;
-  const count = await Conversation.countDocuments({
+  const convos = (await Conversation.find({
     participants: me,
     [`unread.${me}`]: { $gt: 0 },
-  });
-  res.json({ count });
+  })
+    .select("participants")
+    .lean()) as unknown as LeanConversation[];
+
+  const visible = await visibleConversations(convos, me);
+  res.json({ count: visible.length });
 }
 
 /** GET /messages/:id: a page of messages (newest page first request; older via cursor; newer via after). */
@@ -262,7 +283,7 @@ export async function start(req: Request, res: Response) {
   const convo = (await Conversation.findOneAndUpdate(
     { key },
     { $setOnInsert: { key, participants: [me, targetId], lastMessageAt: new Date() } },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: "after" },
   ).lean()) as unknown as LeanConversation;
 
   const message = await saveMessage(str(convo._id), me, targetId, req.body.text);

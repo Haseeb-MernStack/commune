@@ -1,5 +1,6 @@
 import { memo, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { MIN_SEARCH_LENGTH } from "@commune/shared";
 import Avatar from "../components/Avatar";
 import PlusBadge from "../components/PlusBadge";
 import SearchBox, { recordRecentSearch } from "../components/SearchBox";
@@ -38,17 +39,19 @@ const SearchView = memo(function SearchView({
   // recordRecentSearch also refuses signed-out visitors, so nothing is stored
   // for them. Re-recording the same query is harmless: duplicates are merged.
   useEffect(() => {
-    if (q.length >= 2) recordRecentSearch(q, user?.id);
+    if (q.length >= MIN_SEARCH_LENGTH) recordRecentSearch(q, user?.id);
   }, [q, user?.id]);
 
   const people = users.data?.pages.flatMap((p) => p.items) ?? [];
 
-  if (q.length < 2) {
+  if (q.length < MIN_SEARCH_LENGTH) {
     return (
       <>
         <h1 className="search-title">Search</h1>
         <SearchBox />
-        <p className="muted">Find people and posts. Type at least 2 characters.</p>
+        <p className="muted">
+          Find people and posts. Type at least {MIN_SEARCH_LENGTH} characters.
+        </p>
       </>
     );
   }

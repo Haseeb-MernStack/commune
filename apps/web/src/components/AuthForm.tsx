@@ -7,10 +7,25 @@ import { evaluatePasswordStrength } from "../lib/passwordStrength";
 import { useAuth } from "../store/auth";
 import GoogleButton, { GOOGLE_CLIENT_ID } from "./GoogleButton";
 
+/**
+ * Where to send someone after signing in: the page they were asked to sign in for (`from`), when it
+ * is a local path. Anything else (such as a full URL or a protocol-relative `//host` path) goes home.
+ */
+function afterSignInPath(from: { pathname?: unknown; search?: unknown } | undefined): string {
+  if (typeof from?.pathname !== "string") return "/";
+  const path = `${from.pathname}${typeof from.search === "string" ? from.search : ""}`;
+  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\") ? path : "/";
+}
+
 export default function AuthForm({ mode }: { mode: "login" | "register" }) {
   const { user, login, register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
-  const notice = (useLocation().state as { notice?: string } | null)?.notice;
+  const locationState = useLocation().state as {
+    notice?: string;
+    from?: { pathname?: unknown; search?: unknown };
+  } | null;
+  const notice = locationState?.notice;
+  const returnTo = afterSignInPath(locationState?.from);
   const [fields, setFields] = useState({ username: "", email: "", password: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -30,7 +45,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
         : "Passwords do not match"
       : null;
 
-  if (user) return <Navigate to="/" replace />;
+  if (user) return <Navigate to={returnTo} replace />;
 
   const strength =
     mode === "register" && fields.password.length > 0
@@ -57,7 +72,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
     try {
       if (mode === "login") await login(loginSchema.parse(fields));
       else await register(registerSchema.parse(fields));
-      navigate("/", { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -70,7 +85,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
     setBusy(true);
     try {
       await loginWithGoogle(credential);
-      navigate("/", { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google sign-in failed");
     } finally {
