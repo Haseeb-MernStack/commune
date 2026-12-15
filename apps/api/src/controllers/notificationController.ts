@@ -2,6 +2,7 @@ import type { Request, Response } from "express";
 import { Notification } from "../models/Notification.js";
 import { toNotificationDTO, type PopulatedNotification } from "../utils/serializers.js";
 import { hiddenAuthorIds } from "../services/blockService.js";
+import { cachedUnread, invalidateUnread } from "../services/unreadCounts.js";
 
 export async function list(req: Request, res: Response) {
   const hidden = await hiddenAuthorIds(req.userId!);
@@ -14,16 +15,16 @@ export async function list(req: Request, res: Response) {
 }
 
 export async function unreadCount(req: Request, res: Response) {
-  const hidden = await hiddenAuthorIds(req.userId!);
-  const count = await Notification.countDocuments({
-    user: req.userId,
-    read: false,
-    actor: { $nin: hidden },
+  const me = req.userId!;
+  const count = await cachedUnread("notifications", me, async () => {
+    const hidden = await hiddenAuthorIds(me);
+    return Notification.countDocuments({ user: me, read: false, actor: { $nin: hidden } });
   });
   res.json({ count });
 }
 
 export async function markAllRead(req: Request, res: Response) {
   await Notification.updateMany({ user: req.userId, read: false }, { $set: { read: true } });
+  await invalidateUnread("notifications", req.userId!);
   res.status(204).end();
 }
