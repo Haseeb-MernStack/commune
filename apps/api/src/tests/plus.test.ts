@@ -312,10 +312,10 @@ describe("POST /api/posts/:id/view", () => {
     expect(upsert).toHaveBeenCalledTimes(2);
   });
 
-  it("answers 404 for an address that is not a post id, before any lookup", async () => {
+  it("refuses an address that is not a post id, before any lookup", async () => {
     const find = vi.spyOn(Post, "findById");
     const res = await request(app).post(viewUrl("not-an-id")).set(auth);
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(400);
     expect(find).not.toHaveBeenCalled();
   });
 });
