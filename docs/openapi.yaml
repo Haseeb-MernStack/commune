@@ -1563,7 +1563,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PublicUser"
+                $ref: "#/components/schemas/SelfUser"
               example:
                 id: 665f1c2ab0e4a1d2c3b4a5f6
                 username: sam
@@ -1614,7 +1614,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PublicUser"
+                $ref: "#/components/schemas/SelfUser"
               example:
                 id: 665f1c2ab0e4a1d2c3b4a5f6
                 username: sam
@@ -1909,7 +1909,6 @@ paths:
                 avatarUrl: null
                 role: user
                 plus: false
-                emailVerified: true
                 createdAt: "2026-12-01T09:00:00.000Z"
                 postCount: 4
                 followerCount: 12
@@ -2109,7 +2108,6 @@ paths:
                 avatarUrl: null
                 role: user
                 plus: false
-                emailVerified: true
                 createdAt: "2026-12-01T09:00:00.000Z"
                 postCount: 4
                 followerCount: 12
@@ -3931,8 +3929,8 @@ components:
           description: The token from the verification link in the email (96 hexadecimal characters).
     PublicUser:
       type: object
-      description: A person's own account details.
-      required: [id, username, bio, avatarUrl, role, plus, emailVerified, createdAt]
+      description: A person's public account details, as anyone signed in may see them.
+      required: [id, username, bio, avatarUrl, role, plus, createdAt]
       properties:
         id:
           type: string
@@ -3948,11 +3946,19 @@ components:
         plus:
           type: boolean
           description: Has an active Commune Plus subscription.
-        emailVerified:
-          type: boolean
         createdAt:
           type: string
           format: date-time
+    SelfUser:
+      description: The signed-in person's own account details (`SelfUser` in `packages/shared`).
+      allOf:
+        - $ref: "#/components/schemas/PublicUser"
+        - type: object
+          required: [emailVerified]
+          properties:
+            emailVerified:
+              type: boolean
+              description: Sent only about the signed-in person, never about anyone else.
     UploadResponse:
       type: object
       required: [url]
@@ -4258,7 +4264,7 @@ components:
       required: [user, accessToken]
       properties:
         user:
-          $ref: "#/components/schemas/PublicUser"
+          $ref: "#/components/schemas/SelfUser"
         accessToken:
           type: string
           description: Send this in the `Authorization` header as `Bearer <access token>`.

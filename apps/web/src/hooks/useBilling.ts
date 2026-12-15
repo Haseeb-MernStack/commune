@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { BillingDTO, CheckoutResponse, InsightsDTO, PublicUser } from "@commune/shared";
+import type { BillingDTO, CheckoutResponse, InsightsDTO, SelfUser } from "@commune/shared";
 import { api } from "../lib/api";
 import { useAuth } from "../store/auth";
 
@@ -29,7 +29,7 @@ export function useBilling(waitForActivation = false) {
   const plus = query.data?.plus;
   useEffect(() => {
     if (plus === undefined || !user || user.plus === plus) return;
-    void api<PublicUser>("/users/me")
+    void api<SelfUser>("/users/me")
       .then(setUser)
       .catch(() => undefined);
   }, [plus, user, setUser]);

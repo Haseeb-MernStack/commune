@@ -19,6 +19,8 @@ const PRIVATE_KEYS = [
   "refreshToken",
   "tokenHash",
   "googleId",
+  // Whether someone verified their email is for that person alone (/users/me, sessions).
+  "emailVerified",
 ] as const;
 
 /**
@@ -205,5 +207,19 @@ describe("GET /api/search/posts", () => {
     expect(res.body.items).toHaveLength(1);
     expect(res.body.items[0].content).toBe("hello commune");
     expectNoKeys(res.body, PRIVATE_KEYS);
+  });
+});
+
+describe("GET /api/users/me", () => {
+  it("still tells the signed-in person whether their own email is verified", async () => {
+    vi.spyOn(User, "findById").mockReturnValue({
+      lean: () => Promise.resolve({ ...otherUser, _id: new mongoose.Types.ObjectId(ME) }),
+    } as never);
+
+    const res = await request(app).get("/api/users/me").set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body.emailVerified).toBe(true);
+    expect(res.body).not.toHaveProperty("email");
+    expect(res.body).not.toHaveProperty("passwordHash");
   });
 });

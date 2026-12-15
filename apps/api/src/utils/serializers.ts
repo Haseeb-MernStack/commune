@@ -8,6 +8,7 @@ import type {
   PostDTO,
   ProfileDTO,
   PublicUser,
+  SelfUser,
   ReportDTO,
   ReportReason,
   ReportStatus,
@@ -102,9 +103,13 @@ export function toPublicUser(u: UserLike): PublicUser {
     avatarUrl: u.avatarUrl ?? null,
     role: u.role === "admin" ? "admin" : "user",
     plus: isPlusActive(u.plusUntil),
-    emailVerified: Boolean(u.emailVerified),
     createdAt: u.createdAt.toISOString(),
   };
+}
+
+/** The signed-in person's own account: public fields plus what only they should see. */
+export function toSelfUser(u: UserLike): SelfUser {
+  return { ...toPublicUser(u), emailVerified: Boolean(u.emailVerified) };
 }
 
 export function toProfileDTO(

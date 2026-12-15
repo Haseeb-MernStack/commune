@@ -9,7 +9,7 @@ import { notify } from "../services/notificationService.js";
 import { deleteUploadIfUnused } from "../services/uploadService.js";
 import { badRequest, forbidden, notFound } from "../utils/errors.js";
 import { isPlusActive } from "../utils/plan.js";
-import { toProfileDTO, toPublicUser } from "../utils/serializers.js";
+import { toProfileDTO, toSelfUser } from "../utils/serializers.js";
 import { sendPostPage } from "./postController.js";
 import { Block } from "../models/Block.js";
 import { assertNotBlockedBy } from "../services/blockService.js";
@@ -59,7 +59,7 @@ async function buildProfile(user: Awaited<ReturnType<typeof findByUsername>>, vi
 export async function me(req: Request, res: Response) {
   const user = await User.findById(req.userId).lean();
   if (!user) throw notFound("User not found");
-  res.json(toPublicUser(user));
+  res.json(toSelfUser(user));
 }
 
 /** GET /users/me/avatar-allowance: how many photo changes are left today. */
@@ -100,7 +100,7 @@ export async function updateMe(req: Request, res: Response) {
   if (existing.avatarUrl && existing.avatarUrl !== user.avatarUrl) {
     await deleteUploadIfUnused(existing.avatarUrl);
   }
-  res.json(toPublicUser(user));
+  res.json(toSelfUser(user));
 }
 
 export async function getProfile(req: Request, res: Response) {

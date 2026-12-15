@@ -12,7 +12,7 @@ import type {
   PostDTO,
   PrivacyDTO,
   ProfileDTO,
-  PublicUser,
+  SelfUser,
   UpdatePrivacyInput,
   UpdateProfileInput,
 } from "@commune/shared";
@@ -108,7 +108,7 @@ export function useUpdateProfile() {
   const { setUser } = useAuth();
   return useMutation({
     mutationFn: (input: UpdateProfileInput) =>
-      api<PublicUser>("/users/me", { method: "PATCH", body: input }),
+      api<SelfUser>("/users/me", { method: "PATCH", body: input }),
     onSuccess: (user) => {
       setUser(user);
       void qc.invalidateQueries({ queryKey: ["profile"] });

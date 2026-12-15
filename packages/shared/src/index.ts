@@ -356,8 +356,12 @@ export interface PublicUser {
   role: Role;
   /** Has an active Commune Plus subscription. */
   plus: boolean;
-  emailVerified: boolean;
   createdAt: string;
+}
+
+/** The signed-in person's own account. Fields here are never sent about anyone else. */
+export interface SelfUser extends PublicUser {
+  emailVerified: boolean;
 }
 
 export interface AuthorDTO {
@@ -487,7 +491,7 @@ export interface CommentDTO {
 }
 
 export interface AuthResponse {
-  user: PublicUser;
+  user: SelfUser;
   accessToken: string;
 }
 

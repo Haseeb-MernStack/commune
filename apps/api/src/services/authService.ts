@@ -11,7 +11,7 @@ import { env, isProd } from "../config/env.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { User } from "../models/User.js";
 import { AppError, badRequest, conflict, forbidden, unauthorized } from "../utils/errors.js";
-import { toPublicUser } from "../utils/serializers.js";
+import { toSelfUser } from "../utils/serializers.js";
 import { isDisposableEmail } from "./disposableEmail.js";
 import { verifyGoogleIdToken, type GoogleProfile } from "./googleAuth.js";
 import { sendVerificationEmailInBackground } from "./accountService.js";
@@ -36,7 +36,7 @@ export function clearRefreshCookie(res: Response) {
   res.clearCookie(REFRESH_COOKIE, { path: COOKIE_PATH });
 }
 
-async function issueSession(res: Response, user: Parameters<typeof toPublicUser>[0]) {
+async function issueSession(res: Response, user: Parameters<typeof toSelfUser>[0]) {
   const { token, hash } = generateRefreshToken();
   await RefreshToken.create({
     user: user._id,
@@ -45,7 +45,7 @@ async function issueSession(res: Response, user: Parameters<typeof toPublicUser>
   });
   setRefreshCookie(res, token);
   const body: AuthResponse = {
-    user: toPublicUser(user),
+    user: toSelfUser(user),
     accessToken: signAccessToken(user._id.toString()),
   };
   return body;
