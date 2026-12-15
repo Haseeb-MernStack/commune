@@ -42,6 +42,13 @@ jobs:
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Check out the backup probe
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+
       # Says which database the secret points at, so a dump that finds nothing can be
       # told apart from a dump pointed at the wrong database. The names of the
       # collections are not printed: these logs are public.
@@ -49,6 +56,10 @@ jobs:
         id: probe
         if: steps.check.outputs.enabled == 'true'
         run: |
+          if [ ! -s scripts/backup_probe.js ]; then
+            echo "::error::scripts/backup_probe.js is missing or empty. Check the checkout step before investigating the database."
+            exit 1
+          fi
           docker run --rm -e MONGODB_URI -v "$PWD/scripts:/scripts:ro" mongo:7 \
             mongosh "$MONGODB_URI" --quiet --file /scripts/backup_probe.js
 
