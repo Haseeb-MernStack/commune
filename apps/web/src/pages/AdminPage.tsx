@@ -4,7 +4,7 @@ import type { ReportDTO, ReportStatus } from "@commune/shared";
 import Avatar from "../components/Avatar";
 import RelativeTime from "../components/RelativeTime";
 import { REASON_LABELS } from "../components/ReportForm";
-import { useErrorEvents, useResolveError } from "../hooks/useErrors";
+import { useErrorEvents, useResolveError, useSlowInteractions } from "../hooks/useErrors";
 import { useAdminReports, useDismissReport, useResolveReport } from "../hooks/useModeration";
 import { useUrlState, type SetUrlStateOptions } from "../hooks/useUrlState";
 import { assetUrl } from "../lib/api";
@@ -109,12 +109,67 @@ function ReportItem({ report, actionable }: { report: ReportDTO; actionable: boo
   );
 }
 
+/** The slowest clicks, taps and key presses of the last day, from the sampled visitors. */
+function SlowInteractionsPanel() {
+  const slow = useSlowInteractions(true);
+  const items = slow.data ?? [];
+  return (
+    <section className="card" aria-labelledby="slow-heading">
+      <h2 id="slow-heading" className="section-title">
+        Slowest interactions, last 24 hours
+      </h2>
+      <p className="muted">
+        From a small sample of visitors. A click that takes over 200 ms to show a result is listed
+        with the scripts that were running.
+      </p>
+      {slow.isLoading && <p className="muted">Loading…</p>}
+      {slow.isError && <p className="error">{slow.error.message}</p>}
+      {slow.isSuccess && items.length === 0 && (
+        <p className="muted">No slow interactions reported. That is good news.</p>
+      )}
+      {items.length > 0 && (
+        <div style={{ overflowX: "auto" }}>
+          <table style={{ width: "100%", fontSize: 14 }}>
+            <thead>
+              <tr>
+                <th align="left">Page</th>
+                <th align="left">Element</th>
+                <th align="right">Worst</th>
+                <th align="right">Reports</th>
+                <th align="left">Scripts running</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((row) => (
+                <tr key={`${row.route}|${row.target}`}>
+                  <td>{row.route}</td>
+                  <td>{row.target || "unknown"}</td>
+                  <td align="right">{row.worst} ms</td>
+                  <td align="right">{row.count}</td>
+                  <td style={{ overflowWrap: "anywhere" }}>
+                    {row.scripts.length === 0
+                      ? "Not available in this browser"
+                      : row.scripts
+                          .map((sc) => `${sc.function || "(anonymous)"} ${sc.duration} ms`)
+                          .join(", ")}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function ErrorsPanel() {
   const errors = useErrorEvents(true);
   const resolve = useResolveError();
   const items = errors.data ?? [];
   return (
     <>
+      <SlowInteractionsPanel />
       {errors.isLoading && <p className="muted center">Loading…</p>}
       {errors.isError && <p className="error center">{errors.error.message}</p>}
       {errors.isSuccess && items.length === 0 && (

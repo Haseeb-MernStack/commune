@@ -3,6 +3,7 @@ import {
   banUserSchema,
   completeUploadSchema,
   clientErrorSchema,
+  slowInteractionSchema,
   pushPreferencesSchema,
   pushSubscribeSchema,
   pushUnsubscribeSchema,
@@ -124,6 +125,14 @@ router.post(
   clientErrorLimiter,
   validate(clientErrorSchema),
   asyncHandler(monitor.reportClientError),
+);
+
+// Slow interactions from a small sample of browsers (see apps/web/src/lib/vitals.ts).
+router.post(
+  "/vitals/slow-interactions",
+  clientErrorLimiter,
+  validate(slowInteractionSchema),
+  asyncHandler(monitor.reportSlowInteraction),
 );
 
 // Content-Security-Policy violation reports. Browsers send them as application/csp-report or
@@ -421,6 +430,7 @@ router.get(
   asyncHandler(admin.listReports),
 );
 router.get("/admin/errors", ...adminOnly, asyncHandler(monitor.listErrors));
+router.get("/admin/slow-interactions", ...adminOnly, asyncHandler(monitor.listSlowInteractions));
 router.post("/admin/errors/:id/resolve", ...adminOnly, asyncHandler(monitor.resolveError));
 router.post("/admin/reports/:id/dismiss", ...adminOnly, asyncHandler(admin.dismissReport));
 router.post(

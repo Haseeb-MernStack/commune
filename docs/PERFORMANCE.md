@@ -17,3 +17,15 @@ What makes the first screen fast, and where to change it:
   link and a title per page.
 
 Measure with Lighthouse in an incognito window, mobile mode, on the deployed site (not localhost).
+
+## Finding slow interactions
+
+"Interaction to Next Paint" (INP) says a click felt slow, not why. A small share of visitors report their slowest interaction of a page view, and Chromium browsers add the scripts that were running at that moment (Long Animation Frames).
+
+- **What is sent**, once when the page is hidden: the route pattern (`/posts/:id`, never the real address or query string), the element as a tag plus at most one `data-testid`, `data-action` or `data-component` attribute (never its text), the duration, and up to three scripts with their address (no query string), function name and duration. No account, no cookies, no page content.
+- **Who sends it**: only production builds, only page views picked by `VITE_VITALS_SAMPLE_RATE` (default `0.05`, which is 5 percent; `0` turns it off), and only when the interaction took 200 ms or more. Other browsers send the interaction without scripts.
+- **Where to read it**: Admin, Errors tab, "Slowest interactions, last 24 hours". Reports are kept for seven days.
+- **Fixing one**: find the function in the list, open it in the source (build the app with source maps locally if the name is minified), and look at what the click handler does before the next paint. Typical fixes are moving work out of the handler, splitting a large state update, or deferring it with `startTransition`.
+- **Tagging an element**: add `data-testid="…"` or `data-action="…"` to a button so it shows up by name instead of only as `button`.
+- **Code**: `apps/web/src/lib/vitals.ts` (collector), `POST /api/vitals/slow-interactions` and `GET /api/admin/slow-interactions` (`monitorController.ts`).
+

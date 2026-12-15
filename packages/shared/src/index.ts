@@ -575,6 +575,44 @@ export const clientErrorSchema = z.object({
 });
 export type ClientErrorInput = z.infer<typeof clientErrorSchema>;
 
+/** Only these characters can appear in a reported element description, script address or name. */
+const SAFE_TEXT = /^[\w\-.:/@#[\]="' ]*$/;
+
+/**
+ * Sent by the browser when a click, tap or key press was slow. It says what was slow and which
+ * scripts were running, never what was on the page: no text, no query string, no account.
+ */
+export const slowInteractionSchema = z.object({
+  /** The route pattern, such as `/posts/:id`, never the real address. */
+  route: z.string().trim().min(1).max(100).regex(SAFE_TEXT),
+  /** A tag and at most one data attribute, such as `button[data-testid="like"]`. */
+  target: z.string().trim().max(80).regex(SAFE_TEXT).default(""),
+  /** How long the interaction took to the next paint, in milliseconds. */
+  duration: z.number().int().min(0).max(60_000),
+  scripts: z
+    .array(
+      z.object({
+        /** Script address without query string or fragment. */
+        source: z.string().max(200).regex(SAFE_TEXT),
+        function: z.string().max(100).regex(SAFE_TEXT).default(""),
+        duration: z.number().int().min(0).max(60_000),
+      }),
+    )
+    .max(5)
+    .default([]),
+});
+export type SlowInteractionInput = z.infer<typeof slowInteractionSchema>;
+
+/** The worst interaction of one route and element over the last day, for the admin page. */
+export interface SlowInteractionDTO {
+  route: string;
+  target: string;
+  worst: number;
+  count: number;
+  lastSeen: string;
+  scripts: SlowInteractionInput["scripts"];
+}
+
 export interface ErrorEventDTO {
   id: string;
   source: "api" | "web" | "csp";

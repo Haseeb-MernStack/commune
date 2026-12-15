@@ -30,6 +30,8 @@ const PUBLIC_ROUTES: Record<string, string> = {
 
   // Browser reports; they can happen before sign-in. Rate limited and size capped.
   "POST /api/client-errors": "browser error reports, can happen before sign-in",
+  "POST /api/vitals/slow-interactions":
+    "sampled browser reports of a slow click, no personal data, rate limited",
   "POST /api/csp-report": "Content-Security-Policy violation reports sent by the browser itself",
 
   // Auth: these are how a person gets (or recovers) a session, so they cannot need one.

@@ -18,6 +18,7 @@ const UNDOCUMENTED = new Set([
   "GET /internal/conversations/{id}/participants",
   "POST /client-errors",
   "POST /csp-report",
+  "POST /vitals/slow-interactions",
 ]);
 
 interface Layer {
