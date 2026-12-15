@@ -34,8 +34,6 @@ function connectionIsLight(): boolean {
   return Boolean(c?.saveData) || c?.effectiveType === "slow-2g" || c?.effectiveType === "2g";
 }
 
-import { whenIdle } from "./idle";
-
 /** Quietly loads the most-used pages while the browser is idle. */
 export function prefetchLikelyRoutes() {
   if (typeof window === "undefined" || connectionIsLight()) return;
