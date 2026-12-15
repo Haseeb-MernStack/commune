@@ -108,3 +108,18 @@ describe("cache with Redis", () => {
     expect(await cache.get("c")).toBeNull();
   });
 });
+
+describe("memory limit", () => {
+  it("drops expired entries and then the oldest ones past the limit", async () => {
+    let t = 0;
+    const cache = createCache({ now: () => t });
+    await cache.set("old", 1, 1);
+    t = 5_000; // "old" has expired by now
+    await cache.set("keep", 1, 3600);
+    for (let i = 0; i < 5000; i++) await cache.set(`k${i}`, i, 3600);
+    expect(await cache.get("old")).toBeNull();
+    // The oldest live entry is dropped to stay at the limit; the newest survive.
+    expect(await cache.get("keep")).toBeNull();
+    expect(await cache.get("k4999")).toBe(4999);
+  });
+});

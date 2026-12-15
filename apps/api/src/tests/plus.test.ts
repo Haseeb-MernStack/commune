@@ -245,26 +245,77 @@ describe("GET /api/insights", () => {
 });
 
 describe("POST /api/posts/:id/view", () => {
-  const postId = oid().toString();
+  // A new post each time: opening the same post again the same day is answered from the cache.
+  const viewUrl = (id: string) => `/api/posts/${id}/view`;
 
   it("does not count the author's own views", async () => {
+    const postId = oid().toString();
     vi.spyOn(Post, "findById").mockReturnValue(chain({ author: ME }) as never);
     const upsert = vi.spyOn(PostView, "updateOne");
-    const res = await request(app).post(`/api/posts/${postId}/view`).set(auth);
+    const res = await request(app).post(viewUrl(postId)).set(auth);
     expect(res.status).toBe(204);
     expect(upsert).not.toHaveBeenCalled();
   });
 
   it("counts a new viewer once and ignores repeats the same day", async () => {
+    const postId = oid().toString();
     vi.spyOn(Post, "findById").mockReturnValue(chain({ author: oid() }) as never);
     const inc = vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
     const upsert = vi.spyOn(PostView, "updateOne").mockResolvedValue({ upsertedCount: 1 } as never);
-    expect((await request(app).post(`/api/posts/${postId}/view`).set(auth)).status).toBe(204);
+    expect((await request(app).post(viewUrl(postId)).set(auth)).status).toBe(204);
     expect(inc).toHaveBeenCalledWith({ _id: postId }, { $inc: { viewCount: 1 } });
 
     inc.mockClear();
     upsert.mockResolvedValue({ upsertedCount: 0 } as never);
-    expect((await request(app).post(`/api/posts/${postId}/view`).set(auth)).status).toBe(204);
+    expect((await request(app).post(viewUrl(postId)).set(auth)).status).toBe(204);
     expect(inc).not.toHaveBeenCalled();
+  });
+
+  it("answers a repeat view from the cache without any database call", async () => {
+    const postId = oid().toString();
+    const find = vi.spyOn(Post, "findById").mockReturnValue(chain({ author: oid() }) as never);
+    const upsert = vi.spyOn(PostView, "updateOne").mockResolvedValue({ upsertedCount: 1 } as never);
+    vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
+    await request(app).post(viewUrl(postId)).set(auth);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(upsert).toHaveBeenCalledTimes(1);
+
+    const again = await request(app).post(viewUrl(postId)).set(auth);
+    expect(again.status).toBe(204);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(upsert).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the note per viewer, so another person's view still counts", async () => {
+    const postId = oid().toString();
+    vi.spyOn(Post, "findById").mockReturnValue(chain({ author: oid() }) as never);
+    vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
+    const upsert = vi.spyOn(PostView, "updateOne").mockResolvedValue({ upsertedCount: 1 } as never);
+    await request(app).post(viewUrl(postId)).set(auth);
+    const other = signAccessToken(oid().toString());
+    await request(app)
+      .post(viewUrl(postId))
+      .set({ Authorization: `Bearer ${other}` });
+    expect(upsert).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not remember a view that failed, so the next try counts it", async () => {
+    const postId = oid().toString();
+    vi.spyOn(Post, "findById").mockReturnValue(chain({ author: oid() }) as never);
+    vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
+    const upsert = vi
+      .spyOn(PostView, "updateOne")
+      .mockRejectedValueOnce(new Error("database down"))
+      .mockResolvedValue({ upsertedCount: 1 } as never);
+    expect((await request(app).post(viewUrl(postId)).set(auth)).status).toBe(500);
+    expect((await request(app).post(viewUrl(postId)).set(auth)).status).toBe(204);
+    expect(upsert).toHaveBeenCalledTimes(2);
+  });
+
+  it("answers 404 for an address that is not a post id, before any lookup", async () => {
+    const find = vi.spyOn(Post, "findById");
+    const res = await request(app).post(viewUrl("not-an-id")).set(auth);
+    expect(res.status).toBe(404);
+    expect(find).not.toHaveBeenCalled();
   });
 });
