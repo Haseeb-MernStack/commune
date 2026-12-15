@@ -375,7 +375,7 @@ describe("slow interaction reports", () => {
         scripts: [{ source: "https://x.test/a.js", function: "onClick", duration: 300 }],
       },
     ]);
-    const pipeline = aggregate.mock.calls[0]![0] as Array<Record<string, unknown>>;
+    const pipeline = aggregate.mock.calls[0]![0] as unknown as Array<Record<string, unknown>>;
     expect(pipeline[0]).toHaveProperty("$match.createdAt.$gte");
   });
 });
