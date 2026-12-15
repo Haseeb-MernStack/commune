@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PublicUser } from "@commune/shared";
+import type { SelfUser } from "@commune/shared";
 
 const h = vi.hoisted(() => ({
   stopRealtime: vi.fn(),
@@ -29,8 +29,8 @@ vi.mock("./api", () => ({
 const { resetClientState, isAccountKey } = await import("./clientState");
 const { AuthProvider, useAuth } = await import("../store/auth");
 
-const alice = { id: "u-alice", username: "alice" } as PublicUser;
-const bob = { id: "u-bob", username: "bob" } as PublicUser;
+const alice = { id: "u-alice", username: "alice" } as SelfUser;
+const bob = { id: "u-bob", username: "bob" } as SelfUser;
 
 describe("resetClientState (#435)", () => {
   beforeEach(() => {

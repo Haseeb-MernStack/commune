@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { PublicUser } from "@commune/shared";
+import type { SelfUser } from "@commune/shared";
 import { verifyEmailSchema } from "@commune/shared";
 import { api } from "../lib/api";
 import { clearLinkToken, readLinkToken } from "../lib/linkToken";
@@ -45,7 +45,7 @@ export default function VerifyEmailPage() {
       return;
     }
     refreshedFor.current = user.id;
-    api<PublicUser>("/users/me")
+    api<SelfUser>("/users/me")
       .then(setUser)
       .catch(() => {
         /* The banner stays until the next reload; the address is confirmed either way. */

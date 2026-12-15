@@ -1,13 +1,13 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import type { PublicUser } from "@commune/shared";
+import type { SelfUser } from "@commune/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import VerifyEmailPage from "./VerifyEmailPage";
 
 const h = vi.hoisted(() => ({
   api: vi.fn(),
   setUser: vi.fn(),
-  user: null as null | Partial<PublicUser>,
+  user: null as null | Partial<SelfUser>,
 }));
 
 vi.mock("../lib/api", () => ({ api: h.api }));
@@ -19,8 +19,8 @@ vi.mock("../store/auth", () => ({
   useAuth: () => ({ user: h.user, setUser: h.setUser }),
 }));
 
-const unverified = { id: "u1", username: "maya", emailVerified: false } as PublicUser;
-const verified = { ...unverified, emailVerified: true } as PublicUser;
+const unverified = { id: "u1", username: "maya", emailVerified: false } as SelfUser;
+const verified = { ...unverified, emailVerified: true } as SelfUser;
 
 function page() {
   return (
@@ -31,7 +31,7 @@ function page() {
 }
 
 /** Answers the confirmation, then /users/me with `me` (or its error). */
-function answer(me: PublicUser | Error) {
+function answer(me: SelfUser | Error) {
   h.api.mockImplementation(async (path: string) => {
     if (path === "/auth/verify-email") return { ok: true };
     if (path === "/users/me") {
