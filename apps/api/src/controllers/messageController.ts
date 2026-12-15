@@ -9,6 +9,7 @@ import { badRequest, forbidden, notFound } from "../utils/errors.js";
 import { pushConfigured, pushToUser } from "../services/pushService.js";
 import { assertCanMessage, blockedByMeIds } from "../services/blockService.js";
 import { emitToUsers } from "../services/realtime.js";
+import { cachedUnread, invalidateUnread } from "../services/unreadCounts.js";
 import { isPlusActive } from "../utils/plan.js";
 import { handle } from "../utils/serializers.js";
 import { findByUsername } from "./userController.js";
@@ -122,6 +123,7 @@ async function saveMessage(convoId: string, me: string, otherId: string, text: s
       $inc: { [`unread.${otherId}`]: 1 },
     },
   );
+  await invalidateUnread("messages", otherId);
   const dto = toMessageDTO(message.toObject() as unknown as LeanMessage);
   // Live delivery to the recipient, and to the sender's other tabs and devices.
   await Promise.all([
@@ -169,15 +171,16 @@ export async function listConversations(req: Request, res: Response) {
 /** GET /messages/unread-count: how many visible conversations have unread messages. */
 export async function unreadCount(req: Request, res: Response) {
   const me = req.userId!;
-  const convos = (await Conversation.find({
-    participants: me,
-    [`unread.${me}`]: { $gt: 0 },
-  })
-    .select("participants")
-    .lean()) as unknown as LeanConversation[];
-
-  const visible = await visibleConversations(convos, me);
-  res.json({ count: visible.length });
+  const count = await cachedUnread("messages", me, async () => {
+    const convos = (await Conversation.find({
+      participants: me,
+      [`unread.${me}`]: { $gt: 0 },
+    })
+      .select("participants")
+      .lean()) as unknown as LeanConversation[];
+    return (await visibleConversations(convos, me)).length;
+  });
+  res.json({ count });
 }
 
 /** GET /messages/:id: a page of messages (newest page first request; older via cursor; newer via after). */
@@ -247,6 +250,7 @@ export async function getMessages(req: Request, res: Response) {
       Conversation.updateOne({ _id: str(convo._id) }, { $set: { [`unread.${me}`]: 0 } }),
       emitToUsers([otherId], "message:read", { conversationId: str(convo._id), readerId: me }),
     ]);
+    await invalidateUnread("messages", me);
   }
 
   const result: MessagePage & { conversation?: ConversationDTO } = {
@@ -296,6 +300,7 @@ export async function markRead(req: Request, res: Response) {
   const { convo, otherId } = await loadConversation(req.params.id, me);
   if (Number(convo.unread?.[me] ?? 0) > 0) {
     await Conversation.updateOne({ _id: str(convo._id) }, { $set: { [`unread.${me}`]: 0 } });
+    await invalidateUnread("messages", me);
     await emitToUsers([otherId], "message:read", { conversationId: str(convo._id), readerId: me });
   }
   res.status(204).end();

@@ -6,6 +6,7 @@ import { User } from "../models/User.js";
 import { Block } from "../models/Block.js";
 import { pushConfigured, pushToUser } from "./pushService.js";
 import { emitToUsers } from "./realtime.js";
+import { invalidateUnread } from "./unreadCounts.js";
 
 interface NotifyInput {
   /** Recipient. */
@@ -37,6 +38,7 @@ export async function notify({ user, actor, type, post }: NotifyInput): Promise<
         { upsert: true },
       );
     }
+    await invalidateUnread("notifications", user);
     // A hint only (no content): the client refetches its notifications.
     await emitToUsers([user], "notification:new");
     if (pushConfigured()) {
