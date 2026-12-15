@@ -1,12 +1,29 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { whenIdle } from "./idle";
 
+const original = {
+  ric: Object.getOwnPropertyDescriptor(window, "requestIdleCallback"),
+  cic: Object.getOwnPropertyDescriptor(window, "cancelIdleCallback"),
+};
+const restore = (name: "requestIdleCallback" | "cancelIdleCallback", d?: PropertyDescriptor) => {
+  if (d) Object.defineProperty(window, name, d);
+  else Reflect.deleteProperty(window, name);
+};
+
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
-  Reflect.deleteProperty(window, "requestIdleCallback");
-  Reflect.deleteProperty(window, "cancelIdleCallback");
+  restore("requestIdleCallback", original.ric);
+  restore("cancelIdleCallback", original.cic);
 });
+
+/** Makes the browser look like Safari, which has no requestIdleCallback. */
+function withoutIdleCallback() {
+  Object.defineProperty(window, "requestIdleCallback", {
+    value: undefined,
+    configurable: true,
+    writable: true,
+  });
+}
 
 describe("whenIdle with requestIdleCallback", () => {
   it("runs the task when the browser is idle, passing the timeout", () => {
@@ -51,6 +68,7 @@ describe("whenIdle with requestIdleCallback", () => {
 
 describe("whenIdle without requestIdleCallback", () => {
   it("falls back to a timer, 200 ms by default", () => {
+    withoutIdleCallback();
     vi.useFakeTimers();
     const task = vi.fn();
     whenIdle(task);
@@ -61,6 +79,7 @@ describe("whenIdle without requestIdleCallback", () => {
   });
 
   it("honours the fallback delay and can be cancelled", () => {
+    withoutIdleCallback();
     vi.useFakeTimers();
     const task = vi.fn();
     const stop = whenIdle(task, { fallbackDelay: 1000 });
