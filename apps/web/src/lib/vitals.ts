@@ -73,7 +73,9 @@ export function describeTarget(node: Node | null | undefined): string {
   const tag = el.tagName.toLowerCase();
   for (const attr of DATA_ATTRIBUTES) {
     const value = el.getAttribute(attr);
-    if (value) return clean(`${tag}[${attr}="${value}"]`, 80);
+    // The value loses quotes and brackets too, so it cannot break out of its own quotes.
+    const safe = value.replace(/[^\w\-.:/@# ]/g, "").slice(0, 40);
+    if (safe) return clean(`${tag}[${attr}="${safe}"]`, 80);
   }
   return clean(tag, 80);
 }
