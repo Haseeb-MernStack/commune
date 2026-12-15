@@ -1,0 +1,71 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { whenIdle } from "./idle";
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Reflect.deleteProperty(window, "requestIdleCallback");
+  Reflect.deleteProperty(window, "cancelIdleCallback");
+});
+
+describe("whenIdle with requestIdleCallback", () => {
+  it("runs the task when the browser is idle, passing the timeout", () => {
+    const ric = vi.fn((cb: () => void) => {
+      cb();
+      return 7;
+    });
+    window.requestIdleCallback = ric as unknown as typeof window.requestIdleCallback;
+    const task = vi.fn();
+
+    whenIdle(task, { timeout: 3000 });
+
+    expect(ric).toHaveBeenCalledWith(expect.any(Function), { timeout: 3000 });
+    expect(task).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not run the task before the browser is idle, and cancels it on request", () => {
+    let queued: (() => void) | null = null;
+    const cancel = vi.fn();
+    window.requestIdleCallback = ((cb: () => void) => {
+      queued = cb;
+      return 42;
+    }) as unknown as typeof window.requestIdleCallback;
+    window.cancelIdleCallback = cancel;
+    const task = vi.fn();
+
+    const stop = whenIdle(task);
+    expect(task).not.toHaveBeenCalled();
+    stop();
+
+    expect(cancel).toHaveBeenCalledWith(42);
+    expect(queued).not.toBeNull();
+  });
+
+  it("uses a 2 second timeout by default", () => {
+    const ric = vi.fn(() => 1);
+    window.requestIdleCallback = ric as unknown as typeof window.requestIdleCallback;
+    whenIdle(() => undefined);
+    expect(ric).toHaveBeenCalledWith(expect.any(Function), { timeout: 2000 });
+  });
+});
+
+describe("whenIdle without requestIdleCallback", () => {
+  it("falls back to a timer, 200 ms by default", () => {
+    vi.useFakeTimers();
+    const task = vi.fn();
+    whenIdle(task);
+    vi.advanceTimersByTime(199);
+    expect(task).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(task).toHaveBeenCalledTimes(1);
+  });
+
+  it("honours the fallback delay and can be cancelled", () => {
+    vi.useFakeTimers();
+    const task = vi.fn();
+    const stop = whenIdle(task, { fallbackDelay: 1000 });
+    stop();
+    vi.advanceTimersByTime(5000);
+    expect(task).not.toHaveBeenCalled();
+  });
+});
