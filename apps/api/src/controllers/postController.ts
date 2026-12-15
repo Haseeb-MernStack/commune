@@ -13,6 +13,7 @@ import { notify } from "../services/notificationService.js";
 import { unlockedPostIds } from "../services/purchaseService.js";
 import { removePost } from "../services/moderationService.js";
 import { PostView } from "../models/PostView.js";
+import { cache } from "../services/cache.js";
 import { User } from "../models/User.js";
 import { isPlusActive } from "../utils/plan.js";
 import { badRequest, forbidden, notFound } from "../utils/errors.js";
@@ -435,16 +436,30 @@ export async function addComment(req: Request, res: Response) {
   res.status(201).json(toCommentDTO(comment));
 }
 
+/** How long a "this viewer already counted today" note is kept: a UTC day plus some slack. */
+const VIEW_NOTE_SECONDS = 26 * 60 * 60;
+
 /**
  * Counts a view of a post: once per viewer per day, never the author's own. Called by the web
  * app when a post page is opened; powers the Insights dashboard.
+ *
+ * Opening the same post again the same day is the common case, so a short note in the shared
+ * cache (see services/cache.ts) answers it without touching the database. The database stays the
+ * source of truth: its unique index still decides what counts, so a lost or missing note can only
+ * cost one extra check, never a wrong count.
  */
 export async function trackView(req: Request, res: Response) {
   const id = param(req, "id");
+  if (!mongoose.isValidObjectId(id)) throw notFound("Post not found");
+  const day = new Date().toISOString().slice(0, 10);
+  const note = `view:${id}:${req.userId}:${day}`;
+  if ((await cache.get(note)) !== null) {
+    res.status(204).end();
+    return;
+  }
   const post = await Post.findById(id).select("author").lean();
   if (!post) throw notFound("Post not found");
   if (post.author.toString() !== req.userId) {
-    const day = new Date().toISOString().slice(0, 10);
     const result = await PostView.updateOne(
       { post: id, viewer: req.userId, day },
       { $setOnInsert: { author: post.author, createdAt: new Date() } },
@@ -452,6 +467,7 @@ export async function trackView(req: Request, res: Response) {
     );
     if (result.upsertedCount > 0) await Post.updateOne({ _id: id }, { $inc: { viewCount: 1 } });
   }
+  await cache.set(note, 1, VIEW_NOTE_SECONDS);
   res.status(204).end();
 }
 

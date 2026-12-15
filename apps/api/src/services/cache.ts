@@ -14,6 +14,9 @@ export const KEY_PREFIX = "commune:v1:";
 /** How long one Redis call may take before the request carries on without it. */
 const TIMEOUT_MS = 800;
 
+/** The most entries the per-instance memory copy keeps before it drops old ones. */
+const MAX_MEMORY_ENTRIES = 5000;
+
 export interface Cache {
   /** Whether a shared Redis is in use (otherwise values live in this instance's memory). */
   readonly shared: boolean;
@@ -46,6 +49,17 @@ export function createCache(options: Options = {}): Cache {
   const shared = Boolean(url?.startsWith("https://") && token);
   const memory = new Map<string, Entry>();
   let warned = false;
+
+  /** Keeps the memory copy small in a long-running process: expired entries first, then the oldest. */
+  const prune = () => {
+    if (memory.size <= MAX_MEMORY_ENTRIES) return;
+    const t = now();
+    for (const [k, v] of memory) if (v.expires <= t) memory.delete(k);
+    for (const k of memory.keys()) {
+      if (memory.size <= MAX_MEMORY_ENTRIES) break;
+      memory.delete(k);
+    }
+  };
 
   const fail = (err: unknown) => {
     if (!warned) {
@@ -106,6 +120,7 @@ export function createCache(options: Options = {}): Cache {
       const k = KEY_PREFIX + key;
       const text = JSON.stringify(value);
       memory.set(k, { value: text, expires: now() + ttlSeconds * 1000 });
+      prune();
       if (shared) {
         try {
           await command(["SET", k, text, "EX", Math.max(1, Math.ceil(ttlSeconds))]);
