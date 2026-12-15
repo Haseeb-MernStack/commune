@@ -3542,6 +3542,46 @@ paths:
                 error: Admins only
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /admin/slow-interactions:
+    get:
+      tags: [Admin]
+      operationId: listSlowInteractions
+      summary: List the slowest interactions of the last day
+      description: |
+        Admins only. Returns the slowest clicks, taps and key presses reported by a small sample of visitors in the last 24 hours, one line per page and element, slowest first, up to 20. Browsers that support it also report the scripts that were running. Nothing in the list identifies a person.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Up to 20 lines, slowest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlowInteractionList"
+              example:
+                - route: /posts/:id
+                  target: button[data-testid="like"]
+                  worst: 340
+                  count: 4
+                  lastSeen: "2026-12-14T10:00:00.000Z"
+                  scripts:
+                    - source: https://commune-mu.vercel.app/assets/index-abc.js
+                      function: onClick
+                      duration: 210
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person is not an admin, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Admins only
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /admin/errors/{id}/resolve:
     post:
       tags: [Admin]
@@ -4985,6 +5025,40 @@ components:
           format: date-time
         resolved:
           type: boolean
+    SlowInteractionList:
+      type: array
+      items:
+        type: object
+        required: [route, target, worst, count, lastSeen, scripts]
+        properties:
+          route:
+            type: string
+            description: The page pattern, such as `/posts/:id`.
+          target:
+            type: string
+            description: The element, a tag with at most one data attribute. Never its text.
+          worst:
+            type: integer
+            description: The slowest time to the next paint, in milliseconds.
+          count:
+            type: integer
+            description: How many reports there were in the last 24 hours.
+          lastSeen:
+            type: string
+            format: date-time
+          scripts:
+            type: array
+            description: The scripts that were running during the worst report. Empty in browsers that do not report them.
+            items:
+              type: object
+              required: [source, function, duration]
+              properties:
+                source:
+                  type: string
+                function:
+                  type: string
+                duration:
+                  type: integer
     ErrorEventList:
       type: array
       items:
