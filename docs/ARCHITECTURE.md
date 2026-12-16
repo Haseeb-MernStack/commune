@@ -118,6 +118,7 @@ WebSockets is on the roadmap.
 - Set `NODE_ENV=production` so the refresh cookie is `Secure`.
 - Serve web and API under the same site (or configure `CLIENT_ORIGIN`) so cookies work.
 - Run behind a reverse proxy; `trust proxy` is set to 1 for correct rate-limit IPs.
+- What the two Vercel projects cost, what the edge caches and which routes make the most requests: [VERCEL.md](VERCEL.md).
 
 ## Image uploads
 
