@@ -53,7 +53,7 @@ These run on a timer in an open tab. React Query pauses them while the tab is in
 | Conversation list | `GET /api/messages` | every 15 s, or 120 s with the socket | `useMessages.ts` (`useConversations`) |
 | Unread messages badge | `GET /api/messages/unread-count` | every 30 s, or 180 s with the socket | `useMessages.ts` (`useUnreadMessages`) |
 | Notifications badge | `GET /api/notifications/unread-count` | every 30 s, or 180 s with the socket | `apps/web/src/hooks/useSocial.ts` (`useUnreadCount`) |
-| News panel | `GET /api/news` | every 5 minutes (mostly answered by the CDN) | `apps/web/src/hooks/useNews.ts` |
+| News panel | `GET /api/news` | every 5 minutes. Guests' polls are mostly answered by the CDN; a signed-in tab sends an `Authorization` header (`api()` in `apps/web/src/lib/api.ts`), which Vercel never serves from its cache, so each of its polls invokes the API | `apps/web/src/hooks/useNews.ts` |
 | Admin errors tab | `GET /api/admin/errors` | every 60 s, admins only | `apps/web/src/hooks/useErrors.ts` |
 | Locked post after paying | `GET /api/posts/:id` | every 2 s until it unlocks | `apps/web/src/hooks/usePosts.ts` (`usePost`) |
 | Plan after paying | `GET /api/billing` | every 2 s for up to a minute | `apps/web/src/hooks/useBilling.ts` |
@@ -62,7 +62,11 @@ So the realtime service is also a cost saver: when it is down, every signed-in t
 
 Two more sources of steady traffic:
 
-- **Page load.** `apps/web/index.html` starts `/api/auth/refresh` (signed-in visitors), `/api/news?topic=top` and, on `/` and `/explore` for visitors, `/api/public/posts` before the app has downloaded. The refresh call is never cached, so every page load by a signed-in user is at least one invocation.
+- **Page load.** `apps/web/index.html` starts `/api/news?topic=top` on every page load, before the app has downloaded. What else it starts depends on the `commune_session` hint in `localStorage`:
+  - hint `"0"` (the browser was last signed out): on `/` and `/explore` it also preloads `/api/public/posts`; on other paths, nothing more;
+  - hint absent (a first visit, or cleared storage) or set: it starts `POST /api/auth/refresh` and skips the public-posts preload, even on `/` and `/explore`. So a guest's first visit costs a refresh call, and the posts come later from the app itself.
+
+  The refresh call is never cached, so every page load by a signed-in user, and every guest's first visit, is at least one invocation.
 - **Uptime checks.** `.github/workflows/uptime.yml` runs every 15 minutes and calls `/api/health/ready` through the web app and on the API directly. `/health/ready` also checks the database.
 
 ## Reading the Usage page
