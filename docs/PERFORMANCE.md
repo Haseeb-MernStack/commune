@@ -29,3 +29,12 @@ Measure with Lighthouse in an incognito window, mobile mode, on the deployed sit
 - **Tagging an element**: add `data-testid="…"` or `data-action="…"` to a button so it shows up by name instead of only as `button`.
 - **Code**: `apps/web/src/lib/vitals.ts` (collector), `POST /api/vitals/slow-interactions` and `GET /api/admin/slow-interactions` (`monitorController.ts`).
 
+
+## Lighthouse budgets in CI
+
+The **Lighthouse** workflow builds the web app, serves it, and runs Lighthouse (mobile emulation, simulated throttling, three runs, median) on five pages: `/`, a post, a profile, `/login` and `/explore`. It runs on pull requests that touch `apps/web` and every Monday on `main`. It is not a required check yet.
+
+- **Reading it**: open the run, then the job summary. The table shows score, LCP, CLS, TBT and JavaScript size per page; below it, a list shows any budget that was missed with the value and the limit. The full reports are in the `lighthouse-reports` artifact (open the `.html` files).
+- **What is measured**: the built app served as static files, without an API. The post and profile pages therefore show their "not found" state, which measures the page shell and its JavaScript, not live data.
+- **Budgets** are in `lighthouserc.json` (`assert`). They start loose (LCP 4.5 s, CLS 0.15, TBT 600 ms, 1 MB of JavaScript) so that only clear regressions fail. After a few runs on `main`, lower them to just above the typical values from the summary, and change them in the same pull request as any deliberate increase.
+- **Running it locally**: `npm run build -w @commune/web`, then `npx @lhci/cli@0.15.1 autorun --config=./lighthouserc.json`.
