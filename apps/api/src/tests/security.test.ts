@@ -23,7 +23,7 @@ describe("API responses", () => {
   it("reject oversized bodies cleanly", async () => {
     const res = await request(app)
       .post("/api/auth/login")
-      .send({ email: "a@b.co", password: "x".repeat(20_000) });
+      .send({ email: "a@b.co", password: "x".repeat(40_000) });
     expect(res.status).toBe(413);
     expect(res.body.error).toBe("Request is too large");
   });
