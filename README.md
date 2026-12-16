@@ -368,6 +368,7 @@ The full reference, with every route's sign-in rules, request and response forma
 | [Monitoring](docs/MONITORING.md) | Error tracking, health checks and alerts |
 | [Uploads](docs/UPLOADS.md) | Cloudinary direct uploads |
 | [Performance](docs/PERFORMANCE.md) | Loading and caching |
+| [Vercel limits and cost](docs/VERCEL.md) | What uses the most quota and how to read the Usage page |
 | [Design](docs/DESIGN.md) | Tokens and components |
 | [Components](docs/COMPONENTS.md) | Catalogue of the shared web components, their props and where they are used |
 | [Limits](docs/LIMITS.md) | Fair-use quotas |

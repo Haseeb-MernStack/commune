@@ -10,7 +10,7 @@ What makes the first screen fast, and where to change it:
 - **Code splitting.** Only the feed and Explore pages are in the first download; every other page loads
   when opened (`React.lazy` in `App.tsx`). React, the router and React Query are separate cached files.
 - **CDN caching.** `/api/news` and `/api/public/posts` send `s-maxage` so Vercel's edge can answer without
-  waking the API.
+  waking the API. Every cached route, and what the rest costs on Vercel, is listed in [VERCEL.md](VERCEL.md).
 - **Ads load last.** AdSense waits for the first scroll/tap/key press (or 8 seconds after load).
 - **Layout stays still.** Placeholders for posts and news, `content-visibility` for long feeds.
 - **SEO.** `robots.txt`, `sitemap.xml` (update the domain in both when you add a custom domain), a canonical
