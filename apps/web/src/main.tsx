@@ -8,6 +8,7 @@ import { RealtimeProvider } from "./store/realtime";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { installErrorReporting } from "./lib/report";
 import { installVitalsReporting } from "./lib/vitals";
+import { whenIdle } from "./lib/idle";
 import { createMutationCache } from "./lib/mutationFailures";
 import { registerServiceWorker } from "./lib/pwa";
 import { armSoundUnlock } from "./lib/sound";
@@ -17,6 +18,10 @@ import "./styles/global.css";
 import "./styles/theme.css";
 import "./styles/skeleton.css";
 
+// Error reporting goes first so an error while starting up is caught. Anything the first screen
+// does not need runs later, when the browser is idle (see lib/idle.ts). Sound unlock only adds
+// three listeners and must exist before the first tap, so it stays here.
+installErrorReporting();
 armSoundUnlock();
 loadAnalytics();
 
@@ -44,7 +49,7 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   </React.StrictMode>,
 );
 
-installErrorReporting();
-installVitalsReporting();
+// The performance observers are buffered, so starting them later still sees the early events.
+whenIdle(installVitalsReporting, { timeout: 5000 });
 
 registerServiceWorker();

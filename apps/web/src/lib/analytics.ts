@@ -1,3 +1,5 @@
+import { whenIdle } from "./idle";
+
 /**
  * Cloudflare Web Analytics: cookieless, no personal profiles, no consent banner needed.
  * It only runs in production and only when VITE_CF_ANALYTICS_TOKEN is set, so local
@@ -19,8 +21,9 @@ export function loadAnalytics(token: string | undefined = TOKEN, enabled = impor
     document.head.appendChild(script);
   };
   // Wait until the page has finished loading so analytics never competes with it.
-  if (document.readyState === "complete") window.setTimeout(add, 0);
-  else window.addEventListener("load", () => window.setTimeout(add, 0), { once: true });
+  const later = () => whenIdle(add, { timeout: 4000, fallbackDelay: 0 });
+  if (document.readyState === "complete") later();
+  else window.addEventListener("load", later, { once: true });
   return true;
 }
 
