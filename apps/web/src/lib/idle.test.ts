@@ -11,7 +11,7 @@ const restore = (name: "requestIdleCallback" | "cancelIdleCallback", d?: Propert
 };
 
 afterEach(() => {
-  vi.useRealTimers();
+  vi.restoreAllMocks();
   restore("requestIdleCallback", original.ric);
   restore("cancelIdleCallback", original.cic);
 });
@@ -69,22 +69,25 @@ describe("whenIdle with requestIdleCallback", () => {
 describe("whenIdle without requestIdleCallback", () => {
   it("falls back to a timer, 200 ms by default", () => {
     withoutIdleCallback();
-    vi.useFakeTimers();
+    const set = vi.spyOn(window, "setTimeout").mockReturnValue(11 as never);
     const task = vi.fn();
+
     whenIdle(task);
-    vi.advanceTimersByTime(199);
+
+    expect(set).toHaveBeenCalledWith(task, 200);
     expect(task).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1);
-    expect(task).toHaveBeenCalledTimes(1);
   });
 
   it("honours the fallback delay and can be cancelled", () => {
     withoutIdleCallback();
-    vi.useFakeTimers();
+    const set = vi.spyOn(window, "setTimeout").mockReturnValue(12 as never);
+    const clear = vi.spyOn(window, "clearTimeout").mockImplementation(() => undefined);
     const task = vi.fn();
+
     const stop = whenIdle(task, { fallbackDelay: 1000 });
+    expect(set).toHaveBeenCalledWith(task, 1000);
     stop();
-    vi.advanceTimersByTime(5000);
-    expect(task).not.toHaveBeenCalled();
+
+    expect(clear).toHaveBeenCalledWith(12);
   });
 });
