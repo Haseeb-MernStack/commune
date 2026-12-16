@@ -72,3 +72,12 @@ A write (any method other than GET, HEAD or OPTIONS) goes through `originGuard` 
 The payment webhook is mounted outside this guard. It is called by the provider's servers, so it has no browser headers, and it is protected by its signature over the raw body.
 
 The web app calls the API through the same-origin `/api` rewrite, so its requests arrive as `same-origin`. If you ever point the web app straight at an API on another site, those writes would be refused by layer 1 and the API address would need to be added to the plan first.
+
+## Account lookups and suspension timing
+
+`requireActive` (and `requirePlus`) load the signed-in account once per request and keep it on `req.account`; handlers read that instead of querying the same fields again. Between requests, each server instance remembers the result for 10 seconds (`apps/api/src/services/accountCache.ts`, at most 2,000 accounts, oldest dropped first).
+
+- **Suspension**: the instance that bans or unbans an account forgets it immediately. Other instances can act on an old copy for at most 10 seconds, so a suspended account is refused on every write within 10 seconds of the ban. Sign-in sessions are removed straight away either way.
+- **Also cleared at once** on the instance that makes the change: email verification, password reset, Google sign-in verification, subscription changes and account deletion. A role change made with `npm run make-admin` runs in another process and applies within the 10 seconds.
+- **Not a decision point for handlers**: authorization decisions stay in the middleware. Handlers must not read the cache directly, and anything a handler changes about its own account (for example, its own username) is not part of the cached fields.
+- The cache is off in tests unless a test turns it on.
