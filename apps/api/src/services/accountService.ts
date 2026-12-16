@@ -5,6 +5,7 @@ import { logger } from "../config/logger.js";
 import { AuthToken } from "../models/AuthToken.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { User } from "../models/User.js";
+import { invalidateAccount } from "./accountCache.js";
 import { badRequest } from "../utils/errors.js";
 import { QuotaError } from "./quota.js";
 import { reserveMail } from "./mailQuota.js";
@@ -67,6 +68,7 @@ export function sendVerificationEmailInBackground(user: Recipient, ip?: string) 
 export async function verifyEmail(raw: string) {
   const userId = await consumeToken(raw, "verify_email");
   await User.updateOne({ _id: userId }, { $set: { emailVerified: true } });
+  invalidateAccount(userId);
 }
 
 /** Always resolves, whether or not the email belongs to an account (no account discovery). */
@@ -95,6 +97,7 @@ export async function resetPassword(raw: string, password: string) {
     { _id: userId },
     { $set: { passwordHash, emailVerified: true, failedLogins: 0, lockUntil: null } },
   );
+  invalidateAccount(userId);
   // Sign the account out everywhere: a reset usually means someone else may have had access.
   await RefreshToken.deleteMany({ user: userId });
   // Any other pending reset links for this account are now useless.

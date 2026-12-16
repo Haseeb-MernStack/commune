@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { env, isProd } from "../config/env.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
+import { invalidateAccount } from "./accountCache.js";
 import type { BillingDTO } from "@commune/shared";
 import { logger } from "../config/logger.js";
 import { isPlusActive, plusUntilFor } from "../utils/plan.js";
@@ -77,6 +78,7 @@ export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<
     throw err;
   }
   await User.updateOne({ _id: userObjectId }, { $set: { plusUntil: plusUntilFor(snapshot) } });
+  invalidateAccount(userObjectId);
 }
 
 const ENDED_STATUSES = ["cancelled", "expired"];
@@ -125,6 +127,7 @@ export async function activateMockPlus(userId: string): Promise<void> {
     { upsert: true },
   );
   await User.updateOne({ _id: userId }, { $set: { plusUntil: plusUntilFor(snapshot) } });
+  invalidateAccount(userId);
 }
 
 /** Local-development stand-in for cancelling in the customer portal: access ends right away. */
@@ -142,6 +145,7 @@ export async function cancelMockPlus(userId: string): Promise<void> {
     },
   );
   await User.updateOne({ _id: userId }, { $set: { plusUntil: new Date() } });
+  invalidateAccount(userId);
 }
 
 export async function billingFor(userId: string): Promise<BillingDTO> {

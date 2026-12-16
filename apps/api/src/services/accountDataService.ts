@@ -19,6 +19,7 @@ import { PushSubscription } from "../models/PushSubscription.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
+import { invalidateAccount } from "./accountCache.js";
 import { AppError, badRequest, forbidden, notFound } from "../utils/errors.js";
 import { removePosts } from "./moderationService.js";
 import { disconnectUser } from "./realtime.js";
@@ -286,5 +287,6 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
       $unset: { googleId: 1 },
     },
   );
+  invalidateAccount(userId);
   await disconnectUser(userId);
 }

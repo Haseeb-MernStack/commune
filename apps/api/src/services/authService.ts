@@ -1,3 +1,4 @@
+import { invalidateAccount } from "./accountCache.js";
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import type { Response } from "express";
@@ -176,6 +177,7 @@ export async function loginWithGoogle(credential: string, res: Response) {
         await RefreshToken.deleteMany({ user: existing._id });
       }
       await existing.save();
+      invalidateAccount(existing._id);
       user = existing;
     } else {
       user = await User.create({

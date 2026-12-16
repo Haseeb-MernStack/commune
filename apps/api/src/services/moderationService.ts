@@ -8,6 +8,7 @@ import { PostView } from "../models/PostView.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { Report } from "../models/Report.js";
 import { User } from "../models/User.js";
+import { invalidateAccount } from "./accountCache.js";
 import { disconnectUser } from "./realtime.js";
 import { deleteUploadIfUnused, deleteUploadsIfUnused } from "./uploadService.js";
 
@@ -79,6 +80,7 @@ export async function banUser(
   options: { removePosts: boolean; adminId?: string },
 ): Promise<void> {
   await User.updateOne({ _id: userId }, { $set: { banned: true } });
+  invalidateAccount(userId);
   await RefreshToken.deleteMany({ user: userId });
   await disconnectUser(userId); // end live connections now
 
@@ -92,4 +94,5 @@ export async function banUser(
 
 export async function unbanUser(userId: string): Promise<void> {
   await User.updateOne({ _id: userId }, { $set: { banned: false } });
+  invalidateAccount(userId);
 }
