@@ -1,25 +1,45 @@
 services:
   mongo:
-    image: mongo:7
+    image: mongo:8.0
+    container_name: mongodb-server
     restart: unless-stopped
     ports:
       - "27017:27017"
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: admin
     volumes:
-      - mongo-data:/data/db
+      - D:/database/mongodb:/data/db
     healthcheck:
-      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping')"]
+      test:
+        [
+          "CMD",
+          "mongosh",
+          "--quiet",
+          "--username",
+          "admin",
+          "--password",
+          "admin",
+          "--authenticationDatabase",
+          "admin",
+          "--eval",
+          "db.adminCommand('ping')",
+        ]
       interval: 10s
       timeout: 5s
       retries: 5
+    networks:
+      - mongo-network
 
   api:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
     restart: unless-stopped
-    env_file: .env
+    env_file:
+      - .env
     environment:
-      MONGODB_URI: mongodb://mongo:27017/commune
+      MONGODB_URI: mongodb://admin:admin@mongo:27017/commune?authSource=admin
       UPLOAD_DIR: /data/uploads
     ports:
       - "4000:4000"
@@ -28,7 +48,28 @@ services:
     depends_on:
       mongo:
         condition: service_healthy
+    networks:
+      - mongo-network
+
+  mongo-express:
+    image: mongo-express:latest
+    container_name: mongo-express
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
+    environment:
+      ME_CONFIG_MONGODB_URL: mongodb://admin:admin@mongo:27017/?authSource=admin
+      ME_CONFIG_BASICAUTH_USERNAME: admin
+      ME_CONFIG_BASICAUTH_PASSWORD: admin
+    depends_on:
+      mongo:
+        condition: service_healthy
+    networks:
+      - mongo-network
+
+networks:
+  mongo-network:
+    driver: bridge
 
 volumes:
-  mongo-data:
   uploads-data:

@@ -15,6 +15,7 @@ import {
   useComments,
   useDeleteComment,
   usePost,
+  useEditComment,
 } from "../hooks/usePosts";
 import { usePageTitle } from "../lib/pageTitle";
 import { useAuth } from "../store/auth";
@@ -37,6 +38,7 @@ export default function PostPage() {
       : null,
   );
   const remove = useDeleteComment(id);
+  const edit = useEditComment(id);
   const commentItems = comments.data?.pages.flatMap((page) => page.items) ?? [];
   const [content, setContent] = useState("");
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -55,6 +57,21 @@ export default function PostPage() {
     setConfirmingId(null);
     remove.mutate(commentId);
   };
+  const saveComment = (commentId: string) => {
+    if (!editContent.trim()) return;
+
+    edit.mutate(
+      { id: commentId, content: editContent.trim() },
+      {
+        onSuccess: () => {
+          setEditingId(null);
+          setEditContent("");
+        },
+      },
+    );
+  };
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editContent, setEditContent] = useState("");
   return (
     <>
       <BackLink />
@@ -85,10 +102,17 @@ export default function PostPage() {
           {remove.error.message}
         </p>
       )}
+      {edit.isError && (
+        <p className="error" role="alert">
+          {edit.error.message}
+        </p>
+      )}
       {commentItems.map((c) => {
         const canDelete =
           !isPendingComment(c) &&
           (user?.id === c.author.id || user?.id === post.data?.author.id || user?.role === "admin");
+        const canEdit =
+          !isPendingComment(c) && (user?.id === c.author.id || user?.role === "admin");
         return (
           <div
             key={c.id}
@@ -105,6 +129,49 @@ export default function PostPage() {
                 <span className="muted">
                   · {isPendingComment(c) ? "Sending…" : <RelativeTime value={c.createdAt} />}
                 </span>
+
+                {canEdit && editingId !== c.id && (
+                  <button
+                    type="button"
+                    className="more-btn"
+                    onClick={() => {
+                      setEditingId(c.id);
+                      setEditContent(c.content);
+                    }}
+                    title="Edit your comment"
+                    aria-label="Edit your comment"
+                  >
+                    ✎ Edit
+                  </button>
+                )}
+                {canEdit && editingId === c.id && (
+                  <div className="post-edit-bar">
+                    <textarea
+                      value={editContent}
+                      onChange={(e) => setEditContent(e.target.value)}
+                      maxLength={300}
+                      rows={2}
+                    />
+                    <div className="row">
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => setEditingId(null)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={!editContent.trim() || edit.isPending}
+                        onClick={() => saveComment(c.id)}
+                      >
+                        {edit.isPending ? "Saving..." : "Save"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {canDelete && confirmingId !== c.id && (
                   <button type="button" className="more-btn" onClick={() => setConfirmingId(c.id)}>
                     Delete

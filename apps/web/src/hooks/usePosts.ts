@@ -298,3 +298,21 @@ export function useDeleteComment(postId: string) {
     },
   });
 }
+
+// Edits one of your own comments and updates the cached comment list.
+export function useEditComment(postId: string) {
+  const qc = useQueryClient();
+  const key = ["comments", postId];
+
+  return useMutation({
+    mutationFn: ({ id, content }: { id: string; content: string }) =>
+      api<CommentDTO>(`/comments/${id}`, {
+        method: "PATCH",
+        body: { content },
+      }),
+
+    onSuccess: (updated) => {
+      editCommentPages(qc, key, (items) => items.map((c) => (c.id === updated.id ? updated : c)));
+    },
+  });
+}
