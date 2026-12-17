@@ -12,6 +12,7 @@ What to check and change before a busy day (for example a launch post that bring
 - Messages and notifications arrive over Socket.IO, so the app only polls when realtime is down.
 - The database connection is reused between requests on a warm serverless instance, and each instance keeps a small pool (`MONGODB_MAX_POOL`, default 10).
 - Every query and aggregation has a time limit (`DB_QUERY_MAX_TIME_MS`, default 5000 ms), set by the Mongoose plugin in `apps/api/src/config/queryTimeLimit.ts`. A query that runs out of time answers `503` instead of holding a pooled connection; the collection and operation are logged. A query that needs longer sets its own `maxTimeMS`.
+- Every request also has a time budget (`REQUEST_BUDGET_MS`, default 8000 ms; 25 seconds for account deletion, the data export and admin routes), kept in `AsyncLocalStorage` by `middleware/requestBudget.ts` (`config/requestBudget.ts`). Each query's limit is the smaller of the default and what is left of the budget minus a 250 ms reserve (never under 100 ms). Once the budget is used, or the client has disconnected before the answer was sent, queries are not sent at all and the request answers the same generic `503`. The log line for that error carries the route, the time used and the step that took the longest. Keep `REQUEST_BUDGET_MS` below the function's `maxDuration`.
 - Limits on emails, uploads and edits live in MongoDB, so every instance shares one count (see [LIMITS.md](LIMITS.md)).
 
 ## Request limits
