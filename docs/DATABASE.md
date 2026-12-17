@@ -143,6 +143,12 @@ What deletion removes:
   kept, without the author's name, so buyers keep what they bought.
 - Comments, likes, bookmarks, follows (both directions), blocks (both
   directions), memberships, notifications (sent and received) and post views.
+- Communities the account owns are handed on first (`settleOwnedCommunities` in
+  `services/communityOwnership.ts`): the oldest remaining member who is not
+  suspended becomes the owner. When nobody else is a member, the community is
+  deleted with its posts, except posts other people have paid for, which stay
+  without a community. Member counts are corrected as the account's own
+  memberships are removed.
 - The account's conversations and the messages in them.
 - Push subscriptions, refresh tokens and auth tokens, so every session ends.
 

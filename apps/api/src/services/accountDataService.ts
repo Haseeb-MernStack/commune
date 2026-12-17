@@ -21,6 +21,7 @@ import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
 import { invalidateAccount } from "./accountCache.js";
 import { AppError, badRequest, forbidden, notFound } from "../utils/errors.js";
+import { settleOwnedCommunities } from "./communityOwnership.js";
 import { removePosts } from "./moderationService.js";
 import { disconnectUser } from "./realtime.js";
 import { deleteUploadIfUnused } from "./uploadService.js";
@@ -232,6 +233,9 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
   }
   await Like.deleteMany({ user: uid });
   await Bookmark.deleteMany({ user: uid });
+
+  // Communities this account owns get a new owner, or are removed when nobody else is in them.
+  await settleOwnedCommunities(uid);
 
   const joined = (await Membership.find({ user: uid })
     .select("community")
