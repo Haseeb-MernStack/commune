@@ -10,6 +10,7 @@ const PAGE = 21; // the feed reads one more than a page of 20 to know if there i
 const AUTHORS = Array.from({ length: 30 }, () => new Types.ObjectId());
 const COMMUNITIES = Array.from({ length: 5 }, () => new Types.ObjectId());
 const ME = new Types.ObjectId();
+const HIDDEN = AUTHORS[29]!; // stands in for a blocked or muted author
 const CONVERSATIONS = Array.from({ length: 10 }, () => new Types.ObjectId());
 
 // The models are imported inside beforeAll so that importing this file never needs a database.
@@ -32,7 +33,7 @@ describe.skipIf(!uri)("query plans on a real MongoDB", () => {
     const base = Date.now() - 10_000_000;
     await Post.collection.insertMany(
       Array.from({ length: 3000 }, (_, i) => ({
-        _id: new Types.ObjectId(Math.floor((base + i * 1000) / 1000)),
+        _id: Types.ObjectId.createFromTime(Math.floor((base + i * 1000) / 1000)),
         author: AUTHORS[i % AUTHORS.length],
         community: i % 4 === 0 ? COMMUNITIES[i % COMMUNITIES.length] : null,
         content: `post number ${i}`,
@@ -49,7 +50,7 @@ describe.skipIf(!uri)("query plans on a real MongoDB", () => {
     );
     await Message.collection.insertMany(
       Array.from({ length: 3000 }, (_, i) => ({
-        _id: new Types.ObjectId(Math.floor((base + i * 1000) / 1000)),
+        _id: Types.ObjectId.createFromTime(Math.floor((base + i * 1000) / 1000)),
         conversation: CONVERSATIONS[i % CONVERSATIONS.length],
         sender: AUTHORS[i % 2],
         text: `message ${i}`,
@@ -88,7 +89,7 @@ describe.skipIf(!uri)("query plans on a real MongoDB", () => {
 
   it("notifications: one person's newest 30", async () => {
     const plan = await explain(
-      Notification.find({ user: ME, actor: { $nin: [AUTHORS[29]] } })
+      Notification.find({ user: ME, actor: { $nin: [HIDDEN] } })
         .sort({ createdAt: -1 })
         .limit(30),
     );
@@ -97,7 +98,7 @@ describe.skipIf(!uri)("query plans on a real MongoDB", () => {
 
   it("unread notification count: one person's unread rows", async () => {
     const plan = await explain(
-      Notification.find({ user: ME, read: false, actor: { $nin: [AUTHORS[29]] } }),
+      Notification.find({ user: ME, read: false, actor: { $nin: [HIDDEN] } }),
     );
     // Only this person's unread rows may be looked at (about 200 of 3000 here).
     expectIndexScan("unread notification count", plan, { maxDocsExamined: 250 });
