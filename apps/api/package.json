@@ -10,6 +10,7 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "make-admin": "tsx src/scripts/makeAdmin.ts",
     "migrate": "tsx src/scripts/migrate.ts"
   },
