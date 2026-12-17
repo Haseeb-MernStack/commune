@@ -1,4 +1,3 @@
-import webpush from "web-push";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
 import { PushSubscription } from "../models/PushSubscription.js";
@@ -19,16 +18,30 @@ export interface PushPayload {
 /** True when VAPID keys are set. Checked on every call so it can be configured at any time. */
 export const pushConfigured = () => Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
 
+// web-push pulls in several crypto and HTTP helper packages, and most requests never send a
+// push. It is loaded on the first send instead of when the function starts, which keeps cold
+// starts shorter. Do not turn this back into a top-level import.
+type WebPush = typeof import("web-push");
+let webpushModule: Promise<WebPush> | null = null;
+// web-push is CommonJS: depending on the loader, the API is the module itself or its default.
+const loadWebpush = () =>
+  (webpushModule ??= import("web-push").then((m) => {
+    const loaded = m as unknown as WebPush & { default?: WebPush };
+    return loaded.default ?? loaded;
+  }));
+
 let configuredFor = "";
-function configure() {
+async function configure() {
+  const webpush = await loadWebpush();
   const key = `${env.VAPID_PUBLIC_KEY}|${env.VAPID_PRIVATE_KEY}|${env.VAPID_SUBJECT ?? ""}`;
-  if (key === configuredFor) return;
+  if (key === configuredFor) return webpush;
   webpush.setVapidDetails(
     env.VAPID_SUBJECT ?? env.CLIENT_ORIGIN,
     env.VAPID_PUBLIC_KEY!,
     env.VAPID_PRIVATE_KEY!,
   );
   configuredFor = key;
+  return webpush;
 }
 
 /**
@@ -45,7 +58,7 @@ export async function pushToUser(
 ): Promise<void> {
   if (!pushConfigured()) return;
   try {
-    configure();
+    const webpush = await configure();
     if (kind !== "test") {
       const user = (await User.findById(userId)
         .select("pushMessages pushSocial banned")
