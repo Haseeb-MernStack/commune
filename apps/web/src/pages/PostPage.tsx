@@ -59,6 +59,8 @@ export default function PostPage() {
   };
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
+  const editContentRef = useRef(editContent);
+  editContentRef.current = editContent;
   const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set());
   const savingIdsRef = useRef<Set<string>>(new Set());
   const saveComment = (commentId: string, originalContent: string) => {
@@ -77,7 +79,7 @@ export default function PostPage() {
       {
         onSuccess: () => {
           setEditingId((cur) => {
-            if (cur === commentId) {
+            if (cur === commentId && editContentRef.current.trim() === next) {
               setEditContent("");
               return null;
             }
@@ -199,6 +201,7 @@ export default function PostPage() {
                     maxLength={300}
                     rows={Math.min(6, Math.max(2, editContent.split("\n").length + 1))}
                     aria-label="Edit your comment"
+                    disabled={edit.isPending || savingIds.has(c.id)}
                     autoFocus
                   />
                   {/* eslint-enable jsx-a11y-x/no-autofocus */}
