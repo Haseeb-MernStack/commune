@@ -21,12 +21,18 @@ export const pushConfigured = () => Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PR
 // web-push pulls in several crypto and HTTP helper packages, and most requests never send a
 // push. It is loaded on the first send instead of when the function starts, which keeps cold
 // starts shorter. Do not turn this back into a top-level import.
-let webpushModule: Promise<typeof import("web-push")> | null = null;
-const loadWebpush = () => (webpushModule ??= import("web-push"));
+type WebPush = typeof import("web-push");
+let webpushModule: Promise<WebPush> | null = null;
+// web-push is CommonJS: depending on the loader, the API is the module itself or its default.
+const loadWebpush = () =>
+  (webpushModule ??= import("web-push").then((m) => {
+    const loaded = m as unknown as WebPush & { default?: WebPush };
+    return loaded.default ?? loaded;
+  }));
 
 let configuredFor = "";
 async function configure() {
-  const { default: webpush } = await loadWebpush();
+  const webpush = await loadWebpush();
   const key = `${env.VAPID_PUBLIC_KEY}|${env.VAPID_PRIVATE_KEY}|${env.VAPID_SUBJECT ?? ""}`;
   if (key === configuredFor) return webpush;
   webpush.setVapidDetails(
