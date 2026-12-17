@@ -1,5 +1,5 @@
 import RichText from "../components/RichText";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PostListSkeleton } from "../components/Skeleton";
 import type { FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -57,21 +57,41 @@ export default function PostPage() {
     setConfirmingId(null);
     remove.mutate(commentId);
   };
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editContent, setEditContent] = useState("");
+  const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set());
+  const savingIdsRef = useRef<Set<string>>(new Set());
   const saveComment = (commentId: string, originalContent: string) => {
     const next = editContent.trim();
-    if (!next || edit.isPending) return;
+    if (!next || edit.isPending || savingIdsRef.current.has(commentId)) return;
     if (next === originalContent) {
       setEditingId(null);
       setEditContent("");
       return;
     }
 
+    savingIdsRef.current.add(commentId);
+    setSavingIds((prev) => new Set(prev).add(commentId));
     edit.mutate(
       { id: commentId, content: next },
       {
         onSuccess: () => {
-          setEditingId(null);
-          setEditContent("");
+          setEditingId((cur) => {
+            if (cur === commentId) {
+              setEditContent("");
+              return null;
+            }
+            return cur;
+          });
+        },
+        onSettled: () => {
+          savingIdsRef.current.delete(commentId);
+          setSavingIds((prev) => {
+            if (!prev.has(commentId)) return prev;
+            const copy = new Set(prev);
+            copy.delete(commentId);
+            return copy;
+          });
         },
       },
     );
@@ -81,8 +101,6 @@ export default function PostPage() {
     setEditingId(null);
     setEditContent("");
   };
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editContent, setEditContent] = useState("");
   return (
     <>
       <BackLink />
@@ -198,10 +216,10 @@ export default function PostPage() {
                       <button
                         type="button"
                         className="btn"
-                        disabled={!editContent.trim() || edit.isPending}
+                        disabled={!editContent.trim() || edit.isPending || savingIds.has(c.id)}
                         onClick={() => saveComment(c.id, c.content)}
                       >
-                        {edit.isPending ? "Saving…" : "Save"}
+                        {edit.isPending || savingIds.has(c.id) ? "Saving…" : "Save"}
                       </button>
                     </span>
                   </div>
