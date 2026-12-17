@@ -1,10 +1,37 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConversationDTO, MessageDTO, MessagePage } from "@commune/shared";
 import { api } from "../lib/api";
-import { isRealtimeConnected } from "../lib/realtime";
+import { createPollingBackoff } from "../lib/pollingBackoff";
 import { useAuth } from "../store/auth";
 
 export type ThreadPage = MessagePage & { conversation?: ConversationDTO };
+
+const conversationsBackoff = createPollingBackoff<ConversationDTO[]>({
+  baseMs: 15_000,
+  maxMs: 120_000,
+  connectedMs: 120_000,
+  fingerprint: (data) =>
+    data
+      ?.map((c) => `${c.id}:${c.unread}:${c.lastMessage?.createdAt ?? ""}:${c.seenByOther}`)
+      .join("|") ?? "",
+});
+
+const unreadMessagesBackoff = createPollingBackoff<{ count: number }>({
+  baseMs: 30_000,
+  maxMs: 180_000,
+  connectedMs: 180_000,
+  fingerprint: (data) => data?.count,
+});
+
+const threadBackoff = createPollingBackoff<ThreadPage>({
+  baseMs: 4_000,
+  maxMs: 60_000,
+  connectedMs: 60_000,
+  fingerprint: (page) =>
+    page
+      ? `${page.items.length}:${page.items[page.items.length - 1]?.id ?? ""}:${page.conversation?.seenByOther ?? ""}`
+      : "",
+});
 
 export function useConversations(enabled = true) {
   return useQuery({
@@ -12,7 +39,8 @@ export function useConversations(enabled = true) {
     queryFn: () => api<ConversationDTO[]>("/messages"),
     enabled,
     // The live connection delivers changes; polling is only a safety net while it is up.
-    refetchInterval: () => (isRealtimeConnected() ? 120_000 : 15_000),
+    refetchInterval: conversationsBackoff.interval,
+    refetchOnReconnect: "always",
   });
 }
 
@@ -22,11 +50,12 @@ export function useUnreadMessages(enabled: boolean) {
     queryKey: ["unread-messages"],
     queryFn: () => api<{ count: number }>("/messages/unread-count"),
     enabled,
-    refetchInterval: () => (isRealtimeConnected() ? 180_000 : 30_000),
+    refetchInterval: unreadMessagesBackoff.interval,
+    refetchOnReconnect: "always",
   });
 }
 
-/** The newest page of a conversation: live through the socket, re-checked every 4 seconds without it. */
+/** The newest page of a conversation: live through the socket, backing off from 4 seconds without it. */
 export function useThread(id: string | undefined) {
   const qc = useQueryClient();
   return useQuery({
@@ -41,8 +70,9 @@ export function useThread(id: string | undefined) {
       }
       return page;
     },
-    refetchInterval: () => (isRealtimeConnected() ? 60_000 : 4_000),
+    refetchInterval: threadBackoff.interval,
     refetchIntervalInBackground: false,
+    refetchOnReconnect: "always",
     staleTime: 0,
   });
 }
@@ -120,6 +150,8 @@ export function useSendMessage(id: string) {
       return { tempId };
     },
     onSuccess: (saved, _text, ctx) => {
+      threadBackoff.reset();
+      conversationsBackoff.reset();
       qc.setQueryData<ThreadPage>(key, (old) => {
         if (!old) return old;
         // The live event may already have delivered the saved message; then just drop the temp one.
@@ -145,6 +177,8 @@ export function useMarkRead(id: string) {
   return useMutation({
     mutationFn: () => api<void>(`/messages/${id}/read`, { method: "POST" }),
     onSuccess: () => {
+      unreadMessagesBackoff.reset();
+      conversationsBackoff.reset();
       void qc.invalidateQueries({ queryKey: ["unread-messages"] });
       void qc.invalidateQueries({ queryKey: ["conversations"] });
     },
@@ -162,6 +196,9 @@ export function useStartChat(username: string) {
           body: { text },
         },
       ),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["conversations"] }),
+    onSuccess: () => {
+      conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: ["conversations"] });
+    },
   });
 }
