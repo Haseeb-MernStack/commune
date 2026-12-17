@@ -15,6 +15,7 @@ const old: CommentDTO = {
   content: "first",
   author: { ...me, id: "u2", username: "other" },
   createdAt: "2026-01-01T00:00:00.000Z",
+  editedAt: null,
 };
 
 function deferred<T>() {

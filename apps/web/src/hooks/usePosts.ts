@@ -258,6 +258,7 @@ export function useAddComment(postId: string, author: AuthorDTO | null) {
         content,
         author,
         createdAt: new Date().toISOString(),
+        editedAt: null,
       };
       appendComment(qc, key, pending);
       changeCommentCount(qc, postId, 1);

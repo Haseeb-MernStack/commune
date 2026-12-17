@@ -521,6 +521,7 @@ router.delete("/comments/:id", requireAuth, requireActive, asyncHandler(posts.de
 router.patch(
   "/comments/:id",
   requireAuth,
+  blockLimiter,
   validate(createCommentSchema),
   requireActive,
   asyncHandler(posts.updateComment),

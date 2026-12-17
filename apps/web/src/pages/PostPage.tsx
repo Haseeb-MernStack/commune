@@ -57,11 +57,17 @@ export default function PostPage() {
     setConfirmingId(null);
     remove.mutate(commentId);
   };
-  const saveComment = (commentId: string) => {
-    if (!editContent.trim()) return;
+  const saveComment = (commentId: string, originalContent: string) => {
+    const next = editContent.trim();
+    if (!next || edit.isPending) return;
+    if (next === originalContent) {
+      setEditingId(null);
+      setEditContent("");
+      return;
+    }
 
     edit.mutate(
-      { id: commentId, content: editContent.trim() },
+      { id: commentId, content: next },
       {
         onSuccess: () => {
           setEditingId(null);
@@ -69,6 +75,11 @@ export default function PostPage() {
         },
       },
     );
+  };
+  const closeEdit = () => {
+    edit.reset();
+    setEditingId(null);
+    setEditContent("");
   };
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
@@ -102,17 +113,11 @@ export default function PostPage() {
           {remove.error.message}
         </p>
       )}
-      {edit.isError && (
-        <p className="error" role="alert">
-          {edit.error.message}
-        </p>
-      )}
       {commentItems.map((c) => {
         const canDelete =
           !isPendingComment(c) &&
           (user?.id === c.author.id || user?.id === post.data?.author.id || user?.role === "admin");
-        const canEdit =
-          !isPendingComment(c) && (user?.id === c.author.id || user?.role === "admin");
+        const canEdit = !isPendingComment(c) && user?.id === c.author.id;
         return (
           <div
             key={c.id}
@@ -129,12 +134,21 @@ export default function PostPage() {
                 <span className="muted">
                   · {isPendingComment(c) ? "Sending…" : <RelativeTime value={c.createdAt} />}
                 </span>
+                {!isPendingComment(c) && c.editedAt && (
+                  <span
+                    className="post-edited muted"
+                    title={`Edited ${new Date(c.editedAt).toLocaleString()}`}
+                  >
+                    · edited
+                  </span>
+                )}
 
                 {canEdit && editingId !== c.id && (
                   <button
                     type="button"
                     className="more-btn"
                     onClick={() => {
+                      edit.reset();
                       setEditingId(c.id);
                       setEditContent(c.content);
                     }}
@@ -144,33 +158,6 @@ export default function PostPage() {
                     ✎ Edit
                   </button>
                 )}
-                {canEdit && editingId === c.id && (
-                  <div className="post-edit-bar">
-                    <textarea
-                      value={editContent}
-                      onChange={(e) => setEditContent(e.target.value)}
-                      maxLength={300}
-                      rows={2}
-                    />
-                    <div className="row">
-                      <button
-                        type="button"
-                        className="btn btn-outline"
-                        onClick={() => setEditingId(null)}
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        className="btn"
-                        disabled={!editContent.trim() || edit.isPending}
-                        onClick={() => saveComment(c.id)}
-                      >
-                        {edit.isPending ? "Saving..." : "Save"}
-                      </button>
-                    </div>
-                  </div>
-                )}
 
                 {canDelete && confirmingId !== c.id && (
                   <button type="button" className="more-btn" onClick={() => setConfirmingId(c.id)}>
@@ -178,9 +165,57 @@ export default function PostPage() {
                   </button>
                 )}
               </div>
-              <p className="post-body">
-                <RichText text={c.content} />
-              </p>
+              {canEdit && editingId === c.id ? (
+                <div className="post-edit">
+                  {/* eslint-disable jsx-a11y-x/no-autofocus -- Editing starts only after the user selects Edit, so focusing the editor is intentional. */}
+                  <textarea
+                    className="input"
+                    value={editContent}
+                    onChange={(e) => setEditContent(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") closeEdit();
+                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                        saveComment(c.id, c.content);
+                      }
+                    }}
+                    maxLength={300}
+                    rows={Math.min(6, Math.max(2, editContent.split("\n").length + 1))}
+                    aria-label="Edit your comment"
+                    autoFocus
+                  />
+                  {/* eslint-enable jsx-a11y-x/no-autofocus */}
+                  <div className="post-edit-bar">
+                    <span
+                      className={`muted small${editContent.length >= 300 ? " at-limit" : ""}`}
+                      aria-live="polite"
+                    >
+                      {editContent.length}/300
+                    </span>
+                    <span className="row">
+                      <button type="button" className="btn btn-outline" onClick={closeEdit}>
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={!editContent.trim() || edit.isPending}
+                        onClick={() => saveComment(c.id, c.content)}
+                      >
+                        {edit.isPending ? "Saving…" : "Save"}
+                      </button>
+                    </span>
+                  </div>
+                  {edit.isError && (
+                    <p className="error" role="alert">
+                      {edit.error.message}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="post-body">
+                  <RichText text={c.content} />
+                </p>
+              )}
               {canDelete && confirmingId === c.id && (
                 <div className="post-edit-bar">
                   <span className="muted small">Delete this comment?</span>

@@ -517,32 +517,3 @@ export async function updateComment(req: Request, res: Response) {
 
   res.json(toCommentDTO(updatedComment));
 }
-
-export async function editComment(req: Request, res: Response) {
-  const id = param(req, "id");
-  const { content } = req.body as { content: string };
-
-  //find the comment in db
-  const comment = await Comment.findById(id).select("author content").lean();
-  if (!comment) throw notFound("Comment not found");
-
-  if (comment.author.toString() !== req.userId) {
-    throw forbidden("You can edit only you own comments");
-  }
-
-  if (comment.content !== content) {
-    await Comment.updateOne(
-      { _id: req.id },
-      {
-        $set: {
-          content,
-          editedAt: new Date(),
-        },
-      },
-    );
-  }
-  const updatedComment = (await Comment.findById(id)
-    .populate("author", AUTHOR_FIELDS)
-    .lean()) as unknown as PopulatedComment;
-  res.json(toCommentDTO(updatedComment));
-}

@@ -1217,6 +1217,61 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /comments/{id}:
+    patch:
+      tags: [Posts]
+      operationId: updateComment
+      summary: Edit your comment
+      description: |
+        Changes the text of one of your own comments. Comments are plain text, 1 to 300 characters. Saving the same text again changes nothing and does not add an "edited" label.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommentRequest"
+            example:
+              content: Nice work, thank you for sharing this!
+      responses:
+        "200":
+          description: The comment after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          description: The id or the comment is not valid, for example the comment is empty or over 300 characters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The comment is not yours, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can only edit your own comments
+        "404":
+          description: No comment has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Comment not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
     delete:
       tags: [Posts]
       operationId: deleteComment
@@ -4454,7 +4509,7 @@ components:
           description: Optional extra detail for the moderators.
     Comment:
       type: object
-      required: [id, postId, content, author, createdAt]
+      required: [id, postId, content, author, createdAt, editedAt]
       properties:
         id:
           type: string
@@ -4466,6 +4521,9 @@ components:
           $ref: "#/components/schemas/Author"
         createdAt:
           type: string
+          format: date-time
+        editedAt:
+          type: [string, "null"]
           format: date-time
     CommentPage:
       type: object

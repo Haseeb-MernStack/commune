@@ -60,6 +60,7 @@ export interface PopulatedComment {
   content: string;
   author: PopulatedAuthor;
   createdAt: Date;
+  editedAt?: Date | null;
 }
 
 export interface PopulatedNotification {
@@ -166,6 +167,7 @@ export function toCommentDTO(c: PopulatedComment): CommentDTO {
     content: c.content,
     author: toAuthor(c.author),
     createdAt: c.createdAt.toISOString(),
+    editedAt: c.editedAt?.toISOString() ?? null,
   };
 }
 
