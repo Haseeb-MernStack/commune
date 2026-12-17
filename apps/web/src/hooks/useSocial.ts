@@ -16,6 +16,7 @@ import type {
   UpdatePrivacyInput,
   UpdateProfileInput,
 } from "@commune/shared";
+import { queryKeys } from "../lib/queryKeys";
 import { api, ApiError, withQuery } from "../lib/api";
 import { isRealtimeConnected } from "../lib/realtime";
 import { useAuth } from "../store/auth";
@@ -29,7 +30,7 @@ export function useProfile(username: string) {
 
 export function useUserPosts(username: string) {
   return useInfiniteQuery({
-    queryKey: ["feed", "user", username.toLowerCase()],
+    queryKey: queryKeys.feed.user(username),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       api<Page<PostDTO>>(
@@ -97,7 +98,7 @@ export function useToggleFollow(username: string) {
       // Counts on other profiles (and on yours) changed too.
       void qc.invalidateQueries({ queryKey: ["profile"] });
       // The "Following" feed changes whenever the follow list changes.
-      void qc.invalidateQueries({ queryKey: ["feed", "following"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.feed.following() });
     },
   });
 }
@@ -113,9 +114,9 @@ export function useUpdateProfile() {
       setUser(user);
       void qc.invalidateQueries({ queryKey: ["profile"] });
       // Avatars appear on posts and comments, so refresh those too.
-      void qc.invalidateQueries({ queryKey: ["feed"] });
-      void qc.invalidateQueries({ queryKey: ["post"] });
-      void qc.invalidateQueries({ queryKey: ["comments"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.feed.all });
+      void qc.invalidateQueries({ queryKey: queryKeys.post.all });
+      void qc.invalidateQueries({ queryKey: queryKeys.comments.all });
     },
   });
 }

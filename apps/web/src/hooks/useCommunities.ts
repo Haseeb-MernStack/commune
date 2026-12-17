@@ -6,6 +6,7 @@ import type {
   Page,
   PostDTO,
 } from "@commune/shared";
+import { queryKeys } from "../lib/queryKeys";
 import { api, withQuery } from "../lib/api";
 
 export function useCommunities(filter: { q?: string; mine?: boolean }) {
@@ -27,7 +28,7 @@ export function useCommunity(slug: string) {
 
 export function useCommunityPosts(slug: string) {
   return useInfiniteQuery({
-    queryKey: ["feed", "community", slug],
+    queryKey: queryKeys.feed.community(slug),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       api<Page<PostDTO>>(withQuery(`/communities/${slug}/posts`, { cursor: pageParam })),

@@ -8,14 +8,16 @@ import {
 } from "@tanstack/react-query";
 import type { AuthorDTO, CommentDTO, CreatePostInput, Page, PostDTO } from "@commune/shared";
 import { api, withQuery } from "../lib/api";
+import { rollbackPost, snapshotPost, updatePostEverywhere, type FeedData } from "../lib/cache";
+import { queryKeys, type FeedKind } from "../lib/queryKeys";
 import { scheduleDelete, undoDelete } from "../lib/pendingDeletes";
 import { showToast } from "../lib/toast";
 
-export type FeedType = "all" | "following";
+export type FeedType = FeedKind;
 
 export function useFeed(feed: FeedType = "all") {
   return useInfiniteQuery({
-    queryKey: ["feed", feed],
+    queryKey: queryKeys.feed.list(feed),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       api<Page<PostDTO>>(withQuery("/posts", { feed, cursor: pageParam })),
@@ -24,7 +26,9 @@ export function useFeed(feed: FeedType = "all") {
 }
 
 function findPostInFeeds(qc: QueryClient, id: string): PostDTO | undefined {
-  for (const [, data] of qc.getQueriesData<InfiniteData<Page<PostDTO>>>({ queryKey: ["feed"] })) {
+  for (const [, data] of qc.getQueriesData<InfiniteData<Page<PostDTO>>>({
+    queryKey: queryKeys.feed.all,
+  })) {
     const hit = data?.pages.flatMap((p) => p.items).find((p) => p.id === id);
     if (hit) return hit;
   }
@@ -35,7 +39,7 @@ function findPostInFeeds(qc: QueryClient, id: string): PostDTO | undefined {
 export function usePost(id: string, pollWhileLocked = false) {
   const qc = useQueryClient();
   return useQuery({
-    queryKey: ["post", id],
+    queryKey: queryKeys.post.detail(id),
     // Opening a post you just saw in a feed shows it at once; the fresh copy loads behind it.
     placeholderData: () => findPostInFeeds(qc, id),
     queryFn: () => api<PostDTO>(`/posts/${id}`),
@@ -45,7 +49,7 @@ export function usePost(id: string, pollWhileLocked = false) {
 
 export function useComments(id: string) {
   return useInfiniteQuery({
-    queryKey: ["comments", id],
+    queryKey: queryKeys.comments.list(id),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       api<Page<CommentDTO>>(withQuery(`/posts/${id}/comments`, { cursor: pageParam })),
@@ -61,29 +65,16 @@ export function useCreatePost(onSent?: (input: CreatePostInput) => void) {
     // mutation keeps this callback even after the component that started it unmounts, which is why
     // the draft cleanup lives here and not in a per-call callback.
     onSuccess: (_post: PostDTO, input: CreatePostInput) => {
-      void qc.invalidateQueries({ queryKey: ["feed"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.feed.all });
       onSent?.(input);
     },
   });
 }
 
-export type FeedData = InfiniteData<Page<PostDTO>>;
+export type { FeedData };
 
-/** Applies `change` to one post everywhere it is cached: every feed and the single-post view. */
-export function patchPost(qc: QueryClient, id: string, change: (post: PostDTO) => PostDTO) {
-  qc.setQueriesData<FeedData>({ queryKey: ["feed"] }, (data) =>
-    data
-      ? {
-          ...data,
-          pages: data.pages.map((page) => ({
-            ...page,
-            items: page.items.map((post) => (post.id === id ? change(post) : post)),
-          })),
-        }
-      : data,
-  );
-  qc.setQueryData<PostDTO>(["post", id], (post) => (post ? change(post) : post));
-}
+/** Applies `change` to one post everywhere it is cached (see lib/cache.ts). */
+export const patchPost = updatePostEverywhere;
 
 /**
  * Likes or unlikes at once, then confirms with the server. If the request fails, the post goes
@@ -95,23 +86,15 @@ export function useToggleLike() {
     meta: { failureTitle: "Could not update your like" },
     mutationFn: (id: string) => api<PostDTO>(`/posts/${id}/like`, { method: "POST" }),
     onMutate: async (id) => {
-      await Promise.all([
-        qc.cancelQueries({ queryKey: ["feed"] }),
-        qc.cancelQueries({ queryKey: ["post", id] }),
-      ]);
-      const feeds = qc.getQueriesData<FeedData>({ queryKey: ["feed"] });
-      const single = qc.getQueryData<PostDTO>(["post", id]);
+      const snapshot = await snapshotPost(qc, id);
       patchPost(qc, id, (post) => ({
         ...post,
         likedByMe: !post.likedByMe,
         likeCount: Math.max(0, post.likeCount + (post.likedByMe ? -1 : 1)),
       }));
-      return { feeds, single };
+      return snapshot;
     },
-    onError: (_error, id, context) => {
-      for (const [key, data] of context?.feeds ?? []) qc.setQueryData(key, data);
-      if (context?.single) qc.setQueryData(["post", id], context.single);
-    },
+    onError: (_error, id, context) => rollbackPost(qc, id, context),
     onSuccess: (fresh) => {
       // The server's numbers win, without reloading every page of every feed.
       patchPost(qc, fresh.id, (post) => ({
@@ -149,7 +132,7 @@ export function usePinPost() {
     mutationFn: ({ id, pin }: { id: string; pin: boolean }) =>
       api<{ pinned: boolean }>(`/posts/${id}/pin`, { method: pin ? "PUT" : "DELETE" }),
     onSuccess: (_data, { pin }) => {
-      void qc.invalidateQueries({ queryKey: ["feed"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.feed.all });
       showToast({
         title: pin ? "Pinned to your profile" : "Unpinned from your profile",
         body: pin ? "It now shows first on your profile." : "It is back in its normal place.",
@@ -167,7 +150,7 @@ export function useDeletePost() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api<void>(`/posts/${id}`, { method: "DELETE" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["feed"] }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: queryKeys.feed.all }),
   });
 }
 
@@ -182,7 +165,7 @@ export function useUndoableDeletePost() {
       id,
       async ({ keepalive }) => {
         await api<void>(`/posts/${id}`, { method: "DELETE", keepalive });
-        void qc.invalidateQueries({ queryKey: ["feed"] });
+        void qc.invalidateQueries({ queryKey: queryKeys.feed.all });
       },
       () =>
         showToast({
@@ -208,7 +191,7 @@ type CommentPages = InfiniteData<Page<CommentDTO>>;
 /** Rewrites the items of every loaded page of a post's comments. */
 const editCommentPages = (
   qc: QueryClient,
-  key: unknown[],
+  key: readonly unknown[],
   change: (items: CommentDTO[]) => CommentDTO[],
 ) =>
   qc.setQueryData<CommentPages>(
@@ -221,7 +204,7 @@ const editCommentPages = (
  * one belongs last; if later pages are not loaded yet it still reads in the right order, and the
  * refetch after a successful send settles the list anyway.
  */
-const appendComment = (qc: QueryClient, key: unknown[], comment: CommentDTO) =>
+const appendComment = (qc: QueryClient, key: readonly unknown[], comment: CommentDTO) =>
   qc.setQueryData<CommentPages>(key, (data) => {
     if (!data || data.pages.length === 0) {
       return { pageParams: [undefined], pages: [{ items: [comment], nextCursor: null }] };
@@ -245,7 +228,7 @@ const changeCommentCount = (qc: QueryClient, postId: string, by: number) =>
  */
 export function useAddComment(postId: string, author: AuthorDTO | null) {
   const qc = useQueryClient();
-  const key = ["comments", postId];
+  const key = queryKeys.comments.list(postId);
   return useMutation({
     mutationFn: (content: string) =>
       api<CommentDTO>(`/posts/${postId}/comments`, { method: "POST", body: { content } }),
@@ -280,8 +263,8 @@ export function useAddComment(postId: string, author: AuthorDTO | null) {
         changeCommentCount(qc, postId, 1);
       }
       void qc.invalidateQueries({ queryKey: key });
-      void qc.invalidateQueries({ queryKey: ["post", postId] });
-      void qc.invalidateQueries({ queryKey: ["feed"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.post.detail(postId) });
+      void qc.invalidateQueries({ queryKey: queryKeys.feed.all });
     },
   });
 }
@@ -289,7 +272,7 @@ export function useAddComment(postId: string, author: AuthorDTO | null) {
 /** Deletes one comment and lowers the post's comment count in every cached list. */
 export function useDeleteComment(postId: string) {
   const qc = useQueryClient();
-  const key = ["comments", postId];
+  const key = queryKeys.comments.list(postId);
   return useMutation({
     mutationFn: (id: string) => api<void>(`/comments/${id}`, { method: "DELETE" }),
     onSuccess: (_data, id) => {
