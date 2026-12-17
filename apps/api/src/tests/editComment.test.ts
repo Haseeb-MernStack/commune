@@ -112,7 +112,7 @@ describe("PATCH /api/comments/:id", () => {
     expect(res.status).toBe(404);
   });
 
-  it("does not let another user or an admin edit someone else's comment", async () => {
+  it("does not let another user edit someone else's comment", async () => {
     mockAccount("user");
     mockStoredComment(OTHER);
     const update = vi.spyOn(Comment, "updateOne");
@@ -121,16 +121,17 @@ describe("PATCH /api/comments/:id", () => {
     });
     expect(res.status).toBe(403);
     expect(update).not.toHaveBeenCalled();
+  });
 
-    vi.restoreAllMocks();
+  it("does not let an admin edit someone else's comment", async () => {
     mockAccount("admin");
     mockStoredComment(OTHER);
-    const adminUpdate = vi.spyOn(Comment, "updateOne");
-    const adminRes = await call(app, "patch", `/api/comments/${COMMENT_ID}`, token).send({
+    const update = vi.spyOn(Comment, "updateOne");
+    const res = await call(app, "patch", `/api/comments/${COMMENT_ID}`, token).send({
       content: "admin edit",
     });
-    expect(adminRes.status).toBe(403);
-    expect(adminUpdate).not.toHaveBeenCalled();
+    expect(res.status).toBe(403);
+    expect(update).not.toHaveBeenCalled();
   });
 
   it("saves new text, marks editedAt, and leaves post count and comment order untouched", async () => {

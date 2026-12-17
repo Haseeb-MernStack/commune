@@ -1224,7 +1224,7 @@ paths:
       description: |
         Changes the text of one of your own comments. Comments are plain text, 1 to 300 characters. Saving the same text again changes nothing and does not add an "edited" label.
 
-        **Rate limit:** site-wide limit only.
+        **Rate limit:** 30 edits per hour and 100 per day, per account. These are counted in addition to the site-wide limit.
       security:
         - bearerAuth: []
       parameters:

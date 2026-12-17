@@ -521,8 +521,8 @@ router.delete("/comments/:id", requireAuth, requireActive, asyncHandler(posts.de
 router.patch(
   "/comments/:id",
   requireAuth,
-  blockLimiter,
   validate(createCommentSchema),
+  userQuota("comment_edit", POST_EDIT_QUOTA),
   requireActive,
   asyncHandler(posts.updateComment),
 );
