@@ -1,0 +1,52 @@
+name: Query plans
+
+on:
+  pull_request:
+    paths:
+      - "apps/api/src/models/**"
+      - "apps/api/src/controllers/**"
+      - "apps/api/src/services/**"
+      - "apps/api/src/integration/**"
+      - ".github/workflows/query-plans.yml"
+  schedule:
+    - cron: "41 4 * * 1" # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: query-plans-${{ github.ref }}
+  cancel-in-progress: true
+
+# Not a required check yet. See docs/TESTING.md ("Query plan tests").
+jobs:
+  plans:
+    name: Query plans
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27017:27017
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Wait for MongoDB
+        run: |
+          for i in $(seq 1 30); do
+            (echo > /dev/tcp/127.0.0.1/27017) 2>/dev/null && exit 0
+            sleep 2
+          done
+          echo "MongoDB did not start" && exit 1
+      - run: npm ci
+      - run: npm run build -w @commune/shared --if-present
+      - run: npm run test:integration -w @commune/api
+        env:
+          QUERY_PLAN_MONGODB_URI: mongodb://127.0.0.1:27017
