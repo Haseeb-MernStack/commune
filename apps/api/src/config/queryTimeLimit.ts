@@ -1,5 +1,6 @@
 import mongoose, { type Aggregate, type Query, type Schema } from "mongoose";
 import { AppError } from "../utils/errors.js";
+import { budgetReport, nextQueryLimitMs } from "./requestBudget.js";
 
 /**
  * A time limit on every database query, so one slow or unindexed query fails fast with a clear
@@ -33,13 +34,31 @@ const QUERY_OPS = [
   "deleteMany",
 ] as const;
 
-/** Sets the default limit on a query unless it already has one (a known heavy admin query). */
+/**
+ * Sets the limit on a query unless it already has one (a known heavy admin query). Inside a
+ * request the limit is the smaller of the default and what is left of the request budget; when
+ * nothing is left, or the client has gone, the query is not sent and the generic 503 is thrown.
+ */
 export function applyQueryTimeLimit(query: Query<unknown, unknown>): void {
-  if (query.getOptions().maxTimeMS === undefined) query.maxTimeMS(queryMaxTimeMs());
+  const name = `${query.model?.collection?.name}.${(query as unknown as { op?: string }).op}`;
+  const limit = nextQueryLimitMs(queryMaxTimeMs(), name);
+  if (limit === null) throw budgetExhaustedError(query.model?.collection?.name, name);
+  if (query.getOptions().maxTimeMS === undefined) query.maxTimeMS(limit);
 }
 
 export function applyAggregateTimeLimit(aggregate: Aggregate<unknown>): void {
-  if (aggregate.options.maxTimeMS === undefined) aggregate.option({ maxTimeMS: queryMaxTimeMs() });
+  const name = `${aggregate.model()?.collection?.name}.aggregate`;
+  const limit = nextQueryLimitMs(queryMaxTimeMs(), name);
+  if (limit === null) throw budgetExhaustedError(aggregate.model()?.collection?.name, name);
+  if (aggregate.options.maxTimeMS === undefined) aggregate.option({ maxTimeMS: limit });
+}
+
+function budgetExhaustedError(collection: string | undefined, stage: string) {
+  const err = new AppError(503, "The service is busy right now, try again in a moment.");
+  Object.assign(err, {
+    details: { reason: "request budget", collection, refusedQuery: stage, ...budgetReport() },
+  });
+  return err;
 }
 
 /** The server's "operation exceeded time limit" error (code 50, MaxTimeMSExpired). */
