@@ -18,8 +18,15 @@ import type {
 } from "@commune/shared";
 import { queryKeys } from "../lib/queryKeys";
 import { api, ApiError, withQuery } from "../lib/api";
-import { isRealtimeConnected } from "../lib/realtime";
+import { createPollingBackoff } from "../lib/pollingBackoff";
 import { useAuth } from "../store/auth";
+
+const unreadCountBackoff = createPollingBackoff<{ count: number }>({
+  baseMs: 30_000,
+  maxMs: 180_000,
+  connectedMs: 180_000,
+  fingerprint: (data) => data?.count,
+});
 
 export function useProfile(username: string) {
   return useQuery({
@@ -128,13 +135,14 @@ export function useNotifications() {
   });
 }
 
-/** Polls every 30 seconds while the tab is open, and rarely while live updates are connected. */
+/** Polls starting at 30 seconds while the tab is open, backing off when idle and rarely while live updates are connected. */
 export function useUnreadCount(enabled: boolean) {
   return useQuery({
     queryKey: ["unread-count"],
     queryFn: () => api<{ count: number }>("/notifications/unread-count"),
     enabled,
-    refetchInterval: () => (isRealtimeConnected() ? 180_000 : 30_000),
+    refetchInterval: unreadCountBackoff.interval,
+    refetchOnReconnect: "always",
   });
 }
 
@@ -143,7 +151,10 @@ export function useMarkAllRead() {
   return useMutation({
     mutationFn: () => api<void>("/notifications/read", { method: "POST" }),
     // Only the badge is refreshed, so the page keeps showing which items were new.
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["unread-count"] }),
+    onSuccess: () => {
+      unreadCountBackoff.reset();
+      return qc.invalidateQueries({ queryKey: ["unread-count"] });
+    },
   });
 }
 
