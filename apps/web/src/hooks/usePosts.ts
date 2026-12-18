@@ -241,6 +241,7 @@ export function useAddComment(postId: string, author: AuthorDTO | null) {
         content,
         author,
         createdAt: new Date().toISOString(),
+        editedAt: null,
       };
       appendComment(qc, key, pending);
       changeCommentCount(qc, postId, 1);
@@ -278,6 +279,24 @@ export function useDeleteComment(postId: string) {
     onSuccess: (_data, id) => {
       editCommentPages(qc, key, (items) => items.filter((c) => c.id !== id));
       changeCommentCount(qc, postId, -1);
+    },
+  });
+}
+
+// Edits one of your own comments and updates the cached comment list.
+export function useEditComment(postId: string) {
+  const qc = useQueryClient();
+  const key = ["comments", postId];
+
+  return useMutation({
+    mutationFn: ({ id, content }: { id: string; content: string }) =>
+      api<CommentDTO>(`/comments/${id}`, {
+        method: "PATCH",
+        body: { content },
+      }),
+
+    onSuccess: (updated) => {
+      editCommentPages(qc, key, (items) => items.map((c) => (c.id === updated.id ? updated : c)));
     },
   });
 }

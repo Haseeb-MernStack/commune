@@ -488,6 +488,7 @@ export interface CommentDTO {
   content: string;
   author: AuthorDTO;
   createdAt: string;
+  editedAt: string | null;
 }
 
 export interface AuthResponse {

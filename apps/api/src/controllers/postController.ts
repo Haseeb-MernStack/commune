@@ -497,3 +497,39 @@ export async function deleteComment(req: Request, res: Response) {
   }
   res.status(204).end();
 }
+
+//Allows user to Edit their own comment
+export async function updateComment(req: Request, res: Response) {
+  const id = param(req, "id");
+  const { content } = req.body as { content: string };
+
+  // Find the comment
+  const comment = await Comment.findById(id).select("author content").lean();
+
+  if (!comment) throw notFound("Comment not found");
+
+  // Only the original comment author can edit it
+  if (comment.author.toString() !== req.userId) {
+    throw forbidden("You can only edit your own comments");
+  }
+
+  // Update only if the content has actually changed
+  if (content !== comment.content) {
+    await Comment.updateOne(
+      { _id: id },
+      {
+        $set: {
+          content,
+          editedAt: new Date(),
+        },
+      },
+    );
+  }
+
+  // Fetch the updated comment with author details
+  const updatedComment = (await Comment.findById(id)
+    .populate("author", AUTHOR_FIELDS)
+    .lean()) as unknown as PopulatedComment;
+
+  res.json(toCommentDTO(updatedComment));
+}

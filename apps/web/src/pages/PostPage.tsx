@@ -1,5 +1,5 @@
 import RichText from "../components/RichText";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { PostListSkeleton } from "../components/Skeleton";
 import type { FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
@@ -15,6 +15,7 @@ import {
   useComments,
   useDeleteComment,
   usePost,
+  useEditComment,
 } from "../hooks/usePosts";
 import { usePageTitle } from "../lib/pageTitle";
 import { useAuth } from "../store/auth";
@@ -37,6 +38,7 @@ export default function PostPage() {
       : null,
   );
   const remove = useDeleteComment(id);
+  const edit = useEditComment(id);
   const commentItems = comments.data?.pages.flatMap((page) => page.items) ?? [];
   const [content, setContent] = useState("");
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -54,6 +56,52 @@ export default function PostPage() {
   const deleteComment = (commentId: string) => {
     setConfirmingId(null);
     remove.mutate(commentId);
+  };
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editContent, setEditContent] = useState("");
+  const editContentRef = useRef(editContent);
+  editContentRef.current = editContent;
+  const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set());
+  const savingIdsRef = useRef<Set<string>>(new Set());
+  const saveComment = (commentId: string, originalContent: string) => {
+    const next = editContent.trim();
+    if (!next || edit.isPending || savingIdsRef.current.has(commentId)) return;
+    if (next === originalContent) {
+      setEditingId(null);
+      setEditContent("");
+      return;
+    }
+
+    savingIdsRef.current.add(commentId);
+    setSavingIds((prev) => new Set(prev).add(commentId));
+    edit.mutate(
+      { id: commentId, content: next },
+      {
+        onSuccess: () => {
+          setEditingId((cur) => {
+            if (cur === commentId && editContentRef.current.trim() === next) {
+              setEditContent("");
+              return null;
+            }
+            return cur;
+          });
+        },
+        onSettled: () => {
+          savingIdsRef.current.delete(commentId);
+          setSavingIds((prev) => {
+            if (!prev.has(commentId)) return prev;
+            const copy = new Set(prev);
+            copy.delete(commentId);
+            return copy;
+          });
+        },
+      },
+    );
+  };
+  const closeEdit = () => {
+    edit.reset();
+    setEditingId(null);
+    setEditContent("");
   };
   return (
     <>
@@ -89,6 +137,7 @@ export default function PostPage() {
         const canDelete =
           !isPendingComment(c) &&
           (user?.id === c.author.id || user?.id === post.data?.author.id || user?.role === "admin");
+        const canEdit = !isPendingComment(c) && user?.id === c.author.id;
         return (
           <div
             key={c.id}
@@ -105,15 +154,89 @@ export default function PostPage() {
                 <span className="muted">
                   · {isPendingComment(c) ? "Sending…" : <RelativeTime value={c.createdAt} />}
                 </span>
+                {!isPendingComment(c) && c.editedAt && (
+                  <span
+                    className="post-edited muted"
+                    title={`Edited ${new Date(c.editedAt).toLocaleString()}`}
+                  >
+                    · edited
+                  </span>
+                )}
+
+                {canEdit && editingId !== c.id && (
+                  <button
+                    type="button"
+                    className="more-btn"
+                    onClick={() => {
+                      edit.reset();
+                      setEditingId(c.id);
+                      setEditContent(c.content);
+                    }}
+                    title="Edit your comment"
+                    aria-label="Edit your comment"
+                  >
+                    ✎ Edit
+                  </button>
+                )}
+
                 {canDelete && confirmingId !== c.id && (
                   <button type="button" className="more-btn" onClick={() => setConfirmingId(c.id)}>
                     Delete
                   </button>
                 )}
               </div>
-              <p className="post-body">
-                <RichText text={c.content} />
-              </p>
+              {canEdit && editingId === c.id ? (
+                <div className="post-edit">
+                  {/* eslint-disable jsx-a11y-x/no-autofocus -- Editing starts only after the user selects Edit, so focusing the editor is intentional. */}
+                  <textarea
+                    className="input"
+                    value={editContent}
+                    onChange={(e) => setEditContent(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") closeEdit();
+                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                        saveComment(c.id, c.content);
+                      }
+                    }}
+                    maxLength={300}
+                    rows={Math.min(6, Math.max(2, editContent.split("\n").length + 1))}
+                    aria-label="Edit your comment"
+                    disabled={edit.isPending || savingIds.has(c.id)}
+                    autoFocus
+                  />
+                  {/* eslint-enable jsx-a11y-x/no-autofocus */}
+                  <div className="post-edit-bar">
+                    <span
+                      className={`muted small${editContent.length >= 300 ? " at-limit" : ""}`}
+                      aria-live="polite"
+                    >
+                      {editContent.length}/300
+                    </span>
+                    <span className="row">
+                      <button type="button" className="btn btn-outline" onClick={closeEdit}>
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        disabled={!editContent.trim() || edit.isPending || savingIds.has(c.id)}
+                        onClick={() => saveComment(c.id, c.content)}
+                      >
+                        {edit.isPending || savingIds.has(c.id) ? "Saving…" : "Save"}
+                      </button>
+                    </span>
+                  </div>
+                  {edit.isError && (
+                    <p className="error" role="alert">
+                      {edit.error.message}
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="post-body">
+                  <RichText text={c.content} />
+                </p>
+              )}
               {canDelete && confirmingId === c.id && (
                 <div className="post-edit-bar">
                   <span className="muted small">Delete this comment?</span>

@@ -528,3 +528,11 @@ router.delete(
   asyncHandler(blocks.remove),
 );
 router.delete("/comments/:id", requireAuth, requireActive, asyncHandler(posts.deleteComment));
+router.patch(
+  "/comments/:id",
+  requireAuth,
+  validate(createCommentSchema),
+  userQuota("comment_edit", POST_EDIT_QUOTA),
+  requireActive,
+  asyncHandler(posts.updateComment),
+);
