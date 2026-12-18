@@ -31,7 +31,7 @@ const unreadCountBackoff = createPollingBackoff<{ count: number }>({
 export function useProfile(username: string) {
   return useQuery({
     queryKey: ["profile", username.toLowerCase()],
-    queryFn: () => api<ProfileDTO>(`/users/${encodeURIComponent(username)}`),
+    queryFn: ({ signal }) => api<ProfileDTO>(`/users/${encodeURIComponent(username)}`, { signal }),
   });
 }
 
@@ -39,9 +39,10 @@ export function useUserPosts(username: string) {
   return useInfiniteQuery({
     queryKey: queryKeys.feed.user(username),
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ pageParam, signal }) =>
       api<Page<PostDTO>>(
         withQuery(`/users/${encodeURIComponent(username)}/posts`, { cursor: pageParam }),
+        { signal },
       ),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
@@ -58,9 +59,10 @@ export function useFollowList(username: string, kind: FollowListKind, enabled = 
     retry: (count, err) => !(err instanceof ApiError && err.status === 403) && count < 2,
     queryKey: ["follows", kind, username.toLowerCase()],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ pageParam, signal }) =>
       api<Page<FollowListItemDTO>>(
         withQuery(`/users/${encodeURIComponent(username)}/${kind}`, { cursor: pageParam }),
+        { signal },
       ),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });

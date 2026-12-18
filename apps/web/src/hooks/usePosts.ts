@@ -19,8 +19,8 @@ export function useFeed(feed: FeedType = "all") {
   return useInfiniteQuery({
     queryKey: queryKeys.feed.list(feed),
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<PostDTO>>(withQuery("/posts", { feed, cursor: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<PostDTO>>(withQuery("/posts", { feed, cursor: pageParam }), { signal }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
@@ -38,11 +38,11 @@ function findPostInFeeds(qc: QueryClient, id: string): PostDTO | undefined {
 /** `pollWhileLocked` re-checks every 2s: after paying, the unlock arrives via a webhook. */
 export function usePost(id: string, pollWhileLocked = false) {
   const qc = useQueryClient();
-  return useQuery({
+  return useQuery<PostDTO>({
     queryKey: queryKeys.post.detail(id),
     // Opening a post you just saw in a feed shows it at once; the fresh copy loads behind it.
     placeholderData: () => findPostInFeeds(qc, id),
-    queryFn: () => api<PostDTO>(`/posts/${id}`),
+    queryFn: ({ signal }) => api<PostDTO>(`/posts/${id}`, { signal }),
     refetchInterval: (query) => (pollWhileLocked && query.state.data?.locked ? 2000 : false),
   });
 }
@@ -51,8 +51,8 @@ export function useComments(id: string) {
   return useInfiniteQuery({
     queryKey: queryKeys.comments.list(id),
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<CommentDTO>>(withQuery(`/posts/${id}/comments`, { cursor: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<CommentDTO>>(withQuery(`/posts/${id}/comments`, { cursor: pageParam }), { signal }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
