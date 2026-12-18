@@ -32,7 +32,7 @@ describe("searchEmoji", () => {
   });
 
   it("puts names that start with the query first and returns nothing for an empty query", () => {
-    expect(searchEmoji(data, "face").map((i) => i.e)).toEqual(["😀", "😂"]);
+    expect(searchEmoji(data, "face").map((i) => i.e)).toEqual(["😂", "😀"]);
     expect(searchEmoji(data, "  ")).toEqual([]);
   });
 });

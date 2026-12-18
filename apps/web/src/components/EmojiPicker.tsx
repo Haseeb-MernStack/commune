@@ -37,6 +37,15 @@ export default function EmojiPicker({
 
   useEffect(() => searchRef.current?.focus(), []);
 
+  // Escape closes it from anywhere inside; the parent decides where focus goes.
+  useEffect(() => {
+    const onEscape = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onEscape);
+    return () => document.removeEventListener("keydown", onEscape);
+  }, [onClose]);
+
   const byChar = useMemo(() => {
     const map = new Map<string, EmojiItem>();
     data?.categories.forEach((c) => c.emoji.forEach((i) => map.set(i.e, i)));
@@ -87,17 +96,7 @@ export default function EmojiPicker({
   ];
 
   return (
-    <div
-      className="emoji-picker"
-      role="dialog"
-      aria-label="Emoji picker"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          onClose();
-        }
-      }}
-    >
+    <div className="emoji-picker" role="dialog" aria-label="Emoji picker">
       <input
         ref={searchRef}
         type="search"
@@ -143,7 +142,13 @@ export default function EmojiPicker({
         </p>
       )}
       {items.length > 0 && (
-        <div className="emoji-grid" role="grid" aria-label="Emoji" onKeyDown={onGridKey}>
+        <div
+          className="emoji-grid"
+          role="grid"
+          aria-label="Emoji"
+          tabIndex={-1}
+          onKeyDown={onGridKey}
+        >
           {rows.map((row, r) => (
             <div key={r} role="row" className="emoji-row">
               {row.map((item, c) => {

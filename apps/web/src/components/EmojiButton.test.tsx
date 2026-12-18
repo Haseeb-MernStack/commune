@@ -65,6 +65,7 @@ describe("emoji picker", () => {
   it("remembers recent emoji and lists them first next time", async () => {
     const { unmount } = render(<Harness />);
     const user = await open();
+    await user.type(screen.getByRole("searchbox", { name: "Search emoji" }), "red heart");
     await user.click(screen.getByRole("button", { name: "red heart" }));
     unmount();
     render(<Harness />);
