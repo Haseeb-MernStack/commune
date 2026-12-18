@@ -38,7 +38,7 @@ function findPostInFeeds(qc: QueryClient, id: string): PostDTO | undefined {
 /** `pollWhileLocked` re-checks every 2s: after paying, the unlock arrives via a webhook. */
 export function usePost(id: string, pollWhileLocked = false) {
   const qc = useQueryClient();
-  return useQuery({
+  return useQuery<PostDTO>({
     queryKey: queryKeys.post.detail(id),
     // Opening a post you just saw in a feed shows it at once; the fresh copy loads behind it.
     placeholderData: () => findPostInFeeds(qc, id),
