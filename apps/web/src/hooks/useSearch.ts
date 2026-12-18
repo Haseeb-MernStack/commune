@@ -8,8 +8,8 @@ export function useSearchPosts(q: string) {
     queryKey: ["search", "posts", q],
     enabled: q.length >= MIN_SEARCH_LENGTH,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<PostDTO>>(withQuery("/search/posts", { q, cursor: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<PostDTO>>(withQuery("/search/posts", { q, cursor: pageParam }), { signal }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
@@ -19,8 +19,8 @@ export function useSearchUsers(q: string) {
     queryKey: ["search", "users", q],
     enabled: q.length >= MIN_SEARCH_LENGTH,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<UserSummaryDTO>>(withQuery("/search/users", { q, cursor: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<UserSummaryDTO>>(withQuery("/search/users", { q, cursor: pageParam }), { signal }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }

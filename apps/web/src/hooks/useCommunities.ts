@@ -30,8 +30,10 @@ export function useCommunityPosts(slug: string) {
   return useInfiniteQuery({
     queryKey: queryKeys.feed.community(slug),
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<PostDTO>>(withQuery(`/communities/${slug}/posts`, { cursor: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<PostDTO>>(withQuery(`/communities/${slug}/posts`, { cursor: pageParam }), {
+        signal,
+      }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }

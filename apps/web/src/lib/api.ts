@@ -119,7 +119,7 @@ export class ApiError extends Error {
 
 export async function api<T>(
   path: string,
-  options: { method?: string; body?: unknown; keepalive?: boolean } = {},
+  options: { method?: string; body?: unknown; keepalive?: boolean; signal?: AbortSignal } = {},
   retry = true,
 ): Promise<T> {
   const isForm = options.body instanceof FormData;
@@ -133,6 +133,9 @@ export async function api<T>(
       credentials: "include",
       // Lets a request finish even if the page is closing (used for a pending delete).
       keepalive: options.keepalive,
+      // Lets React Query (or any caller) cancel a read that is no longer needed. Never pass it for
+      // a write: a started write must finish.
+      signal: options.signal,
       headers: {
         // For FormData the browser sets the multipart Content-Type (with boundary) itself.
         ...(options.body && !isForm ? { "Content-Type": "application/json" } : {}),
