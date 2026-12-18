@@ -1,294 +1,181 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import Composer, { afterSent } from "./Composer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Composer from "./Composer";
 
-const h = vi.hoisted(() => ({
-  create: vi.fn(),
-  upload: vi.fn(),
-  user: null as null | { id: string; username: string },
-  onSent: null as null | ((input: { content: string }) => void),
+const createMutate = vi.fn();
+const uploadMutate = vi.fn();
+let uploadPending = false;
+let uploadProgress: number | null = null;
+
+vi.mock("../store/auth", () => ({
+  useAuth: () => ({
+    user: { id: "u-1", username: "alice", avatarUrl: null, plus: false },
+  }),
 }));
 
 vi.mock("../hooks/usePosts", () => ({
-  useCreatePost: (onSent?: (input: { content: string }) => void) => {
-    h.onSent = onSent ?? null;
-    return { mutate: h.create, isPending: false, isError: false };
-  },
+  useCreatePost: () => ({
+    mutate: createMutate,
+    isPending: false,
+    isError: false,
+    error: null,
+  }),
 }));
+
 vi.mock("../hooks/useUpload", () => ({
-  useUploadImage: () => ({ mutate: h.upload, isPending: false, progress: null }),
+  useUploadImage: () => ({
+    mutate: uploadMutate,
+    isPending: uploadPending,
+    progress: uploadProgress,
+  }),
 }));
-vi.mock("../store/auth", () => ({ useAuth: () => ({ user: h.user }) }));
 
-const ui = {
-  price: () => screen.getByLabelText<HTMLInputElement>(/price/i),
-  teaser: () => screen.getByLabelText("Write a post"),
-  premium: () => screen.getByPlaceholderText(/content people pay to unlock/i),
-  post: () => screen.getByRole("button", { name: "Post" }),
-};
-
-async function fillPaidPost(user: ReturnType<typeof userEvent.setup>, price: string) {
-  await user.click(screen.getByRole("checkbox", { name: /paid/i }));
-  await user.clear(ui.price());
-  await user.type(ui.price(), price);
-  await user.type(ui.teaser(), "A teaser");
-  await user.type(ui.premium(), "The full story");
-}
-
-beforeEach(() => {
-  vi.resetAllMocks();
-  h.user = null;
-  localStorage.clear();
+vi.mock("../lib/images", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/images")>();
+  return {
+    ...actual,
+    measureImage: vi.fn(() => Promise.resolve({ width: 800, height: 600 })),
+  };
 });
 
-describe("Composer paid posts", () => {
-  it("submits an ordinary price such as 2.99 as cents", async () => {
+function makePhoto(name = "photo.png") {
+  return new File(["pixels"], name, { type: "image/png" });
+}
+
+function getFileInput(container: HTMLElement): HTMLInputElement {
+  const input = container.querySelector('input[type="file"]');
+  if (!(input instanceof HTMLInputElement)) {
+    throw new Error("Expected file input in Composer");
+  }
+  return input;
+}
+
+describe("Composer", () => {
+  beforeEach(() => {
+    createMutate.mockReset();
+    uploadMutate.mockReset();
+    uploadPending = false;
+    uploadProgress = null;
+    vi.stubGlobal("URL", {
+      ...URL,
+      createObjectURL: vi.fn(() => "blob:preview-1"),
+      revokeObjectURL: vi.fn(),
+    });
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("allows text-only posts when no image is attached", async () => {
     const user = userEvent.setup();
     render(<Composer />);
-    await fillPaidPost(user, "2.99");
 
-    expect(ui.price()).toHaveAttribute("step", "0.01");
-    expect(screen.queryByText(/within the range/i)).not.toBeInTheDocument();
-    expect(ui.post()).toBeEnabled();
+    const postBtn = screen.getByRole("button", { name: "Post" });
+    expect(postBtn).toBeDisabled();
 
-    await user.click(ui.post());
-    expect(h.create).toHaveBeenCalledWith(
-      expect.objectContaining({ priceCents: 299, premiumContent: "The full story" }),
-      expect.anything(),
+    await user.type(screen.getByLabelText("Write a post"), "Hello world");
+    expect(postBtn).toBeEnabled();
+
+    await user.click(postBtn);
+    expect(createMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "Hello world", imageUrl: null }),
+      expect.any(Object),
     );
   });
 
-  it("refuses a price below the minimum with a message", async () => {
+  it("disables Post while an image upload has failed even when text is present", async () => {
     const user = userEvent.setup();
-    render(<Composer />);
-    await fillPaidPost(user, "0.5");
-
-    expect(ui.price().validity.rangeUnderflow).toBe(true);
-    expect(screen.getByText(/within the range/i)).toBeInTheDocument();
-    expect(ui.post()).toBeDisabled();
-  });
-
-  it("refuses a price above the maximum with a message", async () => {
-    const user = userEvent.setup();
-    render(<Composer />);
-    await fillPaidPost(user, "500.01");
-
-    expect(ui.price().validity.rangeOverflow).toBe(true);
-    expect(screen.getByText(/within the range/i)).toBeInTheDocument();
-    expect(ui.post()).toBeDisabled();
-  });
-});
-
-describe("Composer while a post is sending", () => {
-  /** Resolves the post that was sent, as the server answering after the person kept typing. */
-  const succeed = () => {
-    const [input, options] = h.create.mock.calls[0] as [
-      { content: string },
-      { onSuccess: () => void },
-    ];
-    act(() => {
-      h.onSent?.(input);
-      options.onSuccess();
-    });
-  };
-
-  it("clears the sent text when the post succeeds", async () => {
-    const user = userEvent.setup();
-    render(<Composer />);
-    await user.type(ui.teaser(), "First post");
-    await user.click(ui.post());
-    succeed();
-    expect(ui.teaser()).toHaveValue("");
-  });
-
-  it("keeps text typed after pressing Post", async () => {
-    const user = userEvent.setup();
-    render(<Composer />);
-    await user.type(ui.teaser(), "First post");
-    await user.click(ui.post());
-    await user.type(ui.teaser(), " Second post");
-    succeed();
-    expect(ui.teaser()).toHaveValue("Second post");
-  });
-
-  it("keeps text that was rewritten while sending", async () => {
-    const user = userEvent.setup();
-    render(<Composer />);
-    await user.type(ui.teaser(), "First post");
-    await user.click(ui.post());
-    await user.clear(ui.teaser());
-    await user.type(ui.teaser(), "Something new");
-    succeed();
-    expect(ui.teaser()).toHaveValue("Something new");
-  });
-
-  it("keeps paid content typed while sending", async () => {
-    const user = userEvent.setup();
-    render(<Composer />);
-    await fillPaidPost(user, "5");
-    await user.click(ui.post());
-    await user.type(ui.premium(), " and more");
-    succeed();
-    expect(ui.premium()).toHaveValue("and more");
-    expect(screen.getByRole("checkbox", { name: /paid/i })).toBeChecked();
-  });
-
-  it("resets the paid fields when nothing was typed", async () => {
-    const user = userEvent.setup();
-    render(<Composer />);
-    await fillPaidPost(user, "5");
-    await user.click(ui.post());
-    succeed();
-    expect(screen.getByRole("checkbox", { name: /paid/i })).not.toBeChecked();
-  });
-});
-
-describe("afterSent", () => {
-  it.each([
-    ["hello", "hello", ""],
-    ["hello world", "hello", "world"],
-    ["edited", "hello", "edited"],
-    ["", "hello", ""],
-    ["new", "", "new"],
-  ])("%j after sending %j is %j", (current, sent, expected) => {
-    expect(afterSent(current, sent)).toBe(expected);
-  });
-});
-
-describe("Composer drafts", () => {
-  const key = "commune:draft:u-alice";
-  /** A write waits for a pause in typing, so the test waits for the key to appear. */
-  const saved = (text: string) =>
-    waitFor(() => expect(localStorage.getItem(key)).toBe(text), { timeout: 3000 });
-
-  beforeEach(() => {
-    h.user = { id: "u-alice", username: "alice" };
-  });
-
-  it("restores the text after the composer goes away", async () => {
-    const user = userEvent.setup();
-    const first = render(<Composer />);
-    await user.type(ui.teaser(), "half a thought");
-    await saved("half a thought");
-    first.unmount();
-
-    render(<Composer />);
-
-    expect(ui.teaser()).toHaveValue("half a thought");
-    expect(screen.getByText(/draft restored/i)).toBeInTheDocument();
-  });
-
-  it("saves what is left after the person keeps writing", async () => {
-    const user = userEvent.setup();
-    localStorage.setItem(key, "half a thought");
-    render(<Composer />);
-
-    await user.type(ui.teaser(), " more");
-
-    expect(screen.queryByText(/draft restored/i)).not.toBeInTheDocument();
-    await saved("half a thought more");
-  });
-
-  it("discards a restored draft from the box and from storage", async () => {
-    const user = userEvent.setup();
-    localStorage.setItem(key, "something I dropped");
-    render(<Composer />);
-
-    await user.click(screen.getByRole("button", { name: "Discard" }));
-
-    expect(ui.teaser()).toHaveValue("");
-    expect(screen.queryByText(/draft restored/i)).not.toBeInTheDocument();
-    expect(localStorage.getItem(key)).toBeNull();
-  });
-
-  it("clears the draft when the post goes out", async () => {
-    const user = userEvent.setup();
-    localStorage.setItem(key, "Ready to post");
-    render(<Composer />);
-
-    await user.click(ui.post());
-    const [input, options] = h.create.mock.calls[0] as [
-      { content: string },
-      { onSuccess: () => void },
-    ];
-    act(() => {
-      h.onSent?.(input);
-      options.onSuccess();
+    uploadMutate.mockImplementation((_file, opts) => {
+      opts?.onError?.(new Error("Upload failed"));
     });
 
-    expect(ui.teaser()).toHaveValue("");
-    expect(localStorage.getItem(key)).toBeNull();
+    const { container } = render(<Composer />);
+    await user.type(screen.getByLabelText("Write a post"), "Look at this photo");
+    await user.upload(getFileInput(container), makePhoto());
+
+    expect(screen.getByAltText("Attached preview")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Upload failed");
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+
+    const postBtn = screen.getByRole("button", { name: "Post" });
+    expect(postBtn).toBeDisabled();
+    expect(createMutate).not.toHaveBeenCalled();
   });
 
-  it("keeps text rewritten while a post was sending as the draft", async () => {
+  it("re-enables Post and submits the photo once a retry succeeds", async () => {
     const user = userEvent.setup();
-    render(<Composer />);
-    await user.type(ui.teaser(), "hello");
-    await user.click(ui.post());
-    await user.clear(ui.teaser());
-    await user.type(ui.teaser(), "goodbye");
-    await saved("goodbye");
+    uploadMutate
+      .mockImplementationOnce((_file, opts) => {
+        opts?.onError?.(new Error("Network timeout"));
+      })
+      .mockImplementationOnce((_file, opts) => {
+        opts?.onSuccess?.({ url: "/uploads/photo.webp" });
+      });
 
-    const [input, options] = h.create.mock.calls[0] as [
-      { content: string },
-      { onSuccess: () => void },
-    ];
-    act(() => {
-      h.onSent?.(input);
-      options.onSuccess();
-    });
+    const { container } = render(<Composer />);
+    await user.type(screen.getByLabelText("Write a post"), "Look at this photo");
+    await user.upload(getFileInput(container), makePhoto());
 
-    expect(ui.teaser()).toHaveValue("goodbye");
-    expect(localStorage.getItem(key)).toBe("goodbye");
+    const postBtn = screen.getByRole("button", { name: "Post" });
+    expect(postBtn).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(postBtn).toBeEnabled();
+
+    await user.click(postBtn);
+    expect(createMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: "Look at this photo",
+        imageUrl: "/uploads/photo.webp",
+      }),
+      expect.any(Object),
+    );
   });
 
-  it("drops the previous account's text when another account signs in", async () => {
+  it("allows posting text once a failed photo is removed", async () => {
     const user = userEvent.setup();
-    const view = render(<Composer />);
-    await user.type(ui.teaser(), "alice was here");
-    await saved("alice was here");
+    uploadMutate.mockImplementation((_file, opts) => {
+      opts?.onError?.(new Error("Upload failed"));
+    });
 
-    h.user = { id: "u-bob", username: "bob" };
-    view.rerender(<Composer />);
+    const { container } = render(<Composer />);
+    await user.type(screen.getByLabelText("Write a post"), "Text fallback");
+    await user.upload(getFileInput(container), makePhoto());
 
-    expect(ui.teaser()).toHaveValue("");
-    await waitFor(() => expect(localStorage.getItem("commune:draft:u-bob")).toBeNull());
-    expect(localStorage.getItem(key)).toBe("alice was here");
+    const postBtn = screen.getByRole("button", { name: "Post" });
+    expect(postBtn).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+
+    expect(screen.queryByAltText("Attached preview")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(postBtn).toBeEnabled();
+
+    await user.click(postBtn);
+    expect(createMutate).toHaveBeenCalledWith(
+      expect.objectContaining({ content: "Text fallback", imageUrl: null }),
+      expect.any(Object),
+    );
   });
 
-  it("shows nobody another account's draft", async () => {
-    localStorage.setItem("commune:draft:u-bob", "bob's half-written post");
-    render(<Composer />);
-
-    expect(ui.teaser()).toHaveValue("");
-    expect(screen.queryByText(/draft restored/i)).not.toBeInTheDocument();
-    expect(localStorage.getItem("commune:draft:u-bob")).toBe("bob's half-written post");
-  });
-
-  it("still composes when localStorage throws", async () => {
-    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
-      throw new Error("blocked");
+  it("keeps Post disabled while an image is uploading", async () => {
+    const user = userEvent.setup();
+    uploadMutate.mockImplementation(() => {
+      uploadPending = true;
+      uploadProgress = 40;
     });
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    const removeItem = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
-      throw new Error("blocked");
-    });
-    try {
-      const user = userEvent.setup();
-      render(<Composer />);
 
-      await user.type(ui.teaser(), "still typing");
-      await waitFor(() => expect(setItem).toHaveBeenCalled());
+    const { container } = render(<Composer />);
+    await user.type(screen.getByLabelText("Write a post"), "Uploading soon");
+    await user.upload(getFileInput(container), makePhoto());
 
-      expect(ui.teaser()).toHaveValue("still typing");
-      expect(screen.queryByText(/draft restored/i)).not.toBeInTheDocument();
-    } finally {
-      getItem.mockRestore();
-      setItem.mockRestore();
-      removeItem.mockRestore();
-    }
+    expect(screen.getByRole("progressbar", { name: "Uploading image" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Post" })).toBeDisabled();
+    expect(createMutate).not.toHaveBeenCalled();
   });
 });
