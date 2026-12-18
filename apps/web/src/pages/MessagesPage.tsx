@@ -4,6 +4,7 @@ import EmptyState from "../components/EmptyState";
 import type { FormEvent, KeyboardEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { MESSAGE_MAX_LENGTH, type MessageDTO } from "@commune/shared";
+import EmojiButton from "../components/EmojiButton";
 import Avatar from "../components/Avatar";
 import PlusBadge from "../components/PlusBadge";
 import RelativeTime from "../components/RelativeTime";
@@ -36,6 +37,7 @@ function Composer({
   onStopTyping?: () => void;
 }) {
   const [text, setText] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     const value = text.trim();
@@ -61,6 +63,7 @@ function Composer({
       {error && <p className="error small">{error}</p>}
       <div className="chat-form-row">
         <textarea
+          ref={inputRef}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -71,6 +74,15 @@ function Composer({
           rows={1}
           maxLength={MESSAGE_MAX_LENGTH}
           aria-label="Message"
+        />
+        <EmojiButton
+          textareaRef={inputRef}
+          value={text}
+          max={MESSAGE_MAX_LENGTH}
+          onChange={(next) => {
+            setText(next);
+            onTyping?.();
+          }}
         />
         <button className="btn" disabled={busy || !text.trim()}>
           Send
