@@ -15,6 +15,7 @@ import {
 } from "@commune/shared";
 import { useAuth } from "../store/auth";
 import Avatar from "./Avatar";
+import EmojiButton from "./EmojiButton";
 import Icon from "./Icon";
 
 /**
@@ -64,6 +65,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const [price, setPrice] = useState("5");
   const [premium, setPremium] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
   // The latest field values, read when a post finishes sending (its callback sees old state).
   const latest = useRef({ content, imageUrl, imageAlt, preview, premium });
   latest.current = { content, imageUrl, imageAlt, preview, premium };
@@ -216,6 +218,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       <div className="composer-row">
         {user && <Avatar username={user.username} url={user.avatarUrl} size={42} />}
         <textarea
+          ref={textRef}
           value={content}
           onChange={(e) => {
             setContent(e.target.value);
@@ -331,6 +334,15 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           >
             <Icon name="image" size={20} /> Photo
           </button>
+          <EmojiButton
+            textareaRef={textRef}
+            value={content}
+            max={MAX}
+            onChange={(next) => {
+              setContent(next);
+              setRestored(false);
+            }}
+          />
           <label className="row paid-toggle">
             <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} />
             Paid
