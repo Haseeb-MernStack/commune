@@ -22,6 +22,16 @@ import { generateRefreshToken, hashToken, signAccessToken } from "../utils/token
 
 export const REFRESH_COOKIE = "commune_rt";
 const COOKIE_PATH = "/api/auth";
+/**
+ * A value that must be plain text before it goes into a database filter. The request bodies are
+ * validated already; this makes it certain at the query, so an object such as `{ "$ne": "" }`
+ * can never be read as an operator.
+ */
+function text(value: unknown): string {
+  if (typeof value !== "string") throw badRequest("Invalid value");
+  return value;
+}
+
 // Used to keep login timing similar whether or not the email exists.
 const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 12);
 
@@ -103,7 +113,7 @@ async function recordFailedLogin(userId: unknown, client?: ClientContext) {
 }
 
 export async function login(input: LoginInput, res: Response, client?: ClientContext) {
-  const user = await User.findOne({ email: input.email }).select(
+  const user = await User.findOne({ email: text(input.email) }).select(
     "+passwordHash +failedLogins +lockUntil",
   );
   const locked = Boolean(user?.lockUntil && user.lockUntil.getTime() > Date.now());
@@ -173,7 +183,7 @@ export async function loginWithGoogle(credential: string, res: Response, client?
   if (!env.GOOGLE_CLIENT_ID) throw new AppError(503, "Google sign-in is not set up");
   const google = await verifyGoogleIdToken(credential);
 
-  let user = await User.findOne({ googleId: google.sub });
+  let user = await User.findOne({ googleId: text(google.sub) });
   let created = false;
   if (!user) {
     const existing = await User.findOne({ email: google.email });
