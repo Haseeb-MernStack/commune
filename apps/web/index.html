@@ -244,7 +244,8 @@
               method: "POST",
               credentials: "include",
             });
-          else if (path === "/" || path === "/explore") start("/public/posts", "/api/public/posts");
+          else if (path === "/" || path === "/explore")
+            start("/public/posts?limit=8", "/api/public/posts?limit=8");
         } catch (e) {}
       })();
     </script>
