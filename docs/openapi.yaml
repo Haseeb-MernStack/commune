@@ -1922,7 +1922,7 @@ paths:
       description: |
         Returns what happened to the signed-in person's account in the last 90 days, newest first: sign-ins, account creation, password resets, email verification and lockouts after too many wrong passwords. Only the person's own events can be read. The network is a /24 (IPv4) or /48 (IPv6), never a full address, and the device is "Browser on System". The response is never cached.
 
-        **Rate limit:** site-wide limit only.
+        **Rate limit:** 300 requests per 10 minutes per account, on top of the site-wide limit.
       security:
         - bearerAuth: []
       parameters:

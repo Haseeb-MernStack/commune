@@ -27,7 +27,7 @@ export async function deleteMyAccount(req: Request, res: Response) {
  * @auth required
  */
 export async function listMySecurityEvents(req: Request, res: Response) {
-  const cursor = typeof req.query.cursor === "string" ? req.query.cursor : undefined;
+  const { cursor } = (res.locals as { query: { cursor?: string } }).query;
   res.setHeader("Cache-Control", "no-store");
   res.json(await listSecurityEvents(req.userId!, cursor));
 }

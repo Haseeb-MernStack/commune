@@ -202,7 +202,7 @@ describe("GET /api/users/me/security-events", () => {
     // Naming someone else in the query changes nothing: the owner comes from the session.
     await call(app, "get", `/api/users/me/security-events?user=${OTHER.toString()}`, token);
     expect(find).toHaveBeenCalledTimes(1);
-    const filter = find.mock.calls[0]![0] as { user: mongoose.Types.ObjectId };
+    const filter = find.mock.calls[0]![0] as unknown as { user: mongoose.Types.ObjectId };
     expect(filter.user.toString()).toBe(OWNER.toString());
   });
 
@@ -226,6 +226,7 @@ describe("GET /api/users/me/security-events", () => {
     const find = mockFind([]);
     const cursor = new mongoose.Types.ObjectId().toString();
     await call(app, "get", `/api/users/me/security-events?cursor=${cursor}`, token);
-    expect((find.mock.calls[0]![0] as { _id: unknown })._id).toEqual({ $lt: cursor });
+    const filter = find.mock.calls[0]![0] as unknown as { _id: { $lt: mongoose.Types.ObjectId } };
+    expect(filter._id.$lt.toString()).toBe(cursor);
   });
 });

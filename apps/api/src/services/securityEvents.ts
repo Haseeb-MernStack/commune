@@ -41,7 +41,10 @@ export async function listSecurityEvents(
   cursor?: string,
 ): Promise<Page<SecurityEventDTO>> {
   const filter: Record<string, unknown> = { user: new mongoose.Types.ObjectId(userId) };
-  if (cursor && mongoose.isValidObjectId(cursor)) filter._id = { $lt: cursor };
+  // Turned into an ObjectId, so only a real id can ever reach the query.
+  if (cursor && mongoose.isValidObjectId(cursor)) {
+    filter._id = { $lt: new mongoose.Types.ObjectId(cursor) };
+  }
   const rows = await SecurityEvent.find(filter)
     .sort({ _id: -1 })
     .limit(PAGE_SIZE + 1)
