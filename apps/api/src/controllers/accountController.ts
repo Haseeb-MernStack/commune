@@ -1,5 +1,4 @@
 import type { Request, Response } from "express";
-import * as authService from "../services/authService.js";
 import * as accountService from "../services/accountService.js";
 import { User } from "../models/User.js";
 import { clientContext } from "../utils/clientInfo.js";
@@ -18,12 +17,7 @@ export async function resetPassword(req: Request, res: Response) {
 }
 
 export async function verifyEmail(req: Request, res: Response) {
-  const { token } = req.body as { token: string };
-  // The link of a new sign-up creates the account and signs the person in (200). The link of an
-  // existing account that still had to confirm its address just confirms it (204).
-  const session = await authService.confirmSignup(token, res, clientContext(req));
-  if (session) return void res.json(session);
-  await accountService.verifyEmail(token, clientContext(req));
+  await accountService.verifyEmail((req.body as { token: string }).token, clientContext(req));
   res.status(204).end();
 }
 

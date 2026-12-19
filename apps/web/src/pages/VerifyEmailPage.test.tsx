@@ -7,7 +7,6 @@ import VerifyEmailPage from "./VerifyEmailPage";
 const h = vi.hoisted(() => ({
   api: vi.fn(),
   setUser: vi.fn(),
-  acceptSession: vi.fn(),
   user: null as null | Partial<SelfUser>,
 }));
 
@@ -17,7 +16,7 @@ vi.mock("../lib/linkToken", () => ({
   clearLinkToken: vi.fn(),
 }));
 vi.mock("../store/auth", () => ({
-  useAuth: () => ({ user: h.user, setUser: h.setUser, acceptSession: h.acceptSession }),
+  useAuth: () => ({ user: h.user, setUser: h.setUser }),
 }));
 
 const unverified = { id: "u1", username: "maya", emailVerified: false } as SelfUser;
@@ -104,23 +103,5 @@ describe("VerifyEmailPage", () => {
     expect(await screen.findByText("Couldn't confirm")).toBeInTheDocument();
     expect(screen.getByText("This link has expired.")).toBeInTheDocument();
     expect(meCalls()).toBe(0);
-  });
-});
-
-describe("VerifyEmailPage for a new sign-up", () => {
-  it("signs the person in with the session the link returns", async () => {
-    const session = { accessToken: "token", user: verified };
-    h.api.mockResolvedValue(session);
-    render(page());
-    expect(await screen.findByText("Email confirmed")).toBeInTheDocument();
-    expect(h.acceptSession).toHaveBeenCalledWith(session);
-  });
-
-  it("offers to log in when the link only confirmed an older account", async () => {
-    h.api.mockResolvedValue(undefined);
-    render(page());
-    expect(await screen.findByText("Email confirmed")).toBeInTheDocument();
-    expect(h.acceptSession).not.toHaveBeenCalled();
-    expect(screen.getByRole("link", { name: "Log in" })).toHaveAttribute("href", "/login");
   });
 });

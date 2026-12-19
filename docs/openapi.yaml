@@ -44,7 +44,6 @@ info:
     | `NOT_FOUND` | 404 | No such resource, or not one you can see. |
     | `CONFLICT` | 409 | It already exists or was already done. |
     | `EMAIL_TAKEN` | 409 | The email or username is already used by another account. |
-    | `EMAIL_NOT_VERIFIED` | 403 | The email address has not been confirmed yet, and this site requires it to sign in. |
     | `PAYLOAD_TOO_LARGE` | 413 | The body or file is too large. |
     | `RATE_LIMITED` | 429 | Too many requests in a short time; wait and try again. |
     | `QUOTA_EXCEEDED` | 429 | An account quota (uploads, checkouts) is used up for now. |
@@ -119,21 +118,13 @@ paths:
       operationId: register
       summary: Create an account
       description: |
-        Creates an account and sends a verification email. The username and email must not already be
-        in use. Capital letters in a username are turned into lowercase.
+        Creates an account, signs the new person in and sends a verification email. The username and
+        email must not already be in use. Capital letters in a username are turned into lowercase.
 
-        **When the site does not require confirmed emails** (the default), the new person is signed
-        in: the response is `201` with an access token, and a refresh cookie is set as well (see
-        **Signing in**). Creating the account never fails because of the email limits: if the limit is
-        reached, the account is still created and the person can ask for a new link later with
+        The response carries an access token. A refresh cookie is set as well (see **Signing in**).
+        Creating the account never fails because of the email limits: if the limit is reached, the
+        account is still created and the person can ask for a new link later with
         `POST /auth/resend-verification`.
-
-        **When the site requires confirmed emails** (`REQUIRE_VERIFIED_EMAIL`), no account exists yet.
-        The response is `202` with `{ "verificationRequired": true, "email": ... }` and nobody is
-        signed in. The account is created, and the person signed in, when the link in the email is
-        opened (`POST /auth/verify-email`). Signing up again with the same email before that replaces
-        the first attempt. If the email cannot be sent the answer is `502`, and if the email limits are
-        reached it is `429`.
 
         **Rate limit:** 20 requests per 15 minutes per IP address. The same count is shared with
         sign in, Google sign in, password reset, email verification and account deletion.
@@ -151,12 +142,6 @@ paths:
       responses:
         "201":
           $ref: "#/components/responses/SignedIn"
-        "202":
-          description: The address must be confirmed first. No account exists and nobody is signed in.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/VerificationRequired"
         "400":
           $ref: "#/components/responses/BadRequest"
         "409":
@@ -208,16 +193,7 @@ paths:
               example:
                 error: Invalid email or password
         "403":
-          description: |
-            The account is suspended, or the site requires confirmed emails and this address has not
-            been confirmed yet (`code` is `EMAIL_NOT_VERIFIED`). The password was correct in both cases.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-              example:
-                error: Confirm your email address to sign in. Check your inbox, or ask for a new link.
-                code: EMAIL_NOT_VERIFIED
+          $ref: "#/components/responses/Suspended"
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /auth/google:
@@ -400,10 +376,6 @@ paths:
         Confirms the email address using the token from the verification email. The token works once and
         expires after 24 hours.
 
-        If the token belongs to a new sign-up (the site requires confirmed emails), the account is
-        created now and the person is signed in: the answer is `200` with an access token and a refresh
-        cookie. If it belongs to an existing account that had not confirmed yet, the answer is `204`.
-
         **Rate limit:** 20 requests per 15 minutes per IP address, shared with `POST /auth/register`.
       security: []
       requestBody:
@@ -415,16 +387,8 @@ paths:
             example:
               token: "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
       responses:
-        "200":
-          $ref: "#/components/responses/SignedIn"
         "204":
           description: The email address is confirmed. No content.
-        "409":
-          description: A new sign-up could not be completed because the email or username was taken in the meantime.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "400":
           description: The token is not valid, has expired or was already used.
           content:
@@ -433,35 +397,6 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: This link is invalid or has expired
-        "429":
-          $ref: "#/components/responses/TooManyRequests"
-  /auth/request-verification:
-    post:
-      tags: [Auth]
-      operationId: requestVerification
-      summary: Ask for a new confirmation link
-      description: |
-        For someone who has not confirmed their email yet and is not signed in: a pending sign-up whose
-        link was lost or expired, or an account created before confirmation was required. Sends a new
-        link if there is one to send. The answer is always `204`, so it cannot be used to find out which
-        emails have accounts or pending sign-ups.
-
-        **Rate limit:** 5 requests per 15 minutes per IP address, plus the per-address and daily email
-        limits.
-      security: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/ForgotPasswordRequest"
-            example:
-              email: sam@example.com
-      responses:
-        "204":
-          description: Done. No content, whether or not a link was sent.
-        "400":
-          $ref: "#/components/responses/BadRequest"
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /auth/resend-verification:
@@ -4483,17 +4418,6 @@ components:
           type: array
           items:
             type: object
-    VerificationRequired:
-      type: object
-      required: [verificationRequired, email]
-      properties:
-        verificationRequired:
-          type: boolean
-          enum: [true]
-        email:
-          type: string
-          format: email
-          description: The address the confirmation link was sent to.
     AuthResponse:
       type: object
       required: [user, accessToken]
