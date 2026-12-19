@@ -38,3 +38,7 @@ The **Lighthouse** workflow builds the web app, serves it, and runs Lighthouse (
 - **What is measured**: the built app served as static files, without an API. The post and profile pages therefore show their "not found" state, which measures the page shell and its JavaScript, not live data.
 - **Budgets** are in `lighthouserc.json` (`assert`). They start loose (LCP 4.5 s, CLS 0.15, TBT 600 ms, 1 MB of JavaScript) so that only clear regressions fail. After a few runs on `main`, lower them to just above the typical values from the summary, and change them in the same pull request as any deliberate increase.
 - **Running it locally**: `npm run build -w @commune/web`, then `npx @lhci/cli@0.15.1 autorun --config=./lighthouserc.json`.
+
+## Photo processing runs in a worker
+
+Choosing a photo shrinks it before upload (`prepareImage` in `apps/web/src/lib/images.ts`). In browsers that have `Worker`, `OffscreenCanvas` and `createImageBitmap`, decoding, resizing and encoding run in a Web Worker (`lib/imageWorker.ts`, its own chunk loaded the first time a photo is chosen), so typing and scrolling stay responsive while a large photo is processed. The worker is stopped after 30 seconds without work and when an upload is abandoned. Other browsers, and files the worker cannot decode, use the same code on the main thread (`lib/imageCore.ts` is shared). The output is the same: WebP (JPEG where WebP cannot be written), the same maximum size and quality, and no metadata, because the pixels are re-encoded.

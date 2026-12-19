@@ -14,6 +14,8 @@ export function useUploadImage(kind: "post" | "avatar" = "post") {
   const [progress, setProgress] = useState<number | null>(null);
   // Only the latest upload reports progress, so an abandoned one cannot overwrite it.
   const latest = useRef(0);
+  // Lets `reset` stop the photo being prepared (and the image worker with it).
+  const preparing = useRef<AbortController | null>(null);
   const mutation = useMutation<UploadResponse, Error, File>({
     mutationFn: async (file) => {
       const mine = ++latest.current;
@@ -21,8 +23,14 @@ export function useUploadImage(kind: "post" | "avatar" = "post") {
         if (mine === latest.current) setProgress(percent);
       };
       report(0);
+      const controller = new AbortController();
+      preparing.current = controller;
       try {
-        const ready = await prepareImage(file, kind === "avatar" ? AVATAR_PHOTO : POST_PHOTO);
+        const ready = await prepareImage(
+          file,
+          kind === "avatar" ? AVATAR_PHOTO : POST_PHOTO,
+          controller.signal,
+        );
         return await uploadImage(ready, report);
       } finally {
         report(null);
@@ -30,6 +38,7 @@ export function useUploadImage(kind: "post" | "avatar" = "post") {
     },
   });
   const reset = () => {
+    preparing.current?.abort();
     latest.current++;
     setProgress(null);
     mutation.reset();

@@ -1,4 +1,6 @@
 import { ALLOWED_IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_SOURCE_IMAGE_BYTES } from "@commune/shared";
+import { shrink, type PrepareOptions, type ShrinkResult, type Surface } from "./imageCore";
+import { canUseImageWorker, shrinkInWorker } from "./imageWorkerClient";
 
 const mb = (bytes: number) => Math.round(bytes / (1024 * 1024));
 
@@ -24,18 +26,10 @@ export function validateImage(file: File): string | null {
   return null;
 }
 
-export interface PrepareOptions {
-  /** Longest side in pixels after shrinking. */
-  maxSide: number;
-  /** Crop to a centred square (profile photos). */
-  square?: boolean;
-}
+export type { PrepareOptions };
 
 export const POST_PHOTO: PrepareOptions = { maxSide: 1600 };
 export const AVATAR_PHOTO: PrepareOptions = { maxSide: 512, square: true };
-
-const KEEP_BELOW_BYTES = 600 * 1024;
-const TARGET_BYTES = 2.5 * 1024 * 1024;
 
 async function decode(
   file: File,
@@ -69,65 +63,48 @@ async function decode(
 const toBlob = (canvas: HTMLCanvasElement, type: string, quality: number) =>
   new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
 
+/** The same shrinking, done on the page. Used where there is no worker, and when the worker cannot decode a file. */
+async function shrinkOnMainThread(file: File, options: PrepareOptions): Promise<ShrinkResult> {
+  const decoded = await decode(file);
+  try {
+    const canvas = document.createElement("canvas");
+    const surface: Surface = {
+      resize(width, height) {
+        canvas.width = width;
+        canvas.height = height;
+        return canvas.getContext("2d");
+      },
+      encode: (type, quality) => toBlob(canvas, type, quality),
+    };
+    return await shrink(decoded.source, decoded.width, decoded.height, file.size, options, surface);
+  } finally {
+    decoded.close();
+  }
+}
+
 /**
  * Shrinks a photo before upload: phone photos are often 5 to 12 MB, which is slow on mobile data
  * and larger than the server accepts. Output is WebP (JPEG where the browser cannot write WebP),
  * at most `maxSide` pixels, and normally a few hundred KB. GIFs are sent as they are, so they
- * keep their animation.
+ * keep their animation. The work runs in a Web Worker where the browser supports it, so typing and
+ * scrolling stay smooth while a large photo is processed; otherwise it runs on the page as before.
+ * Re-encoding the pixels also drops the photo's metadata (EXIF, including location).
  */
-export async function prepareImage(file: File, options: PrepareOptions): Promise<File> {
+export async function prepareImage(
+  file: File,
+  options: PrepareOptions,
+  signal?: AbortSignal,
+): Promise<File> {
   const problem = validateImage(file);
   if (problem) throw new Error(problem);
   if (typeOf(file) === "image/gif") return file;
 
-  const decoded = await decode(file);
-  try {
-    const { width, height } = decoded;
-    const side = options.square ? Math.min(width, height) : Math.max(width, height);
-    const scale = Math.min(1, options.maxSide / side);
+  let result: ShrinkResult | "fallback" = "fallback";
+  if (canUseImageWorker()) result = await shrinkInWorker(file, options, signal);
+  if (result === "fallback") result = await shrinkOnMainThread(file, options);
 
-    // Already small and the right shape: nothing to gain, keep the original bytes.
-    if (scale === 1 && !options.square && file.size <= KEEP_BELOW_BYTES) return file;
-
-    // Crop region in the source image.
-    const sw = options.square ? Math.min(width, height) : width;
-    const sh = options.square ? Math.min(width, height) : height;
-    const sx = options.square ? (width - sw) / 2 : 0;
-    const sy = options.square ? (height - sh) / 2 : 0;
-
-    let outW = Math.max(1, Math.round(sw * scale));
-    let outH = Math.max(1, Math.round(sh * scale));
-    const canvas = document.createElement("canvas");
-
-    for (let attempt = 0; attempt < 4; attempt++) {
-      canvas.width = outW;
-      canvas.height = outH;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("This browser can't prepare images. Try a smaller photo.");
-      ctx.imageSmoothingQuality = "high";
-      ctx.clearRect(0, 0, outW, outH);
-      ctx.drawImage(decoded.source, sx, sy, sw, sh, 0, 0, outW, outH);
-
-      let blob = await toBlob(canvas, "image/webp", 0.82);
-      let ext = "webp";
-      if (!blob || blob.type !== "image/webp") {
-        // No WebP encoder (older Safari): use JPEG on a white background.
-        ctx.globalCompositeOperation = "destination-over";
-        ctx.fillStyle = "#fff";
-        ctx.fillRect(0, 0, outW, outH);
-        blob = await toBlob(canvas, "image/jpeg", 0.85);
-        ext = "jpg";
-      }
-      if (blob && blob.size <= TARGET_BYTES) {
-        return new File([blob], `photo.${ext}`, { type: blob.type });
-      }
-      outW = Math.round(outW * 0.8);
-      outH = Math.round(outH * 0.8);
-    }
-    throw new Error("That photo is too large to upload. Try a smaller one.");
-  } finally {
-    decoded.close();
-  }
+  if (result.kind === "keep") return file;
+  return new File([result.blob], `photo.${result.ext}`, { type: result.blob.type });
 }
 
 export interface ImageSize {
