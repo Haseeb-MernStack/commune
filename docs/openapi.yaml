@@ -1914,6 +1914,36 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
+  /users/me/security-events:
+    get:
+      tags: [Users]
+      operationId: listMySecurityEvents
+      summary: List your security activity
+      description: |
+        Returns what happened to the signed-in person's account in the last 90 days, newest first: sign-ins, account creation, password resets, email verification and lockouts after too many wrong passwords. Only the person's own events can be read. The network is a /24 (IPv4) or /48 (IPv6), never a full address, and the device is "Browser on System". The response is never cached.
+
+        **Rate limit:** 300 requests per 10 minutes per account, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: The `nextCursor` of the previous page.
+      responses:
+        "200":
+          description: One page of security events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEventPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
   /users/me/blocks:
     get:
       tags: [Users]
@@ -4291,6 +4321,36 @@ components:
       type: array
       items:
         $ref: "#/components/schemas/BlockedUser"
+    SecurityEvent:
+      type: object
+      required: [id, type, ip, device, createdAt]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum: [account_created, sign_in, password_reset, email_verified, account_locked]
+        ip:
+          type: [string, "null"]
+          description: The network the request came from (a /24 or /48), never a full address.
+          example: 203.0.113.0/24
+        device:
+          type: string
+          example: Firefox on Windows
+        createdAt:
+          type: string
+          format: date-time
+    SecurityEventPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecurityEvent"
+        nextCursor:
+          type: [string, "null"]
+          description: The `cursor` to send for the next page, or null when there are no more.
     DataExport:
       type: object
       description: |
@@ -4350,6 +4410,10 @@ components:
             type: object
         subscription:
           type: [object, "null"]
+        securityActivity:
+          type: array
+          items:
+            type: object
         messagesSent:
           type: array
           items:

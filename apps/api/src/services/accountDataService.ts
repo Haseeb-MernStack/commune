@@ -17,6 +17,7 @@ import { PostView } from "../models/PostView.js";
 import { Purchase } from "../models/Purchase.js";
 import { PushSubscription } from "../models/PushSubscription.js";
 import { RefreshToken } from "../models/RefreshToken.js";
+import { SecurityEvent } from "../models/SecurityEvent.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
 import { invalidateAccount } from "./accountCache.js";
@@ -50,36 +51,48 @@ export async function buildDataExport(userId: string) {
     .lean()) as unknown as Row | null;
   if (!user) throw notFound("User not found");
 
-  const [posts, comments, likes, following, memberships, purchases, subscription, conversations] =
-    await Promise.all([
-      Post.find({ author: uid })
-        .sort({ _id: -1 })
-        .limit(EXPORT_LIMIT)
-        .populate("community", "slug")
-        .lean() as unknown as Promise<Row[]>,
-      Comment.find({ author: uid })
-        .sort({ _id: -1 })
-        .limit(EXPORT_LIMIT)
-        .lean() as unknown as Promise<Row[]>,
-      Like.find({ user: uid }).sort({ _id: -1 }).limit(EXPORT_LIMIT).lean() as unknown as Promise<
-        Row[]
-      >,
-      Follow.find({ follower: uid })
-        .limit(EXPORT_LIMIT)
-        .populate("following", "username")
-        .lean() as unknown as Promise<Row[]>,
-      Membership.find({ user: uid })
-        .populate("community", "slug name")
-        .lean() as unknown as Promise<Row[]>,
-      Purchase.find({ user: uid })
-        .sort({ _id: -1 })
-        .limit(EXPORT_LIMIT)
-        .lean() as unknown as Promise<Row[]>,
-      Subscription.findOne({ user: uid }).lean() as unknown as Promise<Row | null>,
-      Conversation.find({ participants: uid }).select("participants").lean() as unknown as Promise<
-        Row[]
-      >,
-    ]);
+  const [
+    posts,
+    comments,
+    likes,
+    following,
+    memberships,
+    purchases,
+    subscription,
+    conversations,
+    securityEvents,
+  ] = await Promise.all([
+    Post.find({ author: uid })
+      .sort({ _id: -1 })
+      .limit(EXPORT_LIMIT)
+      .populate("community", "slug")
+      .lean() as unknown as Promise<Row[]>,
+    Comment.find({ author: uid })
+      .sort({ _id: -1 })
+      .limit(EXPORT_LIMIT)
+      .lean() as unknown as Promise<Row[]>,
+    Like.find({ user: uid }).sort({ _id: -1 }).limit(EXPORT_LIMIT).lean() as unknown as Promise<
+      Row[]
+    >,
+    Follow.find({ follower: uid })
+      .limit(EXPORT_LIMIT)
+      .populate("following", "username")
+      .lean() as unknown as Promise<Row[]>,
+    Membership.find({ user: uid }).populate("community", "slug name").lean() as unknown as Promise<
+      Row[]
+    >,
+    Purchase.find({ user: uid }).sort({ _id: -1 }).limit(EXPORT_LIMIT).lean() as unknown as Promise<
+      Row[]
+    >,
+    Subscription.findOne({ user: uid }).lean() as unknown as Promise<Row | null>,
+    Conversation.find({ participants: uid }).select("participants").lean() as unknown as Promise<
+      Row[]
+    >,
+    SecurityEvent.find({ user: uid })
+      .sort({ _id: -1 })
+      .limit(EXPORT_LIMIT)
+      .lean() as unknown as Promise<Row[]>,
+  ]);
 
   // Messages the person wrote, with the other person's username so the thread makes sense.
   const messages = (await Message.find({ sender: uid })
@@ -150,6 +163,12 @@ export async function buildDataExport(userId: string) {
           endsAt: iso(subscription.endsAt as Date | null),
         }
       : null,
+    securityActivity: securityEvents.map((e) => ({
+      type: e.type,
+      network: e.ip ?? null,
+      device: e.device ?? null,
+      at: iso(e.createdAt),
+    })),
     messagesSent: messages.map((m) => ({
       to: nameOf.get(peerOf.get(String(m.conversation)) ?? "") ?? null,
       text: m.text,
@@ -267,6 +286,7 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
     PushSubscription.deleteMany({ user: uid }),
     RefreshToken.deleteMany({ user: uid }),
     AuthToken.deleteMany({ user: uid }),
+    SecurityEvent.deleteMany({ user: uid }),
   ]);
   await deleteUploadIfUnused(user.avatarUrl as string | null | undefined);
 

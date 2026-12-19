@@ -115,6 +115,7 @@ primary fails over at that moment.
 | Post view record (`PostView` upsert in `trackView`) | One view may be counted again later. |
 | Quota log insert (`consumeQuota`) | One use is not counted, which can only let one extra request through, never refuse a wrong one. |
 | Slow interaction report | A sampled diagnostic. |
+| Security activity line (`recordSecurityEvent`) | One line missing from a list that is only there to be recognised by the owner. |
 | Error report repeat count (`recordError`) | A best-effort counter; the first report of an error and its alert mail use the default. |
 
 Everything else keeps the default. Do not add a write to this list because it is slow;
@@ -123,7 +124,7 @@ add it only if losing it would never be noticed. `tests/lightWrite.test.ts` fail
 
 ## Retention
 
-Six collections expire on their own, through a TTL index. MongoDB removes
+Seven collections expire on their own, through a TTL index. MongoDB removes
 the row once the date in the index has passed; the API never deletes these
 rows itself.
 
@@ -135,6 +136,7 @@ rows itself.
 | Notification | `createdAt`, `expireAfterSeconds: 180 days` | 180 days after it was created |
 | PostView | `createdAt`, 90 days | 90 days after it was created |
 | QuotaLog | `createdAt`, `expireAfterSeconds: 26 hours` | 26 hours after it was created |
+| SecurityEvent | `createdAt`, 90 days | 90 days after it was created |
 
 Everything else has no TTL. Rows that belong to an account are removed when
 the account is deleted, and rows that belong to a post are removed when the
@@ -147,7 +149,7 @@ Deleting an account is handled by `deleteAccount` in
 `apps/api/src/services/accountDataService.ts`. The export a user can download
 first (`GET /api/users/me/export`) is built by `exportAccountData` in the same
 file, and covers the account's posts, comments, likes, follows, communities,
-purchases, subscription and messages.
+purchases, subscription, messages and security activity.
 
 Before anything is removed, deletion is refused when the account is an admin,
 when the typed confirmation does not match the username, or when the password
@@ -161,7 +163,7 @@ What deletion removes:
   [Deleting a post](#deleting-a-post)). Posts other people have paid for are
   kept, without the author's name, so buyers keep what they bought.
 - Comments, likes, bookmarks, follows (both directions), blocks (both
-  directions), memberships, notifications (sent and received) and post views.
+  directions), memberships, notifications (sent and received), post views and security activity.
 - Communities the account owns are handed on first (`settleOwnedCommunities` in
   `services/communityOwnership.ts`): the oldest remaining member who is not
   suspended becomes the owner. When nobody else is a member, the community is
@@ -465,6 +467,23 @@ checkout.
   reports about a post.
 - **Growth:** At most one row per person per post.
 - **Retention:** No TTL.
+
+## SecurityEvent
+
+One line of a person's security activity: something that happened to the account that the
+owner may want to recognise. Shown to the owner in Settings, and only to them.
+
+- **Fields:** `user`; `type` (`account_created`, `sign_in`, `password_reset`,
+  `email_verified` or `account_locked`); `ip`; `device`; `createdAt`.
+- **What is kept:** `ip` is the network, never the address: a /24 for IPv4 and a /48 for
+  IPv6 (`203.0.113.0/24`). `device` is "Browser on System" (`Firefox on Windows`), not the raw
+  user agent. No tokens, passwords, session ids or full addresses are stored.
+- **Written by:** `recordSecurityEvent` in `services/securityEvents.ts`, one line per call
+  site. It never throws, so a failed write cannot stop a sign-in. It uses the lighter write
+  concern (see [Writes that may be lost](#writes-that-may-be-lost)).
+- **Indexes:** `{ user, _id: -1 }` for the list; `createdAt` with a 90 day TTL.
+- **Growth:** One row per event, gone after 90 days.
+- **Retention:** 90 days, included in the data export and deleted with the account.
 
 ## Subscription
 

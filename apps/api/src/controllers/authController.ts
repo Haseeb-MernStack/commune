@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import * as authService from "../services/authService.js";
+import { clientContext } from "../utils/clientInfo.js";
 import { REFRESH_COOKIE } from "../services/authService.js";
 
 /**
@@ -12,7 +13,7 @@ import { REFRESH_COOKIE } from "../services/authService.js";
  * @throws 429 when the auth rate limit is reached (20 attempts per 15 minutes)
  */
 export async function register(req: Request, res: Response) {
-  res.status(201).json(await authService.register(req.body, res, req.ip));
+  res.status(201).json(await authService.register(req.body, res, req.ip, clientContext(req)));
 }
 
 /**
@@ -26,7 +27,7 @@ export async function register(req: Request, res: Response) {
  * @throws 429 when the auth rate limit is reached (20 attempts per 15 minutes)
  */
 export async function login(req: Request, res: Response) {
-  res.json(await authService.login(req.body, res));
+  res.json(await authService.login(req.body, res, clientContext(req)));
 }
 
 /**
@@ -68,5 +69,5 @@ export async function logout(req: Request, res: Response) {
  * @throws 503 "Google sign-in is not set up" when `GOOGLE_CLIENT_ID` is not configured
  */
 export async function google(req: Request, res: Response) {
-  res.json(await authService.loginWithGoogle(req.body.credential, res));
+  res.json(await authService.loginWithGoogle(req.body.credential, res, clientContext(req)));
 }
