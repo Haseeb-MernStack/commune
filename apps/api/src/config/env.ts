@@ -1,6 +1,7 @@
 import path from "node:path";
 import dotenv from "dotenv";
 import { z } from "zod";
+import { emailRequirementProblems } from "./emailRequirements.js";
 
 // Load the repo-root .env during local development; real env vars win in production.
 dotenv.config({ path: path.resolve(process.cwd(), "../../.env") });
@@ -114,7 +115,9 @@ const schema = z.object({
       const t = v.trim().toLowerCase();
       return t === "true" ? true : t === "false" ? false : process.env.NODE_ENV !== "production";
     }),
-  // "true" blocks posting, liking, commenting and following until the email is verified.
+  // "true" makes a confirmed email address a condition of having an account: new accounts cannot
+  // sign in until they open the link emailed to them, sessions of unconfirmed accounts end at
+  // the next refresh, and writes are refused. Needs working email (see the check below).
   REQUIRE_VERIFIED_EMAIL: z
     .enum(["true", "false"])
     .default("false")
@@ -138,6 +141,15 @@ if (!parsed.success) {
     console.error(`  ${issue.path.join(".")}: ${issue.message}`);
   }
   process.exit(1);
+}
+
+if (parsed.data.NODE_ENV === "production" && parsed.data.REQUIRE_VERIFIED_EMAIL) {
+  const problems = emailRequirementProblems(parsed.data);
+  if (problems.length > 0) {
+    console.error("REQUIRE_VERIFIED_EMAIL=true needs working email:");
+    for (const problem of problems) console.error(`  ${problem}`);
+    process.exit(1);
+  }
 }
 
 export const env = parsed.data;

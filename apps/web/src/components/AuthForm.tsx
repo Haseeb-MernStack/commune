@@ -4,7 +4,9 @@ import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { loginSchema, registerSchema } from "@commune/shared";
 import { useCapsLock } from "../hooks/useCapsLock";
 import { evaluatePasswordStrength } from "../lib/passwordStrength";
+import { ApiError } from "../lib/api";
 import { useAuth } from "../store/auth";
+import CheckEmail from "./CheckEmail";
 import GoogleButton, { GOOGLE_CLIENT_ID } from "./GoogleButton";
 
 /**
@@ -29,6 +31,11 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
   const [fields, setFields] = useState({ username: "", email: "", password: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Set when the address must be confirmed before the account can be used.
+  const [confirmEmail, setConfirmEmail] = useState<{
+    email: string;
+    reason: "signup" | "signin";
+  } | null>(null);
   const [showPassword, setShowPassword] = useState(false);
 
   const password = useCapsLock();
@@ -70,10 +77,21 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
     }
     setBusy(true);
     try {
-      if (mode === "login") await login(loginSchema.parse(fields));
-      else await register(registerSchema.parse(fields));
+      if (mode === "login") {
+        await login(loginSchema.parse(fields));
+      } else {
+        const result = await register(registerSchema.parse(fields));
+        if (result.status === "confirm") {
+          setConfirmEmail({ email: result.email, reason: "signup" });
+          return;
+        }
+      }
       navigate(returnTo, { replace: true });
     } catch (err) {
+      if (err instanceof ApiError && err.code === "EMAIL_NOT_VERIFIED") {
+        setConfirmEmail({ email: fields.email.trim().toLowerCase(), reason: "signin" });
+        return;
+      }
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
       setBusy(false);
@@ -92,6 +110,16 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
       setBusy(false);
     }
   };
+
+  if (confirmEmail) {
+    return (
+      <CheckEmail
+        email={confirmEmail.email}
+        reason={confirmEmail.reason}
+        onBack={() => setConfirmEmail(null)}
+      />
+    );
+  }
 
   return (
     <form className="card auth" onSubmit={(e) => void submit(e)}>

@@ -18,6 +18,7 @@ editing a model: see [Database migrations](MIGRATIONS.md).
 | ---------- | ----- | ------------- | --------- |
 | User | `models/User.ts` | Accounts | No TTL; anonymised on deletion |
 | AuthToken | `models/AuthToken.ts` | One-time email tokens | TTL on `expiresAt` |
+| PendingSignup | `models/PendingSignup.ts` | Sign-ups waiting for their email to be confirmed | TTL on `expiresAt` |
 | RefreshToken | `models/RefreshToken.ts` | Sessions | TTL on `expiresAt` |
 | Block | `models/Block.ts` | Blocks and mutes | No TTL; removed with the account |
 | Bookmark | `models/Bookmark.ts` | Saved posts | No TTL; removed with the account |
@@ -124,7 +125,7 @@ add it only if losing it would never be noticed. `tests/lightWrite.test.ts` fail
 
 ## Retention
 
-Seven collections expire on their own, through a TTL index. MongoDB removes
+Eight collections expire on their own, through a TTL index. MongoDB removes
 the row once the date in the index has passed; the API never deletes these
 rows itself.
 
@@ -132,6 +133,7 @@ rows itself.
 | ---------- | --------- | ----------- |
 | AuthToken | `expiresAt`, `expireAfterSeconds: 0` | When `expiresAt` passes |
 | RefreshToken | `expiresAt`, `expireAfterSeconds: 0` | When `expiresAt` passes |
+| PendingSignup | `expiresAt`, `expireAfterSeconds: 0` | 24 hours after the sign-up |
 | ErrorEvent | `lastSeen`, 30 days | 30 days after the error last occurred |
 | Notification | `createdAt`, `expireAfterSeconds: 180 days` | 180 days after it was created |
 | PostView | `createdAt`, 90 days | 90 days after it was created |
@@ -229,6 +231,24 @@ password.
   (`expireAfterSeconds: 0`).
 - **Growth:** Short-lived: one row per email sent.
 - **Retention:** MongoDB removes the row once `expiresAt` has passed.
+
+## PendingSignup
+
+A sign-up whose email address has not been confirmed yet. Used only when
+`REQUIRE_VERIFIED_EMAIL=true`. No `User` exists until the link is opened, so a made-up
+address, or someone else's, never holds a username or an email and never becomes an account
+nobody can reach.
+
+- **Fields:** `email` (unique, lowercase); `username`; `passwordHash` (bcrypt, never the
+  password); `tokenHash` (only the SHA-256 hash of the link token); `expiresAt`.
+- **Indexes:** `email`, unique; `tokenHash`; `expiresAt`, TTL (`expireAfterSeconds: 0`).
+- **Written by:** `register` (replaces an earlier sign-up for the same address, so the last
+  person to sign up with an address decides its password) and `requestVerification` (a new
+  link, same password). Read and deleted by `confirmSignup`, which creates the `User` with
+  `emailVerified: true`.
+- **Growth:** One row per unconfirmed sign-up, gone after 24 hours.
+- **Retention:** MongoDB removes the row once `expiresAt` has passed. Nothing links it to a user, so
+  account deletion and the data export do not involve it.
 
 ## RefreshToken
 

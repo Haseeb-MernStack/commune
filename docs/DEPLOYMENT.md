@@ -38,6 +38,24 @@ Environment variables:
 
 Optional: `RESEND_API_KEY`, `EMAIL_FROM`, `LEMONSQUEEZY_*`, `PLATFORM_FEE_PERCENT`, `PLUS_FEE_PERCENT`, `PLUS_PRICE_LABEL`, `GOOGLE_CLIENT_ID`, `CONTACT_EMAIL`, `REQUIRE_VERIFIED_EMAIL`.
 
+### Requiring confirmed emails
+
+Set `REQUIRE_VERIFIED_EMAIL=true` so that only people who own the address they gave can have an
+account. Before you turn it on:
+
+1. Create a Resend account, **verify your sending domain** there, and set `RESEND_API_KEY` and
+   `EMAIL_FROM` (for example `Commune <hello@your-domain.com>`). Resend's test sender
+   (`onboarding@resend.dev`) only delivers to your own address, so with it nobody else could finish
+   signing up. In production the API refuses to start with the flag on and either of these missing.
+2. Check `EMAIL_DAILY_LIMIT` against your Resend plan (the free plan sends 100 a day). Every sign-up
+   and every resend is one email, and when the limit is reached new sign-ups wait until the next day.
+3. Know what changes for people: a new sign-up is not an account until its link is opened (the link
+   signs them in); accounts that never confirmed can no longer sign in until they ask for a new link
+   on the sign-in screen; open sessions of unconfirmed accounts end at their next refresh. Google
+   sign-in is unaffected, because Google has already confirmed the address.
+
+To turn it off again, set the flag to `false` and redeploy. Accounts that were created stay as they are.
+
 ## 3. Web project
 
 | Setting | Value |

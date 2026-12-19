@@ -7,15 +7,22 @@ import {
   type AuthResponse,
   type LoginInput,
   type RegisterInput,
+  type VerificationRequiredResponse,
 } from "@commune/shared";
 import { env, isProd } from "../config/env.js";
+import { PendingSignup } from "../models/PendingSignup.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { User } from "../models/User.js";
 import { AppError, badRequest, conflict, forbidden, unauthorized } from "../utils/errors.js";
 import { toSelfUser } from "../utils/serializers.js";
 import { isDisposableEmail } from "./disposableEmail.js";
 import { verifyGoogleIdToken, type GoogleProfile } from "./googleAuth.js";
-import { sendVerificationEmailInBackground } from "./accountService.js";
+import { sendVerificationEmail, sendVerificationEmailInBackground } from "./accountService.js";
+import { reserveMail } from "./mailQuota.js";
+import { verifyEmailMail } from "./emailTemplates.js";
+import { sendMail } from "./mailService.js";
+import { QuotaError } from "./quota.js";
+import { logger } from "../config/logger.js";
 import { recordSecurityEvent } from "./securityEvents.js";
 import type { ClientContext } from "../utils/clientInfo.js";
 import { generateRefreshToken, hashToken, signAccessToken } from "../utils/tokens.js";
@@ -64,12 +71,49 @@ async function issueSession(res: Response, user: Parameters<typeof toSelfUser>[0
   return body;
 }
 
+const SIGNUP_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Emails the confirmation link for a pending sign-up, using a fresh token. */
+async function sendSignupLink(
+  pending: { email: string; username: string },
+  ip: string | undefined,
+  passwordHash?: string,
+) {
+  // Checked first, so a refused request does not replace a link the person already has.
+  await reserveMail({ kind: "verify_email", to: pending.email, ip });
+  const { token, hash } = generateRefreshToken();
+  await PendingSignup.updateOne(
+    { email: text(pending.email) },
+    {
+      $set: {
+        username: pending.username,
+        tokenHash: hash,
+        expiresAt: new Date(Date.now() + SIGNUP_TTL_MS),
+        ...(passwordHash ? { passwordHash } : {}),
+      },
+    },
+    // A resend must not create a sign-up that has no password.
+    { upsert: Boolean(passwordHash) },
+  );
+  const link = `${env.CLIENT_ORIGIN}/verify-email?token=${token}`;
+  try {
+    await sendMail(verifyEmailMail(pending.email, pending.username, link));
+  } catch (err) {
+    logger.error({ err }, "Could not send the sign-up confirmation email");
+    throw new AppError(
+      502,
+      "We could not send the confirmation email. Please try again in a moment.",
+      "BAD_GATEWAY",
+    );
+  }
+}
+
 export async function register(
   input: RegisterInput,
   res: Response,
   ip?: string,
   client?: ClientContext,
-) {
+): Promise<AuthResponse | VerificationRequiredResponse> {
   if (isDisposableEmail(input.email)) {
     throw badRequest("Please use a permanent email address");
   }
@@ -83,6 +127,15 @@ export async function register(
   if (existing) throw conflict("Email or username is already taken", "EMAIL_TAKEN");
 
   const passwordHash = await bcrypt.hash(input.password, 12);
+
+  if (env.REQUIRE_VERIFIED_EMAIL) {
+    // Nothing becomes an account until the address is confirmed. A second sign-up with the same
+    // address replaces the first, so whoever owns the inbox and signs up last decides the
+    // password, and an earlier attempt by someone else cannot be completed by them.
+    await sendSignupLink({ email: input.email, username: input.username }, ip, passwordHash);
+    return { verificationRequired: true, email: input.email };
+  }
+
   const user = await User.create({
     username: input.username,
     email: input.email,
@@ -91,6 +144,63 @@ export async function register(
   sendVerificationEmailInBackground(user, ip);
   await recordSecurityEvent(user._id, "account_created", client);
   return issueSession(res, user);
+}
+
+/**
+ * Opens the link of a pending sign-up: creates the account with a confirmed address and signs
+ * the person in. Returns null when the token belongs to something else (an existing account that
+ * still has to confirm its address), so the caller can try that path.
+ */
+export async function confirmSignup(
+  raw: string,
+  res: Response,
+  client?: ClientContext,
+): Promise<AuthResponse | null> {
+  const pending = await PendingSignup.findOneAndDelete({ tokenHash: hashToken(raw) });
+  if (!pending) return null;
+  if (pending.expiresAt.getTime() < Date.now()) {
+    throw badRequest("This link is invalid or has expired");
+  }
+  const taken = await User.exists({
+    $or: [{ email: pending.email }, { username: pending.username }],
+  }).collation({ locale: "en", strength: 2 });
+  if (taken) {
+    throw conflict(
+      "That email or username has been taken since you signed up. Sign up again with a different username.",
+      "EMAIL_TAKEN",
+    );
+  }
+  const user = await User.create({
+    username: pending.username,
+    email: pending.email,
+    passwordHash: pending.passwordHash,
+    emailVerified: true,
+  });
+  await recordSecurityEvent(user._id, "account_created", client);
+  await recordSecurityEvent(user._id, "email_verified", client);
+  return issueSession(res, user);
+}
+
+/**
+ * Sends a new confirmation link to an address that has not confirmed yet: a pending sign-up, or
+ * an account made before confirmation was required. Answers the same for every address, so it
+ * cannot be used to find out which emails have accounts.
+ */
+export async function requestVerification(email: string, ip?: string): Promise<void> {
+  try {
+    const pending = await PendingSignup.findOne({ email: text(email) }).lean();
+    if (pending) {
+      await sendSignupLink(pending, ip);
+      return;
+    }
+    const user = await User.findOne({ email: text(email), emailVerified: false, banned: false })
+      .select("email username")
+      .lean();
+    if (user) await sendVerificationEmail(user, ip);
+  } catch (err) {
+    if (err instanceof QuotaError) logger.warn({ ip }, "Verification email skipped: limit reached");
+    else logger.error({ err }, "Could not send a new verification link");
+  }
 }
 
 const MAX_FAILED_LOGINS = 8;
@@ -130,6 +240,14 @@ export async function login(input: LoginInput, res: Response, client?: ClientCon
   }
   // Checked after the password so the message can't be used to discover which emails exist.
   if (user.banned) throw forbidden("This account has been suspended");
+  if (env.REQUIRE_VERIFIED_EMAIL && !user.emailVerified) {
+    // The password was right, so this reveals nothing to someone who does not own the account.
+    throw new AppError(
+      403,
+      "Confirm your email address to sign in. Check your inbox, or ask for a new link.",
+      "EMAIL_NOT_VERIFIED",
+    );
+  }
   await recordSecurityEvent(user._id, "sign_in", client);
   return issueSession(res, user);
 }
@@ -143,7 +261,7 @@ export async function refresh(presented: string | undefined, res: Response) {
     throw unauthorized("Session expired");
   }
   const user = await User.findById(record.user);
-  if (!user || user.banned) {
+  if (!user || user.banned || (env.REQUIRE_VERIFIED_EMAIL && !user.emailVerified)) {
     clearRefreshCookie(res);
     throw unauthorized("Session expired");
   }
