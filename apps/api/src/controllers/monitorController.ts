@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import mongoose from "mongoose";
+import mongoose, { type InsertManyOptions } from "mongoose";
 import type {
   ClientErrorInput,
   ErrorEventDTO,
@@ -136,7 +136,7 @@ export async function reportSlowInteraction(req: Request, res: Response) {
   // A sampled diagnostic: losing one is harmless, so a lighter write (docs/DATABASE.md).
   await SlowInteraction.insertMany(
     [{ route: body.route, target: body.target, duration: body.duration, scripts: body.scripts }],
-    lightWrite(),
+    lightWrite<InsertManyOptions>(),
   );
   res.status(204).end();
 }
