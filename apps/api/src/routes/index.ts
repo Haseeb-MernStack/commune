@@ -25,6 +25,7 @@ import {
   googleLoginSchema,
   loginSchema,
   paginationSchema,
+  securityEventsQuerySchema,
   registerSchema,
   deleteAccountSchema,
   reportQuerySchema,
@@ -245,6 +246,12 @@ router.patch(
   asyncHandler(users.updateMe),
 );
 router.get("/users/me/export", requireAuth, dataLimiter, asyncHandler(data.exportMyData));
+router.get(
+  "/users/me/security-events",
+  requireAuth,
+  validate(securityEventsQuerySchema, "query"),
+  asyncHandler(data.listMySecurityEvents),
+);
 router.delete(
   "/users/me",
   requireAuth,

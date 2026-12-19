@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import AccountData from "../components/AccountData";
+import SecurityActivity from "../components/SecurityActivity";
 import PrivacySettings from "../components/PrivacySettings";
 import BlockedUsers from "../components/BlockedUsers";
 import AccentSettings from "../components/AccentSettings";
@@ -19,6 +20,7 @@ export default function SettingsPage() {
       <TextSizeSettings />
       <BlockedUsers />
       <PrivacySettings />
+      <SecurityActivity />
       <AccountData />
     </>
   );

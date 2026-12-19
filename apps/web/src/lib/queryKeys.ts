@@ -64,6 +64,7 @@ export const queryKeys = {
   publicPosts: () => ["public", "posts"] as const,
   publicTrending: () => ["public", "posts", "trending"] as const,
   billing: () => ["billing"] as const,
+  securityEvents: () => ["security-events"] as const,
   insights: () => ["insights"] as const,
   earnings: () => ["earnings"] as const,
   blocks: () => ["blocks"] as const,

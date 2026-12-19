@@ -1,6 +1,7 @@
 import type { Request, Response } from "express";
 import * as accountService from "../services/accountService.js";
 import { User } from "../models/User.js";
+import { clientContext } from "../utils/clientInfo.js";
 import { forbidden, notFound } from "../utils/errors.js";
 
 export async function forgotPassword(req: Request, res: Response) {
@@ -11,12 +12,12 @@ export async function forgotPassword(req: Request, res: Response) {
 
 export async function resetPassword(req: Request, res: Response) {
   const { token, password } = req.body as { token: string; password: string };
-  await accountService.resetPassword(token, password);
+  await accountService.resetPassword(token, password, clientContext(req));
   res.status(204).end();
 }
 
 export async function verifyEmail(req: Request, res: Response) {
-  await accountService.verifyEmail((req.body as { token: string }).token);
+  await accountService.verifyEmail((req.body as { token: string }).token, clientContext(req));
   res.status(204).end();
 }
 

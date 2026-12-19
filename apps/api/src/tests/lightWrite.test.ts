@@ -45,6 +45,7 @@ describe("lightWrite", () => {
       "controllers/postController.ts",
       "services/errorTracker.ts",
       "services/quota.ts",
+      "services/securityEvents.ts",
     ]);
   });
 
@@ -55,5 +56,6 @@ describe("lightWrite", () => {
     expect(count("controllers/postController.ts")).toBe(1);
     expect(count("controllers/monitorController.ts")).toBe(1);
     expect(count("services/errorTracker.ts")).toBe(1);
+    expect(count("services/securityEvents.ts")).toBe(1);
   });
 });

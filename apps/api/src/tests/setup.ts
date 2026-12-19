@@ -46,6 +46,11 @@ beforeEach(async () => {
   vi.spyOn(QuotaLog, "countDocuments").mockResolvedValue(0 as never);
   vi.spyOn(QuotaLog, "deleteMany").mockResolvedValue({} as never);
 
+  // The security activity list is written to MongoDB; with no database, writes are accepted and
+  // dropped. securityEvents.test.ts replaces this to look at what is written.
+  const { SecurityEvent } = await import("../models/SecurityEvent.js");
+  vi.spyOn(SecurityEvent, "insertMany").mockResolvedValue([] as never);
+
   // Nobody has muted or blocked anyone, unless a test says otherwise.
   const { Block } = await import("../models/Block.js");
   const none = () => {

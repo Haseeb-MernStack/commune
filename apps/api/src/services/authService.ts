@@ -16,6 +16,8 @@ import { toSelfUser } from "../utils/serializers.js";
 import { isDisposableEmail } from "./disposableEmail.js";
 import { verifyGoogleIdToken, type GoogleProfile } from "./googleAuth.js";
 import { sendVerificationEmailInBackground } from "./accountService.js";
+import { recordSecurityEvent } from "./securityEvents.js";
+import type { ClientContext } from "../utils/clientInfo.js";
 import { generateRefreshToken, hashToken, signAccessToken } from "../utils/tokens.js";
 
 export const REFRESH_COOKIE = "commune_rt";
@@ -52,7 +54,12 @@ async function issueSession(res: Response, user: Parameters<typeof toSelfUser>[0
   return body;
 }
 
-export async function register(input: RegisterInput, res: Response, ip?: string) {
+export async function register(
+  input: RegisterInput,
+  res: Response,
+  ip?: string,
+  client?: ClientContext,
+) {
   if (isDisposableEmail(input.email)) {
     throw badRequest("Please use a permanent email address");
   }
@@ -72,6 +79,7 @@ export async function register(input: RegisterInput, res: Response, ip?: string)
     passwordHash,
   });
   sendVerificationEmailInBackground(user, ip);
+  await recordSecurityEvent(user._id, "account_created", client);
   return issueSession(res, user);
 }
 
@@ -79,7 +87,7 @@ const MAX_FAILED_LOGINS = 8;
 const LOCK_MS = 15 * 60 * 1000;
 
 /** Counts a wrong password in the database (works across serverless instances) and locks after too many. */
-async function recordFailedLogin(userId: unknown) {
+async function recordFailedLogin(userId: unknown, client?: ClientContext) {
   const updated = await User.findOneAndUpdate(
     { _id: userId },
     { $inc: { failedLogins: 1 } },
@@ -90,10 +98,11 @@ async function recordFailedLogin(userId: unknown) {
       { _id: userId },
       { $set: { failedLogins: 0, lockUntil: new Date(Date.now() + LOCK_MS) } },
     );
+    await recordSecurityEvent(userId, "account_locked", client);
   }
 }
 
-export async function login(input: LoginInput, res: Response) {
+export async function login(input: LoginInput, res: Response, client?: ClientContext) {
   const user = await User.findOne({ email: input.email }).select(
     "+passwordHash +failedLogins +lockUntil",
   );
@@ -101,7 +110,7 @@ export async function login(input: LoginInput, res: Response) {
   // Always compare, even for unknown or locked accounts, so timing reveals nothing.
   const ok = await bcrypt.compare(input.password, user?.passwordHash ?? DUMMY_HASH);
   if (!user || locked || !ok) {
-    if (user && !locked) await recordFailedLogin(user._id);
+    if (user && !locked) await recordFailedLogin(user._id, client);
     // The same answer in every case, so it cannot be used to find out which emails exist or
     // which accounts are locked.
     throw unauthorized("Invalid email or password");
@@ -111,6 +120,7 @@ export async function login(input: LoginInput, res: Response) {
   }
   // Checked after the password so the message can't be used to discover which emails exist.
   if (user.banned) throw forbidden("This account has been suspended");
+  await recordSecurityEvent(user._id, "sign_in", client);
   return issueSession(res, user);
 }
 
@@ -159,11 +169,12 @@ async function uniqueUsername(profile: GoogleProfile): Promise<string> {
 }
 
 /** Sign in, or sign up, with a Google ID token. */
-export async function loginWithGoogle(credential: string, res: Response) {
+export async function loginWithGoogle(credential: string, res: Response, client?: ClientContext) {
   if (!env.GOOGLE_CLIENT_ID) throw new AppError(503, "Google sign-in is not set up");
   const google = await verifyGoogleIdToken(credential);
 
   let user = await User.findOne({ googleId: google.sub });
+  let created = false;
   if (!user) {
     const existing = await User.findOne({ email: google.email });
     if (existing) {
@@ -187,8 +198,10 @@ export async function loginWithGoogle(credential: string, res: Response) {
         googleId: google.sub,
         emailVerified: true,
       });
+      created = true;
     }
   }
   if (user.banned) throw forbidden("This account has been suspended");
+  await recordSecurityEvent(user._id, created ? "account_created" : "sign_in", client);
   return issueSession(res, user);
 }

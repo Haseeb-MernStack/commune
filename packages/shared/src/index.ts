@@ -496,6 +496,32 @@ export interface AuthResponse {
   accessToken: string;
 }
 
+/** GET /users/me/security-events */
+export const securityEventsQuerySchema = z.object({
+  cursor: z.string().max(40).optional(),
+});
+
+/** Things recorded in a person's security activity list. */
+export const SECURITY_EVENT_TYPES = [
+  "account_created",
+  "sign_in",
+  "password_reset",
+  "email_verified",
+  "account_locked",
+] as const;
+export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
+
+/** One line of the security activity list. Only the owner can read their own. */
+export interface SecurityEventDTO {
+  id: string;
+  type: SecurityEventType;
+  /** A /24 (IPv4) or /48 (IPv6) network, never a full address. Null when unknown. */
+  ip: string | null;
+  /** "Browser on System". */
+  device: string;
+  createdAt: string;
+}
+
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;

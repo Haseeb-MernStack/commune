@@ -73,6 +73,23 @@ The payment webhook is mounted outside this guard. It is called by the provider'
 
 The web app calls the API through the same-origin `/api` rewrite, so its requests arrive as `same-origin`. If you ever point the web app straight at an API on another site, those writes would be refused by layer 1 and the API address would need to be added to the plan first.
 
+## Security activity
+
+Every account has a list of what happened to it in the last 90 days, shown only to its owner in
+Settings: sign-ins, account creation, password resets, email verification and lockouts after
+too many wrong passwords. It addresses one threat: someone who gets into an account (a reused
+password, a stolen session) can act for a long time because the owner never sees it.
+
+- Events are written by `recordSecurityEvent` (`services/securityEvents.ts`), one line per call
+  site. It never throws, so a failed write cannot block a sign-in.
+- Only a /24 (IPv4) or /48 (IPv6) network and "Browser on System" are stored, never a full
+  address, a raw user agent, a token, a password or a session id.
+- `GET /api/users/me/security-events` takes the owner from the session. The request cannot name
+  another account.
+- Rows expire after 90 days, are part of the data export and are deleted with the account.
+- Not recorded yet, because the features do not exist: password change, email change, signing
+  out other sessions and refresh token reuse detection (#353, #356, #420).
+
 ## Account lookups and suspension timing
 
 `requireActive` (and `requirePlus`) load the signed-in account once per request and keep it on `req.account`; handlers read that instead of querying the same fields again. Between requests, each server instance remembers the result for 10 seconds (`apps/api/src/services/accountCache.ts`, at most 2,000 accounts, oldest dropped first).

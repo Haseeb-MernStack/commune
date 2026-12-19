@@ -1,4 +1,6 @@
 import bcrypt from "bcryptjs";
+import { recordSecurityEvent } from "./securityEvents.js";
+import type { ClientContext } from "../utils/clientInfo.js";
 import type { Types } from "mongoose";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
@@ -65,10 +67,11 @@ export function sendVerificationEmailInBackground(user: Recipient, ip?: string) 
   );
 }
 
-export async function verifyEmail(raw: string) {
+export async function verifyEmail(raw: string, client?: ClientContext) {
   const userId = await consumeToken(raw, "verify_email");
   await User.updateOne({ _id: userId }, { $set: { emailVerified: true } });
   invalidateAccount(userId);
+  await recordSecurityEvent(userId, "email_verified", client);
 }
 
 /** Always resolves, whether or not the email belongs to an account (no account discovery). */
@@ -89,7 +92,7 @@ export async function requestPasswordReset(email: string, ip?: string) {
   );
 }
 
-export async function resetPassword(raw: string, password: string) {
+export async function resetPassword(raw: string, password: string, client?: ClientContext) {
   const userId = await consumeToken(raw, "reset_password");
   const passwordHash = await bcrypt.hash(password, 12);
   // Receiving the email also proves the mailbox is theirs, so mark it verified.
@@ -102,4 +105,5 @@ export async function resetPassword(raw: string, password: string) {
   await RefreshToken.deleteMany({ user: userId });
   // Any other pending reset links for this account are now useless.
   await AuthToken.deleteMany({ user: userId, purpose: "reset_password" });
+  await recordSecurityEvent(userId, "password_reset", client);
 }
