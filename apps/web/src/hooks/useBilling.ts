@@ -15,7 +15,7 @@ export function useBilling(waitForActivation = false) {
   const started = useRef(Date.now());
   const query = useQuery({
     queryKey: ["billing"],
-    queryFn: () => api<BillingDTO>("/billing"),
+    queryFn: ({ signal }) => api<BillingDTO>("/billing", { signal }),
     // Check every 2s for up to a minute after paying; the webhook normally lands within seconds.
     refetchInterval: (q) =>
       waitForActivation && !q.state.data?.plus && Date.now() - started.current < ACTIVATION_WAIT_MS
@@ -59,7 +59,7 @@ export function useBillingPortal() {
 export function useInsights(enabled: boolean) {
   return useQuery({
     queryKey: ["insights"],
-    queryFn: () => api<InsightsDTO>("/insights"),
+    queryFn: ({ signal }) => api<InsightsDTO>("/insights", { signal }),
     enabled,
     staleTime: 60_000,
   });

@@ -9,8 +9,8 @@ export function useSaved() {
   return useInfiniteQuery({
     queryKey: queryKeys.feed.saved(),
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<PostDTO>>(withQuery("/posts/saved", { cursor: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<PostDTO>>(withQuery("/posts/saved", { cursor: pageParam }), { signal }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }

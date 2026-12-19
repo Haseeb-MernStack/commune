@@ -6,7 +6,7 @@ import { api } from "../lib/api";
 export function useNews(topic: NewsTopic = "top") {
   return useQuery({
     queryKey: ["news", topic],
-    queryFn: () => api<NewsItemDTO[]>(`/news?topic=${topic}`),
+    queryFn: ({ signal }) => api<NewsItemDTO[]>(`/news?topic=${topic}`, { signal }),
     staleTime: 5 * 60_000,
     refetchInterval: 5 * 60_000,
     refetchIntervalInBackground: false,

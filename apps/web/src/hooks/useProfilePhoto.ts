@@ -9,7 +9,7 @@ import { useUpdateProfile } from "./useSocial";
 export function useAvatarAllowance(enabled: boolean) {
   return useQuery({
     queryKey: ["avatar-allowance"],
-    queryFn: () => api<AvatarAllowance>("/users/me/avatar-allowance"),
+    queryFn: ({ signal }) => api<AvatarAllowance>("/users/me/avatar-allowance", { signal }),
     enabled,
     staleTime: 30_000,
   });

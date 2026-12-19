@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 export function useErrorEvents(enabled: boolean) {
   return useQuery({
     queryKey: ["admin-errors"],
-    queryFn: () => api<ErrorEventDTO[]>("/admin/errors"),
+    queryFn: ({ signal }) => api<ErrorEventDTO[]>("/admin/errors", { signal }),
     enabled,
     refetchInterval: 60_000,
   });
@@ -22,7 +22,7 @@ export function useResolveError() {
 export function useSlowInteractions(enabled: boolean) {
   return useQuery({
     queryKey: ["admin-slow-interactions"],
-    queryFn: () => api<SlowInteractionDTO[]>("/admin/slow-interactions"),
+    queryFn: ({ signal }) => api<SlowInteractionDTO[]>("/admin/slow-interactions", { signal }),
     enabled,
     staleTime: 5 * 60_000,
   });

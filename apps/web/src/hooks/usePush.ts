@@ -7,7 +7,7 @@ export function usePushStatus(enabled = true) {
   return useQuery({
     enabled,
     queryKey: ["push-status"],
-    queryFn: () => api<PushStatus>("/push/status"),
+    queryFn: ({ signal }) => api<PushStatus>("/push/status", { signal }),
     staleTime: 60_000,
   });
 }

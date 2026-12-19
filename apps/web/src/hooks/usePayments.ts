@@ -16,7 +16,7 @@ export function useCheckout() {
 export function useEarnings(enabled: boolean) {
   return useQuery({
     queryKey: ["earnings"],
-    queryFn: () => api<EarningsDTO>("/users/me/earnings"),
+    queryFn: ({ signal }) => api<EarningsDTO>("/users/me/earnings", { signal }),
     enabled,
   });
 }

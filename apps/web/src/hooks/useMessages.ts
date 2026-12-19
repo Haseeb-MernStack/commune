@@ -36,7 +36,7 @@ const threadBackoff = createPollingBackoff<ThreadPage>({
 export function useConversations(enabled = true) {
   return useQuery({
     queryKey: ["conversations"],
-    queryFn: () => api<ConversationDTO[]>("/messages"),
+    queryFn: ({ signal }) => api<ConversationDTO[]>("/messages", { signal }),
     enabled,
     // The live connection delivers changes; polling is only a safety net while it is up.
     refetchInterval: conversationsBackoff.interval,
@@ -48,7 +48,7 @@ export function useConversations(enabled = true) {
 export function useUnreadMessages(enabled: boolean) {
   return useQuery({
     queryKey: ["unread-messages"],
-    queryFn: () => api<{ count: number }>("/messages/unread-count"),
+    queryFn: ({ signal }) => api<{ count: number }>("/messages/unread-count", { signal }),
     enabled,
     refetchInterval: unreadMessagesBackoff.interval,
     refetchOnReconnect: "always",
@@ -61,8 +61,8 @@ export function useThread(id: string | undefined) {
   return useQuery({
     queryKey: ["thread", id],
     enabled: Boolean(id),
-    queryFn: async () => {
-      const page = await api<ThreadPage>(`/messages/${id}`);
+    queryFn: async ({ signal }) => {
+      const page = await api<ThreadPage>(`/messages/${id}`, { signal });
       // Opening a thread marks it read on the server, so refresh the badges when it mattered.
       if ((page.conversation?.unread ?? 0) > 0) {
         void qc.invalidateQueries({ queryKey: ["unread-messages"] });
