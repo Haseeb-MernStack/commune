@@ -223,6 +223,7 @@ describe("error scrubbing and grouping", () => {
           requestId: "valid-latest-id",
         },
       },
+      { writeConcern: { w: 1 } },
     );
     expect(createSpy).not.toHaveBeenCalled();
 

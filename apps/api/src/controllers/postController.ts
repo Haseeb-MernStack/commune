@@ -12,6 +12,7 @@ import { Post } from "../models/Post.js";
 import { notify } from "../services/notificationService.js";
 import { unlockedPostIds } from "../services/purchaseService.js";
 import { removePost } from "../services/moderationService.js";
+import { lightWrite } from "../config/lightWrite.js";
 import { PostView } from "../models/PostView.js";
 import { cache } from "../services/cache.js";
 import { User } from "../models/User.js";
@@ -463,7 +464,8 @@ export async function trackView(req: Request, res: Response) {
     const result = await PostView.updateOne(
       { post: id, viewer: req.userId, day },
       { $setOnInsert: { author: post.author, createdAt: new Date() } },
-      { upsert: true },
+      // A lost view record only means one view is counted again: lighter write (docs/DATABASE.md).
+      { upsert: true, ...lightWrite() },
     );
     if (result.upsertedCount > 0) await Post.updateOne({ _id: id }, { $inc: { viewCount: 1 } });
   }
