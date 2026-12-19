@@ -43,6 +43,8 @@ const PUBLIC_ROUTES: Record<string, string> = {
   "POST /api/auth/forgot-password": "request a reset email; the user is signed out",
   "POST /api/auth/reset-password": "proves ownership with the emailed token",
   "POST /api/auth/verify-email": "proves ownership with the emailed token",
+  "POST /api/auth/request-verification":
+    "asks for a new confirmation link before the first sign-in; answers the same for every address",
 
   // Public read-only content for the Explore page and search engines (free posts only).
   "GET /api/public/posts": "guest Explore feed",

@@ -114,7 +114,9 @@ const schema = z.object({
       const t = v.trim().toLowerCase();
       return t === "true" ? true : t === "false" ? false : process.env.NODE_ENV !== "production";
     }),
-  // "true" blocks posting, liking, commenting and following until the email is verified.
+  // "true" makes a confirmed email address a condition of having an account: new accounts cannot
+  // sign in until they open the link emailed to them, sessions of unconfirmed accounts end at
+  // the next refresh, and writes are refused. Needs working email (see the check below).
   REQUIRE_VERIFIED_EMAIL: z
     .enum(["true", "false"])
     .default("false")
@@ -138,6 +140,23 @@ if (!parsed.success) {
     console.error(`  ${issue.path.join(".")}: ${issue.message}`);
   }
   process.exit(1);
+}
+
+// Requiring confirmed emails without a way to send them would lock everyone out. In production
+// that is refused at startup, with the reason, instead of failing quietly for each new person.
+if (parsed.data.NODE_ENV === "production" && parsed.data.REQUIRE_VERIFIED_EMAIL) {
+  const problems: string[] = [];
+  if (!parsed.data.RESEND_API_KEY) problems.push("RESEND_API_KEY is not set");
+  if (parsed.data.EMAIL_FROM.includes("resend.dev")) {
+    problems.push(
+      "EMAIL_FROM is still Resend's test sender, which only delivers to your own address",
+    );
+  }
+  if (problems.length > 0) {
+    console.error("REQUIRE_VERIFIED_EMAIL=true needs working email:");
+    for (const p of problems) console.error(`  ${p}`);
+    process.exit(1);
+  }
 }
 
 export const env = parsed.data;
