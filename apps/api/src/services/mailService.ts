@@ -21,7 +21,9 @@ export async function sendMail(mail: Mail): Promise<void> {
         "Email not sent: RESEND_API_KEY is not set",
       );
     } else {
-      logger.info(`\n--- EMAIL to ${mail.to} ---\n${mail.subject}\n\n${mail.text}\n---`);
+      // The address comes from a form: no line breaks, so it cannot fake extra log lines.
+      const to = mail.to.replace(/[\r\n]+/g, " ");
+      logger.info(`\n--- EMAIL to ${to} ---\n${mail.subject}\n\n${mail.text}\n---`);
     }
     return;
   }

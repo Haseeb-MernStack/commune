@@ -50,6 +50,10 @@ beforeEach(async () => {
   // dropped. securityEvents.test.ts replaces this to look at what is written.
   const { SecurityEvent } = await import("../models/SecurityEvent.js");
   vi.spyOn(SecurityEvent, "insertMany").mockResolvedValue([] as never);
+  // No pending sign-up exists unless a test creates one, so opening a link falls through to the
+  // older account path.
+  const { PendingSignup } = await import("../models/PendingSignup.js");
+  vi.spyOn(PendingSignup, "findOneAndDelete").mockResolvedValue(null as never);
 
   // Nobody has muted or blocked anyone, unless a test says otherwise.
   const { Block } = await import("../models/Block.js");

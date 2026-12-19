@@ -17,9 +17,12 @@ describe("CheckEmail", () => {
     render(<CheckEmail email="sam@example.com" reason="signup" onBack={() => undefined} />);
     const button = screen.getByRole("button", { name: new RegExp(`in ${RESEND_WAIT}s`) });
     expect(button).toBeDisabled();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(RESEND_WAIT * 1000);
-    });
+    // One second at a time: each tick schedules the next one after React has rendered.
+    for (let i = 0; i < RESEND_WAIT; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+    }
     expect(screen.getByRole("button", { name: "Send a new link" })).toBeEnabled();
   });
 

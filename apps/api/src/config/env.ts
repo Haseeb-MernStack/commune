@@ -1,6 +1,7 @@
 import path from "node:path";
 import dotenv from "dotenv";
 import { z } from "zod";
+import { emailRequirementProblems } from "./emailRequirements.js";
 
 // Load the repo-root .env during local development; real env vars win in production.
 dotenv.config({ path: path.resolve(process.cwd(), "../../.env") });
@@ -142,19 +143,11 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-// Requiring confirmed emails without a way to send them would lock everyone out. In production
-// that is refused at startup, with the reason, instead of failing quietly for each new person.
 if (parsed.data.NODE_ENV === "production" && parsed.data.REQUIRE_VERIFIED_EMAIL) {
-  const problems: string[] = [];
-  if (!parsed.data.RESEND_API_KEY) problems.push("RESEND_API_KEY is not set");
-  if (parsed.data.EMAIL_FROM.includes("resend.dev")) {
-    problems.push(
-      "EMAIL_FROM is still Resend's test sender, which only delivers to your own address",
-    );
-  }
+  const problems = emailRequirementProblems(parsed.data);
   if (problems.length > 0) {
     console.error("REQUIRE_VERIFIED_EMAIL=true needs working email:");
-    for (const p of problems) console.error(`  ${p}`);
+    for (const problem of problems) console.error(`  ${problem}`);
     process.exit(1);
   }
 }

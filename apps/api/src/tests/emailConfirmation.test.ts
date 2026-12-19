@@ -8,6 +8,7 @@ vi.mock("../services/mailService.js", () => ({ sendMail: vi.fn().mockResolvedVal
 vi.mock("../services/mailQuota.js", () => ({ reserveMail: vi.fn().mockResolvedValue(undefined) }));
 
 import { createApp } from "../app.js";
+import { emailRequirementProblems } from "../config/emailRequirements.js";
 import { env } from "../config/env.js";
 import { AuthToken } from "../models/AuthToken.js";
 import { PendingSignup } from "../models/PendingSignup.js";
@@ -314,39 +315,35 @@ describe("POST /api/auth/request-verification", () => {
   });
 });
 
-describe("starting in production", () => {
-  async function start(vars: Record<string, string>) {
-    const saved = { ...process.env };
-    Object.assign(process.env, {
-      NODE_ENV: "production",
-      REQUIRE_VERIFIED_EMAIL: "true",
-      ...vars,
-    });
-    const exit = vi.spyOn(process, "exit").mockImplementation((() => {
-      throw new Error("exit");
-    }) as never);
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    vi.resetModules();
-    try {
-      await import("../config/env.js");
-      return { exited: false, log: "" };
-    } catch {
-      return { exited: exit.mock.calls.length > 0, log: log.mock.calls.flat().join("\n") };
-    } finally {
-      process.env = saved;
-      vi.resetModules();
-    }
-  }
-
-  it("refuses to start without a mail key", async () => {
-    const out = await start({ RESEND_API_KEY: "", EMAIL_FROM: "Commune <hi@example.com>" });
-    expect(out.exited).toBe(true);
-    expect(out.log).toContain("RESEND_API_KEY");
+describe("starting in production with confirmed emails required", () => {
+  it("is fine with a mail key and a sender on your own domain", () => {
+    expect(
+      emailRequirementProblems({
+        RESEND_API_KEY: "re_key",
+        EMAIL_FROM: "Commune <hi@example.com>",
+      }),
+    ).toEqual([]);
   });
 
-  it("refuses to start with Resend's test sender", async () => {
-    const out = await start({ RESEND_API_KEY: "re_key", EMAIL_FROM: "" });
-    expect(out.exited).toBe(true);
-    expect(out.log).toContain("test sender");
+  it("names a missing mail key", () => {
+    expect(
+      emailRequirementProblems({ RESEND_API_KEY: "", EMAIL_FROM: "Commune <hi@example.com>" }),
+    ).toEqual(["RESEND_API_KEY is not set"]);
+    expect(emailRequirementProblems({ EMAIL_FROM: "Commune <hi@example.com>" })).toHaveLength(1);
+  });
+
+  it("names Resend's test sender, which only delivers to your own address", () => {
+    const problems = emailRequirementProblems({
+      RESEND_API_KEY: "re_key",
+      EMAIL_FROM: "Commune <onboarding@resend.dev>",
+    });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("test sender");
+  });
+
+  it("reports both at once", () => {
+    expect(
+      emailRequirementProblems({ EMAIL_FROM: "Commune <onboarding@resend.dev>" }),
+    ).toHaveLength(2);
   });
 });

@@ -83,7 +83,7 @@ async function sendSignupLink(
   await reserveMail({ kind: "verify_email", to: pending.email, ip });
   const { token, hash } = generateRefreshToken();
   await PendingSignup.updateOne(
-    { email: pending.email },
+    { email: text(pending.email) },
     {
       $set: {
         username: pending.username,
@@ -188,7 +188,7 @@ export async function confirmSignup(
  */
 export async function requestVerification(email: string, ip?: string): Promise<void> {
   try {
-    const pending = await PendingSignup.findOne({ email }).lean();
+    const pending = await PendingSignup.findOne({ email: text(email) }).lean();
     if (pending) {
       await sendSignupLink(pending, ip);
       return;
