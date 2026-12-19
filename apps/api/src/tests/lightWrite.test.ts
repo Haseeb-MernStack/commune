@@ -8,6 +8,9 @@ import { consumeQuota } from "../services/quota.js";
 
 afterEach(() => vi.restoreAllMocks());
 
+/** A call, with or without a type argument: lightWrite() or lightWrite<T>(). */
+const USE = /lightWrite(<[^>]*>)?\(/;
+const USE_ALL = /lightWrite(<[^>]*>)?\(/g;
 const SRC = fileURLToPath(new URL("..", import.meta.url));
 
 function sourceFiles(dir: string): string[] {
@@ -33,7 +36,7 @@ describe("lightWrite", () => {
   it("is used only by the writes listed in docs/DATABASE.md", () => {
     const users = sourceFiles(SRC)
       .filter((f) => !f.endsWith("config/lightWrite.ts"))
-      .filter((f) => readFileSync(f, "utf8").includes("lightWrite("))
+      .filter((f) => readFileSync(f, "utf8").match(USE))
       .map((f) => relative(SRC, f).split("\\").join("/"))
       .sort();
     // Payments, accounts, posts, messages and moderation are deliberately absent from this list.
@@ -47,7 +50,7 @@ describe("lightWrite", () => {
 
   it("is used once in each listed file, so no other write in it is lightened", () => {
     const count = (file: string) =>
-      (readFileSync(join(SRC, file), "utf8").match(/lightWrite\(/g) ?? []).length;
+      (readFileSync(join(SRC, file), "utf8").match(USE_ALL) ?? []).length;
     expect(count("services/quota.ts")).toBe(1);
     expect(count("controllers/postController.ts")).toBe(1);
     expect(count("controllers/monitorController.ts")).toBe(1);
