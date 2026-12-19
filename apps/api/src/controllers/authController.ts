@@ -4,35 +4,16 @@ import { clientContext } from "../utils/clientInfo.js";
 import { REFRESH_COOKIE } from "../services/authService.js";
 
 /**
- * Registers a new user account and sends a verification email. With `REQUIRE_VERIFIED_EMAIL`
- * off it also starts a session (201). With it on, no account exists until the emailed link is
- * opened, and the answer is 202 `{ verificationRequired: true, email }` with no session.
+ * Registers a new user account, sends a verification email, and starts a session.
  *
  * @route POST /api/auth/register
  * @auth public
  * @throws 400 when the body fails `registerSchema` or uses a disposable email domain
  * @throws 409 "Email or username is already taken"
- * @throws 502 when the confirmation email could not be sent (confirmation required)
  * @throws 429 when the auth rate limit is reached (20 attempts per 15 minutes)
  */
 export async function register(req: Request, res: Response) {
-  const result = await authService.register(req.body, res, req.ip, clientContext(req));
-  // 202: accepted, but nobody is signed in until the emailed link is opened.
-  res.status("verificationRequired" in result ? 202 : 201).json(result);
-}
-
-/**
- * Asks for a new confirmation link. Always answers 204, so it cannot be used to find out which
- * emails have accounts or pending sign-ups.
- *
- * @route POST /api/auth/request-verification
- * @auth public
- * @throws 400 when the body fails `requestVerificationSchema`
- * @throws 429 when the email rate limit is reached (5 per 15 minutes) or the site's email allowance is used up
- */
-export async function requestVerification(req: Request, res: Response) {
-  await authService.requestVerification((req.body as { email: string }).email, req.ip);
-  res.status(204).end();
+  res.status(201).json(await authService.register(req.body, res, req.ip, clientContext(req)));
 }
 
 /**
@@ -43,7 +24,6 @@ export async function requestVerification(req: Request, res: Response) {
  * @throws 400 when the body fails `loginSchema`
  * @throws 401 "Invalid email or password" when credentials are invalid or the account is locked
  * @throws 403 "This account has been suspended"
- * @throws 403 EMAIL_NOT_VERIFIED when confirmation is required and the address has not been confirmed
  * @throws 429 when the auth rate limit is reached (20 attempts per 15 minutes)
  */
 export async function login(req: Request, res: Response) {

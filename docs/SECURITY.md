@@ -90,28 +90,6 @@ password, a stolen session) can act for a long time because the owner never sees
 - Not recorded yet, because the features do not exist: password change, email change, signing
   out other sessions and refresh token reuse detection (#353, #356, #420).
 
-## Confirmed email addresses
-
-With `REQUIRE_VERIFIED_EMAIL=true`, an account only exists for someone who could open a link sent to
-the address they gave. This stops sign-ups with made-up addresses and with other people's addresses.
-
-- Registering creates a `PendingSignup` (password already hashed), not a `User`. Opening the link
-  creates the account with a confirmed address and signs the person in.
-- A second sign-up with the same address replaces the first. Someone cannot register a victim's
-  address, wait for the victim to confirm it and then sign in with their own password, because no
-  account exists until the link is opened and the last sign-up before then decides the password.
-  Someone who signs up with another person's address after the owner did can still take over the
-  password. The owner gets the emailed link each time, which is the signal.
-- Sign-in with a correct password for an unconfirmed account answers `403 EMAIL_NOT_VERIFIED`.
-  The password was right, so this tells nobody anything about accounts they do not own. A wrong
-  password gets the same answer as before.
-- Refreshing a session of an unconfirmed account fails, so sessions made before the flag was
-  turned on end within the access token lifetime.
-- `POST /auth/request-verification` always answers `204`. It is limited to 5 requests per 15
-  minutes per address, plus the per-address and daily email limits.
-- Google sign-in is unchanged: Google confirms the address.
-- The API will not start in production with the flag on and no working email setup.
-
 ## Account lookups and suspension timing
 
 `requireActive` (and `requirePlus`) load the signed-in account once per request and keep it on `req.account`; handlers read that instead of querying the same fields again. Between requests, each server instance remembers the result for 10 seconds (`apps/api/src/services/accountCache.ts`, at most 2,000 accounts, oldest dropped first).

@@ -67,11 +67,6 @@ export const googleLoginSchema = z.object({
   credential: z.string().min(100).max(4096),
 });
 
-/** POST /auth/request-verification: ask for a new confirmation link before signing in. */
-export const requestVerificationSchema = z.object({
-  email: z.string().trim().toLowerCase().email(),
-});
-
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().email(),
 });
@@ -324,7 +319,6 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 export type GoogleLoginInput = z.infer<typeof googleLoginSchema>;
 export type CreateCommunityInput = z.infer<typeof createCommunitySchema>;
-export type RequestVerificationInput = z.infer<typeof requestVerificationSchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
@@ -495,15 +489,6 @@ export interface CommentDTO {
   author: AuthorDTO;
   createdAt: string;
   editedAt: string | null;
-}
-
-/**
- * The answer to registering while the site requires a confirmed email address: the account
- * exists, but nobody is signed in until the link sent to `email` has been opened.
- */
-export interface VerificationRequiredResponse {
-  verificationRequired: true;
-  email: string;
 }
 
 export interface AuthResponse {
@@ -768,7 +753,6 @@ export const API_ERROR_CODES = [
   "NOT_FOUND",
   "CONFLICT",
   "EMAIL_TAKEN",
-  "EMAIL_NOT_VERIFIED",
   "PAYLOAD_TOO_LARGE",
   "RATE_LIMITED",
   "QUOTA_EXCEEDED",

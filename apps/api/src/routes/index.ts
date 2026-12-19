@@ -27,7 +27,6 @@ import {
   paginationSchema,
   securityEventsQuerySchema,
   registerSchema,
-  requestVerificationSchema,
   deleteAccountSchema,
   reportQuerySchema,
   resetPasswordSchema,
@@ -150,12 +149,6 @@ router.post(
 router.post("/auth/register", authLimiter, validate(registerSchema), asyncHandler(auth.register));
 router.post("/auth/login", authLimiter, validate(loginSchema), asyncHandler(auth.login));
 router.post("/auth/google", authLimiter, validate(googleLoginSchema), asyncHandler(auth.google));
-router.post(
-  "/auth/request-verification",
-  emailLimiter,
-  validate(requestVerificationSchema),
-  asyncHandler(auth.requestVerification),
-);
 router.post("/auth/refresh", authLimiter, asyncHandler(auth.refresh));
 router.post("/auth/logout", asyncHandler(auth.logout));
 

@@ -2,7 +2,6 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError } from "../lib/api";
 import AuthForm from "./AuthForm";
 
 const h = vi.hoisted(() => ({
@@ -197,48 +196,6 @@ describe("AuthForm in log-in mode", () => {
   });
 });
 
-describe("AuthForm when the address must be confirmed", () => {
-  it("asks the person to check their email after signing up, and stays signed out", async () => {
-    h.register.mockResolvedValue({ status: "confirm", email: "sam@example.com" });
-    const user = userEvent.setup();
-    renderForm("register", "/register");
-    await user.type(ui.username(), "sam_dev");
-    await user.type(ui.email(), "sam@example.com");
-    await user.type(ui.password(), "correct-horse");
-    await user.type(ui.confirmPassword(), "correct-horse");
-    await user.click(ui.submit("Create account"));
-    expect(await screen.findByRole("heading", { name: "Check your email" })).toBeInTheDocument();
-    expect(screen.getByText("sam@example.com")).toBeInTheDocument();
-    expect(h.navigate).not.toHaveBeenCalled();
-  });
-
-  it("explains an unconfirmed address when signing in, instead of a generic error", async () => {
-    h.login.mockRejectedValue(
-      new ApiError(403, "Confirm your email address to sign in.", "EMAIL_NOT_VERIFIED"),
-    );
-    const user = userEvent.setup();
-    renderForm("login", "/login");
-    await user.type(ui.email(), "Sam@Example.com");
-    await user.type(ui.password(), "correct-horse");
-    await user.click(ui.submit("Log in"));
-    expect(await screen.findByRole("heading", { name: "Check your email" })).toBeInTheDocument();
-    expect(screen.getByText("sam@example.com")).toBeInTheDocument();
-    expect(screen.getByText(/has not been confirmed yet/)).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
-
-  it("goes back to the form from the confirmation screen", async () => {
-    h.login.mockRejectedValue(new ApiError(403, "x", "EMAIL_NOT_VERIFIED"));
-    const user = userEvent.setup();
-    renderForm("login", "/login");
-    await user.type(ui.email(), "sam@example.com");
-    await user.type(ui.password(), "correct-horse");
-    await user.click(ui.submit("Log in"));
-    await user.click(await screen.findByRole("button", { name: "Back to sign in" }));
-    expect(ui.email()).toHaveValue("sam@example.com");
-  });
-});
-
 describe("AuthForm in register mode", () => {
   it("blocks an empty confirmation", async () => {
     const user = userEvent.setup();
@@ -345,7 +302,7 @@ describe("AuthForm in register mode", () => {
   });
 
   it("registers with the typed details and goes to the home page", async () => {
-    h.register.mockResolvedValue({ status: "signed-in" });
+    h.register.mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderForm("register", "/register");
     await user.type(ui.username(), "sam_dev");
@@ -362,7 +319,7 @@ describe("AuthForm in register mode", () => {
   });
 
   it("turns capital letters into lowercase while typing the username", async () => {
-    h.register.mockResolvedValue({ status: "signed-in" });
+    h.register.mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderForm("register", "/register");
     await user.type(ui.username(), "Sam_Dev");
@@ -375,7 +332,7 @@ describe("AuthForm in register mode", () => {
   });
 
   it("shows live password strength feedback while typing without blocking valid server passwords", async () => {
-    h.register.mockResolvedValue({ status: "signed-in" });
+    h.register.mockResolvedValue(undefined);
     const user = userEvent.setup();
     renderForm("register", "/register");
 
