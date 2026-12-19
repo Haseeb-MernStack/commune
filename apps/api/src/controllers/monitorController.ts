@@ -1,11 +1,12 @@
 import type { Request, Response } from "express";
-import mongoose from "mongoose";
+import mongoose, { type InsertManyOptions } from "mongoose";
 import type {
   ClientErrorInput,
   ErrorEventDTO,
   SlowInteractionDTO,
   SlowInteractionInput,
 } from "@commune/shared";
+import { lightWrite } from "../config/lightWrite.js";
 import { ErrorEvent } from "../models/ErrorEvent.js";
 import { SlowInteraction } from "../models/SlowInteraction.js";
 import { recordError } from "../services/errorTracker.js";
@@ -132,12 +133,11 @@ export async function resolveError(req: Request, res: Response) {
 /** A slow click, tap or key press reported by a sampled browser. Public, rate limited, no data kept about the person. */
 export async function reportSlowInteraction(req: Request, res: Response) {
   const body = req.body as SlowInteractionInput;
-  await SlowInteraction.create({
-    route: body.route,
-    target: body.target,
-    duration: body.duration,
-    scripts: body.scripts,
-  });
+  // A sampled diagnostic: losing one is harmless, so a lighter write (docs/DATABASE.md).
+  await SlowInteraction.insertMany(
+    [{ route: body.route, target: body.target, duration: body.duration, scripts: body.scripts }],
+    lightWrite<InsertManyOptions>(),
+  );
   res.status(204).end();
 }
 

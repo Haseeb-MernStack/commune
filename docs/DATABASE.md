@@ -102,6 +102,25 @@ another collection: a quota row records one use, a news row caches headlines
 for a topic, an error row groups one kind of error, and a contact row is one
 message from the contact form.
 
+## Writes that may be lost
+
+By default every write waits until most replica set members have it (`w: majority` on
+Atlas). That is right for money, accounts, posts and messages. A few writes are cheap to
+lose, so they use `lightWrite()` from `apps/api/src/config/lightWrite.ts`, which asks only the
+primary to confirm (`w: 1`). The write is faster, and the worst case is that it is lost if the
+primary fails over at that moment.
+
+| Write | Why losing it is harmless |
+| --- | --- |
+| Post view record (`PostView` upsert in `trackView`) | One view may be counted again later. |
+| Quota log insert (`consumeQuota`) | One use is not counted, which can only let one extra request through, never refuse a wrong one. |
+| Slow interaction report | A sampled diagnostic. |
+| Error report repeat count (`recordError`) | A best-effort counter; the first report of an error and its alert mail use the default. |
+
+Everything else keeps the default. Do not add a write to this list because it is slow;
+add it only if losing it would never be noticed. `tests/lightWrite.test.ts` fails when
+`lightWrite()` appears anywhere that is not listed here, so a new use is a deliberate change.
+
 ## Retention
 
 Six collections expire on their own, through a TTL index. MongoDB removes

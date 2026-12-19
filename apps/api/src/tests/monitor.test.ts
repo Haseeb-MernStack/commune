@@ -223,6 +223,7 @@ describe("error scrubbing and grouping", () => {
           requestId: "valid-latest-id",
         },
       },
+      { writeConcern: { w: 1 } },
     );
     expect(createSpy).not.toHaveBeenCalled();
 
@@ -322,10 +323,10 @@ describe("slow interaction reports", () => {
   };
 
   it("stores a valid report from anyone, with no content in the answer", async () => {
-    const create = vi.spyOn(SlowInteraction, "create").mockResolvedValue({} as never);
+    const create = vi.spyOn(SlowInteraction, "insertMany").mockResolvedValue([] as never);
     const res = await request(app).post("/api/vitals/slow-interactions").send(body);
     expect(res.status).toBe(204);
-    expect(create).toHaveBeenCalledWith(body);
+    expect(create).toHaveBeenCalledWith([body], { writeConcern: { w: 1 } });
   });
 
   it.each([
@@ -339,7 +340,7 @@ describe("slow interaction reports", () => {
     ["too many scripts", { ...body, scripts: Array.from({ length: 6 }, () => body.scripts[0]) }],
     ["a missing route", { ...body, route: "" }],
   ])("refuses %s", async (_name, payload) => {
-    const create = vi.spyOn(SlowInteraction, "create").mockResolvedValue({} as never);
+    const create = vi.spyOn(SlowInteraction, "insertMany").mockResolvedValue([] as never);
     const res = await request(app).post("/api/vitals/slow-interactions").send(payload);
     expect(res.status).toBe(400);
     expect(create).not.toHaveBeenCalled();
