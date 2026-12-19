@@ -7,8 +7,8 @@ export function usePublicPosts() {
   return useInfiniteQuery({
     queryKey: ["public", "posts"],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<PostDTO>>(withQuery("/public/posts", { cursor: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<PostDTO>>(withQuery("/public/posts", { cursor: pageParam }), { signal }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
@@ -18,8 +18,8 @@ export function useTrendingPosts(enabled = true) {
   return useInfiniteQuery({
     queryKey: ["public", "posts", "trending"],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<PostDTO>>(withQuery("/public/posts/trending", { cursor: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<PostDTO>>(withQuery("/public/posts/trending", { cursor: pageParam }), { signal }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     enabled,
   });

@@ -133,7 +133,7 @@ export function useUpdateProfile() {
 export function useNotifications() {
   return useQuery({
     queryKey: ["notifications"],
-    queryFn: () => api<NotificationDTO[]>("/notifications"),
+    queryFn: ({ signal }) => api<NotificationDTO[]>("/notifications", { signal }),
   });
 }
 
@@ -141,7 +141,7 @@ export function useNotifications() {
 export function useUnreadCount(enabled: boolean) {
   return useQuery({
     queryKey: ["unread-count"],
-    queryFn: () => api<{ count: number }>("/notifications/unread-count"),
+    queryFn: ({ signal }) => api<{ count: number }>("/notifications/unread-count", { signal }),
     enabled,
     refetchInterval: unreadCountBackoff.interval,
     refetchOnReconnect: "always",
@@ -162,7 +162,10 @@ export function useMarkAllRead() {
 
 /** The signed-in person's privacy choices (Settings). */
 export function usePrivacy() {
-  return useQuery({ queryKey: ["privacy"], queryFn: () => api<PrivacyDTO>("/users/me/privacy") });
+  return useQuery({
+    queryKey: ["privacy"],
+    queryFn: ({ signal }) => api<PrivacyDTO>("/users/me/privacy", { signal }),
+  });
 }
 
 export function useUpdatePrivacy() {

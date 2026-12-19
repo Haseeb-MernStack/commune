@@ -12,9 +12,10 @@ import { api, withQuery } from "../lib/api";
 export function useCommunities(filter: { q?: string; mine?: boolean }) {
   return useQuery({
     queryKey: ["communities", filter],
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       api<CommunityDTO[]>(
         withQuery("/communities", { q: filter.q, mine: filter.mine ? "1" : undefined }),
+        { signal },
       ),
   });
 }
@@ -22,7 +23,7 @@ export function useCommunities(filter: { q?: string; mine?: boolean }) {
 export function useCommunity(slug: string) {
   return useQuery({
     queryKey: ["community", slug],
-    queryFn: () => api<CommunityDTO>(`/communities/${slug}`),
+    queryFn: ({ signal }) => api<CommunityDTO>(`/communities/${slug}`, { signal }),
   });
 }
 
@@ -68,9 +69,10 @@ export function useCommunityMembers(slug: string) {
   return useInfiniteQuery({
     queryKey: ["community-members", slug],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
+    queryFn: ({ pageParam, signal }) =>
       api<Page<CommunityMemberDTO>>(
         withQuery(`/communities/${slug}/members`, { cursor: pageParam }),
+        { signal },
       ),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
