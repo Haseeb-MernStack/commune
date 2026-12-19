@@ -33,7 +33,7 @@ Choices made on purpose:
   turn it back on.
 
 If a required check shows *Expected, waiting for status* forever, its name does not match a job name. The names
-are the `name:` of each job in `.github/workflows` (`verify` has no `name:`, so its job id is used).
+are the `name:` of each job in `.github/workflows` (`verify` has no `name:`, so its job id is used). `verify` is a summary job: it waits for the typecheck, test and build jobs in `ci.yml`, which run side by side, and fails if any of them did. Keep its id when changing those jobs, so this rule keeps working.
 
 If the import rejects `allowed_merge_methods` (older GitHub Enterprise versions), delete that one line and set
 *Allow squash merging* only under Settings → General instead.

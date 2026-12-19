@@ -1,0 +1,23 @@
+name: Set up Node and dependencies
+description: Node 22 and the npm workspaces, restored from cache when package-lock.json has not changed.
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22
+        cache: npm
+    # npm ci deletes node_modules and reinstalls everything, about 40 s. The installed folders are
+    # keyed on the lockfile, so unchanged dependencies are restored in a few seconds instead.
+    - id: modules
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: node-modules-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+    - if: steps.modules.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm ci

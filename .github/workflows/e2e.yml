@@ -3,7 +3,13 @@ name: E2E
 on:
   push:
     branches: [main]
+  # A change to documentation or issue templates cannot affect the browser tests. These tests are
+  # not a required check, so skipping them leaves no missing status on the pull request.
   pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".github/ISSUE_TEMPLATE/**"
 
 permissions:
   contents: read
@@ -29,10 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 22
-          cache: npm
+      - uses: ./.github/actions/setup
       - name: Wait for MongoDB
         run: |
           for i in $(seq 1 30); do
@@ -40,8 +43,19 @@ jobs:
             sleep 2
           done
           echo "MongoDB did not start" && exit 1
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
+      # The browser download is cached per Playwright version. System libraries are not part of
+      # the cache, so they are installed on every run (a few seconds); the browser only on a miss.
+      - id: playwright
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - id: browsers
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - if: steps.browsers.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.browsers.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - run: npx playwright test
         env:
           CI: true
