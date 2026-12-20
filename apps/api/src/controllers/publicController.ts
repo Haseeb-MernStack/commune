@@ -2,10 +2,23 @@ import mongoose from "mongoose";
 import type { Request, Response } from "express";
 import type { Page, PostDTO } from "@commune/shared";
 import { Post } from "../models/Post.js";
+import { cache } from "../services/cache.js";
 import { badRequest } from "../utils/errors.js";
 import { setPublicCache } from "../utils/publicCache.js";
 import { toPostDTO, type PopulatedPost } from "../utils/serializers.js";
 import { TRENDING_MAX_CANDIDATES, TRENDING_WINDOW_MS, sortTrending } from "../utils/trending.js";
+
+/** Seconds the shared cache keeps the public Explore feeds between database reads. */
+const PUBLIC_FEED_CACHE_TTL_SECONDS = 60;
+const TRENDING_CACHE_KEY = "public:posts:trending";
+const cachedKeys = new Set<string>();
+
+/** Drops cached Explore responses (used between tests so mocks are not reused). */
+export async function clearPublicFeedCache(): Promise<void> {
+  const keys = [...cachedKeys];
+  cachedKeys.clear();
+  await Promise.all(keys.map((k) => cache.del(k)));
+}
 
 /**
  * Latest posts for logged-out visitors. Paid posts are excluded entirely (not even teasers),
@@ -15,20 +28,24 @@ export async function listPosts(_req: Request, res: Response) {
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
 
-  const filter = cursor ? { priceCents: null, _id: { $lt: cursor } } : { priceCents: null };
-  const rows = (await Post.find(filter)
-    .sort({ _id: -1 })
-    .limit(limit + 1)
-    .populate("author", "username avatarUrl plusUntil")
-    .populate("community", "slug name")
-    .lean()) as unknown as PopulatedPost[];
+  const key = `public:posts:latest:${cursor ?? "head"}:${limit}`;
+  cachedKeys.add(key);
+  const body = await cache.remember<Page<PostDTO>>(key, PUBLIC_FEED_CACHE_TTL_SECONDS, async () => {
+    const filter = cursor ? { priceCents: null, _id: { $lt: cursor } } : { priceCents: null };
+    const rows = (await Post.find(filter)
+      .sort({ _id: -1 })
+      .limit(limit + 1)
+      .populate("author", "username avatarUrl plusUntil")
+      .populate("community", "slug name")
+      .lean()) as unknown as PopulatedPost[];
 
-  const hasMore = rows.length > limit;
-  const posts = hasMore ? rows.slice(0, limit) : rows;
-  const body: Page<PostDTO> = {
-    items: posts.map((p) => toPostDTO(p, false, true)),
-    nextCursor: hasMore ? (posts[posts.length - 1]?._id.toString() ?? null) : null,
-  };
+    const hasMore = rows.length > limit;
+    const posts = hasMore ? rows.slice(0, limit) : rows;
+    return {
+      items: posts.map((p) => toPostDTO(p, false, true)),
+      nextCursor: hasMore ? (posts[posts.length - 1]?._id.toString() ?? null) : null,
+    };
+  });
   // Everyone gets the same answer, so the CDN may serve it for a minute and refresh in the background.
   setPublicCache(res, "public, max-age=30, s-maxage=60, stale-while-revalidate=300");
   res.json(body);
@@ -41,18 +58,25 @@ export async function listPosts(_req: Request, res: Response) {
  */
 export async function listTrendingPosts(_req: Request, res: Response) {
   const { limit } = (res.locals as { query: { limit: number } }).query;
-  const now = new Date();
-  const since = new Date(now.getTime() - TRENDING_WINDOW_MS);
-  const rows = (await Post.find({ priceCents: null, createdAt: { $gte: since } })
-    .sort({ createdAt: -1 })
-    .limit(TRENDING_MAX_CANDIDATES)
-    .populate("author", "username avatarUrl plusUntil banned")
-    .populate("community", "slug name")
-    .lean()) as unknown as (PopulatedPost & { author?: { banned?: boolean } })[];
-  const visible = rows.filter((p) => !p.author?.banned);
-  const posts = sortTrending(visible, now).slice(0, limit);
+  cachedKeys.add(TRENDING_CACHE_KEY);
+  const ranked = await cache.remember<PostDTO[]>(
+    TRENDING_CACHE_KEY,
+    PUBLIC_FEED_CACHE_TTL_SECONDS,
+    async () => {
+      const now = new Date();
+      const since = new Date(now.getTime() - TRENDING_WINDOW_MS);
+      const rows = (await Post.find({ priceCents: null, createdAt: { $gte: since } })
+        .sort({ createdAt: -1 })
+        .limit(TRENDING_MAX_CANDIDATES)
+        .populate("author", "username avatarUrl plusUntil banned")
+        .populate("community", "slug name")
+        .lean()) as unknown as (PopulatedPost & { author?: { banned?: boolean } })[];
+      const visible = rows.filter((p) => !p.author?.banned);
+      return sortTrending(visible, now).map((p) => toPostDTO(p, false, true));
+    },
+  );
   const body: Page<PostDTO> = {
-    items: posts.map((p) => toPostDTO(p, false, true)),
+    items: ranked.slice(0, limit),
     nextCursor: null,
   };
   // Everyone gets the same answer, so the CDN may serve it for a minute.

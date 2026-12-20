@@ -37,6 +37,8 @@ process.env.UPLOAD_DIR = path.join(os.tmpdir(), "commune-test-uploads");
 // database, so by default every test gets an active regular user. A test that needs something
 // else (an admin, a suspended user) calls mockUser(...) itself, which overrides this.
 beforeEach(async () => {
+  const { clearPublicFeedCache } = await import("../controllers/publicController.js");
+  await clearPublicFeedCache();
   const { mockUser } = await import("./helpers.js");
   mockUser({ role: "user", banned: false });
   // Usage limits are counted in MongoDB; with no database, nothing is ever over the limit.

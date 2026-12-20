@@ -101,4 +101,50 @@ describe("GET /api/public/posts/trending", () => {
     expect(res.status).toBe(200);
     expect(res.body.items).toEqual([]);
   });
+
+  it("caches the ranked trending list across repeat requests and different limits within the TTL", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const find = vi
+      .spyOn(Post, "find")
+      .mockReturnValue(queryChain([row("Old hit", 10, 0, 9), row("Fresh", 0, 1, 0)]) as never);
+
+    const first = await request(app).get("/api/public/posts/trending?limit=10");
+    const second = await request(app).get("/api/public/posts/trending?limit=1");
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(first.body.items.map((p: { content: string }) => p.content)).toEqual([
+      "Fresh",
+      "Old hit",
+    ]);
+    expect(second.body.items).toEqual([first.body.items[0]]);
+    expect(second.headers["cache-control"]).toMatch(/max-age=60/);
+
+    // Once the TTL expires, the next request refreshes from the database.
+    vi.setSystemTime(new Date(now.getTime() + 61_000));
+    const afterExpiry = await request(app).get("/api/public/posts/trending?limit=10");
+    expect(afterExpiry.status).toBe(200);
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not cache a failed database query", async () => {
+    const failingChain: Record<string, unknown> = {};
+    for (const step of ["sort", "limit", "populate"]) failingChain[step] = () => failingChain;
+    failingChain.lean = () => Promise.reject(new Error("db down"));
+
+    const find = vi
+      .spyOn(Post, "find")
+      .mockReturnValueOnce(failingChain as never)
+      .mockReturnValueOnce(queryChain([row("Recovered", 5, 0, 1)]) as never);
+
+    const failed = await request(app).get("/api/public/posts/trending");
+    expect(failed.status).toBe(500);
+
+    const recovered = await request(app).get("/api/public/posts/trending");
+    expect(recovered.status).toBe(200);
+    expect(recovered.body.items.map((p: { content: string }) => p.content)).toEqual(["Recovered"]);
+    expect(find).toHaveBeenCalledTimes(2);
+  });
 });
