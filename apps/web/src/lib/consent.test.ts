@@ -9,7 +9,8 @@ import {
   useCookieSettingsOpen,
 } from './consent';
 
-type GtagWindow = Window & { gtag?: ReturnType<typeof vi.fn> };
+type Gtag = (...args: unknown[]) => void;
+type GtagWindow = Window & { gtag?: Gtag };
 
 const gtagWindow = window as GtagWindow;
 
@@ -26,11 +27,14 @@ describe('storedChoice', () => {
     expect(storedChoice()).toBeNull();
   });
 
-  it.each(['all', 'essential'] as const)('returns a stored %s choice', (choice) => {
-    localStorage.setItem(CONSENT_KEY, choice);
+  it.each(['all', 'essential'] as const)(
+    'returns a stored %s choice',
+    (choice) => {
+      localStorage.setItem(CONSENT_KEY, choice);
 
-    expect(storedChoice()).toBe(choice);
-  });
+      expect(storedChoice()).toBe(choice);
+    },
+  );
 
   it('returns null for an unrecognised stored value', () => {
     localStorage.setItem(CONSENT_KEY, 'sometimes');
@@ -50,7 +54,7 @@ describe('storedChoice', () => {
 describe('saveChoice', () => {
   beforeEach(() => {
     localStorage.clear();
-    gtagWindow.gtag = vi.fn();
+    gtagWindow.gtag = vi.fn<Gtag>();
   });
 
   afterEach(() => {
