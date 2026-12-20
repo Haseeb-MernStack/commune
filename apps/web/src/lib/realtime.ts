@@ -32,36 +32,6 @@ export const realtimeEnabled = Boolean(URL);
 const TYPING_SHOWN_MS = 4000;
 const RECONNECT_NOTICE_MS = 3000;
 
-export interface RealtimeMetrics {
-  reconnects: number;
-  recoveredReconnects: number;
-  catchUpRequests: number;
-  catchUpMessages: number;
-}
-
-const metrics: RealtimeMetrics = {
-  reconnects: 0,
-  recoveredReconnects: 0,
-  catchUpRequests: 0,
-  catchUpMessages: 0,
-};
-
-export function getRealtimeMetrics(): RealtimeMetrics {
-  return { ...metrics };
-}
-
-export function recordCatchUpMetric(messageCount: number): void {
-  metrics.catchUpRequests += 1;
-  metrics.catchUpMessages += messageCount;
-}
-
-export function resetRealtimeMetricsForTest(): void {
-  metrics.reconnects = 0;
-  metrics.recoveredReconnects = 0;
-  metrics.catchUpRequests = 0;
-  metrics.catchUpMessages = 0;
-}
-
 // ---- A tiny store so components can react to connection, typing and presence changes. ----
 interface State {
   connected: boolean;
@@ -198,8 +168,6 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
     for (const id of wanted) joinNow(id);
     sendVisibility();
     if (hasConnectedBefore) {
-      metrics.reconnects += 1;
-      if (s.recovered) metrics.recoveredReconnects += 1;
       handlers.onResync();
     }
     hasConnectedBefore = true;

@@ -1,5 +1,4 @@
 import { Schema, model } from "mongoose";
-import type { InferSchemaType } from "mongoose";
 
 const userSchema = new Schema(
   {
@@ -41,5 +40,4 @@ const userSchema = new Schema(
 // account that has not been migrated yet ("Sam") can never be duplicated by "sam".
 userSchema.index({ username: 1 }, { unique: true, collation: { locale: "en", strength: 2 } });
 
-export type UserDoc = InferSchemaType<typeof userSchema>;
 export const User = model("User", userSchema);
