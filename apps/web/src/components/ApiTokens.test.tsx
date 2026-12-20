@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,7 +57,8 @@ describe("ApiTokens", () => {
     view();
     expect(await screen.findByText("script 1")).toBeInTheDocument();
     expect(screen.getByText(/cmn_ab1x…/)).toBeInTheDocument();
-    expect(screen.getByText(/Read posts/)).toBeInTheDocument();
+    const list = screen.getByRole("list", { name: "Your access tokens" });
+    expect(within(list).getByText(/Read posts/)).toBeInTheDocument();
     expect(screen.getByText(/Last used/)).toBeInTheDocument();
   });
 
