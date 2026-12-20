@@ -136,7 +136,7 @@ describe("POST /api/auth/google: accounts", () => {
     expect(doc.googleId).toBe("google-sub-1");
     expect(doc.emailVerified).toBe(true);
     // A random, unknown password: not the email, not the Google id.
-    expect(String(doc.passwordHash)).toMatch(/^\$2[aby]\$/);
+    expect(String(doc.passwordHash)).toMatch(/^\$scrypt\$/);
   });
 
   it("does not give a new Google account a reserved username", async () => {

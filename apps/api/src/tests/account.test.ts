@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { verifyPassword } from "../utils/password.js";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -127,7 +127,7 @@ describe("POST /api/auth/reset-password", () => {
     ];
     const set = args[1].$set;
     expect(set.emailVerified).toBe(true);
-    expect(await bcrypt.compare("brand-new-pass", set.passwordHash)).toBe(true);
+    expect(await verifyPassword("brand-new-pass", set.passwordHash)).toBe(true);
     expect(sessions).toHaveBeenCalledWith({ user: USER_ID });
   });
 });
