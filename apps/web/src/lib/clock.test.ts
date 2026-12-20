@@ -1,30 +1,30 @@
-import { act, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getClockNow, subscribeClock, useNow } from './clock';
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getClockNow, subscribeClock, useNow } from "./clock";
 
-const START = new Date('2026-01-01T00:00:00.000Z').getTime();
+const START = new Date("2026-01-01T00:00:00.000Z").getTime();
 
 function setVisibility(state: DocumentVisibilityState) {
-  Object.defineProperty(document, 'visibilityState', {
+  Object.defineProperty(document, "visibilityState", {
     configurable: true,
     get: () => state,
   });
-  document.dispatchEvent(new Event('visibilitychange'));
+  document.dispatchEvent(new Event("visibilitychange"));
 }
 
-describe('clock', () => {
+describe("clock", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.setSystemTime(START);
-    setVisibility('visible');
+    setVisibility("visible");
   });
 
   afterEach(() => {
-    setVisibility('visible');
+    setVisibility("visible");
     vi.useRealTimers();
   });
 
-  it('refreshes the snapshot on subscribe and then every 15 seconds', () => {
+  it("refreshes the snapshot on subscribe and then every 15 seconds", () => {
     const listener = vi.fn();
     const unsubscribe = subscribeClock(listener);
 
@@ -43,7 +43,7 @@ describe('clock', () => {
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
-  it('notifies every subscriber and keeps ticking until the last one leaves', () => {
+  it("notifies every subscriber and keeps ticking until the last one leaves", () => {
     const first = vi.fn();
     const second = vi.fn();
     const unsubscribeFirst = subscribeClock(first);
@@ -63,16 +63,16 @@ describe('clock', () => {
     expect(second).toHaveBeenCalledTimes(2);
   });
 
-  it('pauses while the document is hidden and ticks immediately on return', () => {
+  it("pauses while the document is hidden and ticks immediately on return", () => {
     const listener = vi.fn();
     const unsubscribe = subscribeClock(listener);
 
-    setVisibility('hidden');
+    setVisibility("hidden");
     vi.advanceTimersByTime(60_000);
     expect(listener).not.toHaveBeenCalled();
     expect(getClockNow()).toBe(START);
 
-    setVisibility('visible');
+    setVisibility("visible");
     expect(listener).toHaveBeenCalledTimes(1);
     expect(getClockNow()).toBe(START + 60_000);
 
@@ -83,7 +83,7 @@ describe('clock', () => {
     unsubscribe();
   });
 
-  it('exposes the ticking snapshot through useNow', () => {
+  it("exposes the ticking snapshot through useNow", () => {
     const { result, unmount } = renderHook(() => useNow());
 
     expect(result.current).toBe(START);
