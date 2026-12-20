@@ -64,18 +64,18 @@ function view() {
 beforeEach(() => {
   state.user = { id: "me" };
   calls = [];
-  sessionStorage.clear();
 });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("SuggestedPeople", () => {
-  it("shows the people with why they are suggested", async () => {
-    suggestions = [person(1, { mutualCount: 2 }), person(2, { followsYou: true }), person(3)];
+  it("shows at most three people, with only a username and a Follow button", async () => {
+    suggestions = [person(1), person(2), person(3), person(4), person(5)];
     vi.stubGlobal("fetch", fetchStub());
     view();
     expect(await screen.findByText("@person1")).toBeInTheDocument();
-    expect(screen.getByText("Followed by 2 people you follow")).toBeInTheDocument();
-    expect(screen.getByText("Follows you")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^Follow @/ })).toHaveLength(3);
+    expect(screen.queryByText("@person4")).not.toBeInTheDocument();
+    expect(screen.queryByText("bio 1")).not.toBeInTheDocument();
   });
 
   it("removes a person once you follow them, without a reload", async () => {
@@ -88,19 +88,6 @@ describe("SuggestedPeople", () => {
     expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/users/person1/follow"))).toBe(
       true,
     );
-  });
-
-  it("dismisses a person and remembers it for the session", async () => {
-    suggestions = [person(1), person(2)];
-    vi.stubGlobal("fetch", fetchStub());
-    const first = view();
-    await userEvent.click(await screen.findByRole("button", { name: "Dismiss @person1" }));
-    expect(screen.queryByText("@person1")).not.toBeInTheDocument();
-    first.unmount();
-
-    view();
-    expect(await screen.findByText("@person2")).toBeInTheDocument();
-    expect(screen.queryByText("@person1")).not.toBeInTheDocument();
   });
 
   it("shows nothing when there is nobody to suggest", async () => {
