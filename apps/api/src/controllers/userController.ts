@@ -13,6 +13,7 @@ import { toProfileDTO, toSelfUser } from "../utils/serializers.js";
 import { sendPostPage } from "./postController.js";
 import { Block } from "../models/Block.js";
 import { assertNotBlockedBy } from "../services/blockService.js";
+import { forgetSuggestions, suggestionsFor } from "../services/suggestions.js";
 
 /** Usernames are case-insensitive, so lookups use the same collation as the unique index. */
 export async function findByUsername(raw: string | undefined) {
@@ -113,6 +114,11 @@ export async function userPosts(req: Request, res: Response) {
   await sendPostPage(req, res, { author: user._id }, user.pinnedPost ?? null);
 }
 
+/** Up to five people the viewer may want to follow. See services/suggestions.ts for the rules. */
+export async function suggestions(req: Request, res: Response) {
+  res.json({ items: await suggestionsFor(req.userId!) });
+}
+
 /** Toggles following. Returns the updated profile so the UI can refresh counts in one step. */
 export async function toggleFollow(req: Request, res: Response) {
   const user = await findByUsername(req.params.username);
@@ -130,6 +136,8 @@ export async function toggleFollow(req: Request, res: Response) {
       if ((err as { code?: number }).code !== 11000) throw err;
     }
   }
+  // The saved "Who to follow" answer no longer matches, so the next request builds a new one.
+  await forgetSuggestions(req.userId!);
   res.json(await buildProfile(user, req.userId!));
 }
 

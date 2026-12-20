@@ -41,6 +41,7 @@ export const queryKeys = {
     all: ["follows"] as const,
     list: (kind: string, username: string) => ["follows", kind, lower(username)] as const,
   },
+  suggestions: () => ["suggestions"] as const,
   notifications: () => ["notifications"] as const,
   unreadCount: () => ["unread-count"] as const,
   privacy: () => ["privacy"] as const,

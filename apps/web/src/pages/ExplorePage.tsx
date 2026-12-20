@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import Avatar from "../components/Avatar";
 import Icon from "../components/Icon";
 import PlusBadge from "../components/PlusBadge";
+import SuggestedPeople from "../components/SuggestedPeople";
 import AdSlot, { FEED_AD_SLOT } from "../components/AdSlot";
 import RelativeTime from "../components/RelativeTime";
 import { PostListSkeleton } from "../components/Skeleton";
@@ -70,6 +71,8 @@ const ExploreView = memo(function ExploreView({
           </div>
         )}
       </section>
+      {/* The right column already shows this on wide screens. */}
+      {user && <SuggestedPeople className="suggest-inline" />}
       <div className="tabs" role="tablist" aria-label="Explore posts">
         <button
           type="button"

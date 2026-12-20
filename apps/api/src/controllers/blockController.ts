@@ -4,6 +4,7 @@ import { Block } from "../models/Block.js";
 import { Follow } from "../models/Follow.js";
 import { badRequest } from "../utils/errors.js";
 import { handle } from "../utils/serializers.js";
+import { forgetSuggestions } from "../services/suggestions.js";
 import { findByUsername } from "./userController.js";
 
 /** PUT /users/:username/block  { kind: "mute" | "block" } */
@@ -23,6 +24,7 @@ export async function set(req: Request, res: Response) {
       ],
     });
   }
+  await forgetSuggestions(me);
   res.status(204).end();
 }
 
@@ -30,6 +32,7 @@ export async function set(req: Request, res: Response) {
 export async function remove(req: Request, res: Response) {
   const target = await findByUsername(req.params.username);
   await Block.deleteOne({ blocker: req.userId, blocked: target._id });
+  await forgetSuggestions(req.userId!);
   res.status(204).end();
 }
 

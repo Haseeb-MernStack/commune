@@ -431,6 +431,12 @@ export interface FollowListItemDTO extends UserSummaryDTO {
   followsYou: boolean;
 }
 
+/** A person suggested under "Who to follow". */
+export interface SuggestedPersonDTO extends FollowListItemDTO {
+  /** How many of the people the viewer follows also follow this person. */
+  mutualCount: number;
+}
+
 export interface BillingDTO {
   plus: boolean;
   /** When Plus access ends (or the next renewal grace period ends). Null if never subscribed. */

@@ -13,6 +13,7 @@ import type {
   PrivacyDTO,
   ProfileDTO,
   SelfUser,
+  SuggestedPersonDTO,
   UpdatePrivacyInput,
   UpdateProfileInput,
 } from "@commune/shared";
@@ -86,6 +87,17 @@ function flipInLists(qc: ReturnType<typeof useQueryClient>, username: string) {
   );
 }
 
+/** Up to five people to follow. The API keeps its answer for a minute, so a short stale time is enough. */
+export function useSuggestions(enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.suggestions(),
+    queryFn: ({ signal }) => api<{ items: SuggestedPersonDTO[] }>("/users/suggestions", { signal }),
+    enabled,
+    staleTime: 60_000,
+    select: (data) => data.items,
+  });
+}
+
 export function useToggleFollow(username: string) {
   const qc = useQueryClient();
   return useMutation({
@@ -104,6 +116,14 @@ export function useToggleFollow(username: string) {
     },
     onSuccess: (profile) => {
       qc.setQueryData(["profile", username.toLowerCase()], profile);
+      // Someone you now follow leaves "Who to follow" at once; the refetch below fills the gap.
+      if (profile.followedByMe) {
+        qc.setQueryData<{ items: SuggestedPersonDTO[] }>(
+          queryKeys.suggestions(),
+          (old) => old && { items: old.items.filter((p) => p.id !== profile.id) },
+        );
+      }
+      void qc.invalidateQueries({ queryKey: queryKeys.suggestions() });
       // Counts on other profiles (and on yours) changed too.
       void qc.invalidateQueries({ queryKey: ["profile"] });
       // The "Following" feed changes whenever the follow list changes.

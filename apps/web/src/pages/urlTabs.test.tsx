@@ -49,6 +49,7 @@ vi.mock("../hooks/useSearch", () => ({
   useSearchUsers: mocks.searchUsers,
   useSearchPosts: () => empty,
 }));
+vi.mock("../components/SuggestedPeople", () => ({ default: () => null }));
 vi.mock("../components/PostList", () => ({ default: () => <p>post results</p> }));
 vi.mock("../components/SearchBox", () => ({
   default: () => null,
