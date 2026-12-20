@@ -52,4 +52,32 @@ describe("GET /api/public/posts", () => {
     const res = await request(app).get("/api/public/posts?cursor=nope");
     expect(res.status).toBe(400);
   });
+
+  it("caches each page by cursor and limit within the TTL", async () => {
+    vi.useFakeTimers();
+    const t0 = new Date("2026-11-26T10:00:00Z");
+    vi.setSystemTime(t0);
+    const find = vi
+      .spyOn(Post, "find")
+      .mockReturnValue(queryChain([row("First"), row("Second")]) as never);
+
+    const first = await request(app).get("/api/public/posts?limit=10");
+    const repeat = await request(app).get("/api/public/posts?limit=10");
+    expect(first.status).toBe(200);
+    expect(repeat.status).toBe(200);
+    expect(repeat.body).toEqual(first.body);
+    expect(find).toHaveBeenCalledTimes(1);
+
+    // Different limit uses its own cache key; after TTL expires, same key reloads.
+    const otherLimit = await request(app).get("/api/public/posts?limit=1");
+    expect(otherLimit.status).toBe(200);
+    expect(otherLimit.body.items).toHaveLength(1);
+    expect(find).toHaveBeenCalledTimes(2);
+
+    vi.setSystemTime(new Date(t0.getTime() + 61_000));
+    const afterExpiry = await request(app).get("/api/public/posts?limit=10");
+    expect(afterExpiry.status).toBe(200);
+    expect(find).toHaveBeenCalledTimes(3);
+    vi.useRealTimers();
+  });
 });

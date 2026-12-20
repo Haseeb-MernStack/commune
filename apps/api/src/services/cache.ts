@@ -44,7 +44,7 @@ interface Entry {
 export function createCache(options: Options = {}): Cache {
   const { url, token } = options;
   const fetchImpl = options.fetchImpl ?? fetch;
-  const now = options.now ?? Date.now;
+  const now = options.now ?? (() => Date.now());
   // Only an HTTPS endpoint is used, so the token never travels in clear text.
   const shared = Boolean(url?.startsWith("https://") && token);
   const memory = new Map<string, Entry>();
