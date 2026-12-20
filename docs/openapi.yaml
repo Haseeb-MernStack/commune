@@ -2673,12 +2673,36 @@ paths:
         Finds posts that match the words you type, best match first. Only the public text of a post is
         searched, never paid content. Posts by people you have blocked or muted are left out.
 
+        Three optional filters narrow the results, alone or together. Any other value is a `400`.
+        Start a new search (no `cursor`) when a filter changes.
+
         **Rate limit:** 40 requests per minute per IP address, on top of the site-wide limit.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/SearchText"
         - $ref: "#/components/parameters/SearchCursor"
+        - name: hasImage
+          in: query
+          required: false
+          description: "`true` returns only posts that have an image. `false` is the same as leaving it out."
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: since
+          in: query
+          required: false
+          description: Only posts from the last day, week (7 days), month (30 days) or year (365 days). The server works out the date.
+          schema:
+            type: string
+            enum: [day, week, month, year]
+        - name: following
+          in: query
+          required: false
+          description: "`true` returns only posts by people you follow (not your own). `false` is the same as leaving it out."
+          schema:
+            type: string
+            enum: ["true", "false"]
       responses:
         "200":
           description: One page of matching posts.

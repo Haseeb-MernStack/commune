@@ -7,6 +7,8 @@
  * Keys migrated to the factory so far: feed, post and comments. The rest are listed here with the
  * exact shape the hooks use today, so the other hook families can move over one at a time.
  */
+import { NO_FILTERS, type SearchFilters } from "./searchFilters";
+
 export type FeedKind = "all" | "following";
 
 const lower = (value: string) => value.toLowerCase();
@@ -57,7 +59,8 @@ export const queryKeys = {
     members: (slug: string) => ["community-members", slug] as const,
   },
   search: {
-    posts: (q: string) => ["search", "posts", q] as const,
+    posts: (q: string, filters: SearchFilters = NO_FILTERS) =>
+      ["search", "posts", q, filters] as const,
     users: (q: string) => ["search", "users", q] as const,
   },
   news: (topic: string) => ["news", topic] as const,

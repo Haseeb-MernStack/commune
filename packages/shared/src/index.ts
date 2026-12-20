@@ -173,6 +173,19 @@ export const searchQuerySchema = z.object({
   cursor: z.string().max(200).optional(),
 });
 
+/** How far back post search can be narrowed. The API turns the word into a date, never the client. */
+export const SEARCH_SINCE = ["day", "week", "month", "year"] as const;
+export type SearchSince = (typeof SEARCH_SINCE)[number];
+
+/** GET /search/posts: the words, plus optional filters. Any other value is a 400. */
+export const searchPostsQuerySchema = searchQuerySchema.extend({
+  /** Only posts that have an image. */
+  hasImage: z.enum(["true", "false"]).optional(),
+  /** Only posts by people the signed-in person follows. */
+  following: z.enum(["true", "false"]).optional(),
+  since: z.enum(SEARCH_SINCE).optional(),
+});
+
 export const createCommentSchema = z.object({
   content: z.string().trim().min(1).max(300),
 });
