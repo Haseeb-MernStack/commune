@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import AccountData from "../components/AccountData";
+import ApiTokens from "../components/ApiTokens";
 import SecurityActivity from "../components/SecurityActivity";
 import PrivacySettings from "../components/PrivacySettings";
 import BlockedUsers from "../components/BlockedUsers";
@@ -21,6 +22,7 @@ export default function SettingsPage() {
       <BlockedUsers />
       <PrivacySettings />
       <SecurityActivity />
+      <ApiTokens />
       <AccountData />
     </>
   );

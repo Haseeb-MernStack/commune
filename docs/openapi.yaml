@@ -1944,6 +1944,115 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
+  /users/me/tokens:
+    get:
+      tags: [Users]
+      operationId: listMyTokens
+      summary: List your personal access tokens
+      description: |
+        Returns your tokens that still work (not revoked, not expired), newest first, at most five. The secret is never included. Needs a signed-in session: a personal access token cannot manage tokens.
+
+        **Rate limit:** read limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Your tokens.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiTokenList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The request was made with a personal access token, which cannot be used here.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Users]
+      operationId: createMyToken
+      summary: Create a personal access token
+      description: |
+        Creates a read-only token for scripts and tools. The answer contains the secret in `token`. **It is shown this once**: only a hash is stored, so it cannot be shown again. The answer is never cached. Creating a token adds a line to your security activity and sends you an email.
+
+        A token starts with `cmn_`, always has an expiry (7, 30, 90 or 365 days) and at most five can be active at a time. Send it as `Authorization: Bearer cmn_...`. It can only call these read routes, and only with the scope shown:
+
+        | Scope | Routes |
+        | --- | --- |
+        | `read:profile` | `GET /users/me`, `GET /users/{username}` |
+        | `read:posts` | `GET /posts`, `GET /posts/{id}`, `GET /users/{username}/posts` |
+
+        Any other route answers 403, and a revoked, expired or unknown token answers 401. A token is limited to 120 requests a minute.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address, shared with the sign-in routes.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiTokenRequest"
+      responses:
+        "201":
+          description: The token, including its secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedApiToken"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended, or the request was made with a personal access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/me/tokens/{id}:
+    delete:
+      tags: [Users]
+      operationId: revokeMyToken
+      summary: Revoke a personal access token
+      description: |
+        Stops the token working at once. Adds a line to your security activity.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The token's `id`.
+      responses:
+        "204":
+          description: Revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended, or the request was made with a personal access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: There is no such token among yours, or it is already revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /users/me/blocks:
     get:
       tags: [Users]
@@ -3855,7 +3964,8 @@ components:
       bearerFormat: JWT
       description: |
         Access token from `POST /auth/login`, `POST /auth/register` or `POST /auth/google`.
-        Send it as `Authorization: Bearer <access token>`.
+        Send it as `Authorization: Bearer <access token>`. A read-only personal access token
+        (`cmn_...`, see `POST /users/me/tokens`) is sent the same way and works on a few read routes.
     refreshCookie:
       type: apiKey
       in: cookie
@@ -4400,7 +4510,17 @@ components:
           type: string
         type:
           type: string
-          enum: [account_created, sign_in, password_reset, email_verified, account_locked]
+          enum:
+            [
+              account_created,
+              sign_in,
+              password_reset,
+              email_verified,
+              account_locked,
+              token_created,
+              token_used,
+              token_revoked,
+            ]
         ip:
           type: [string, "null"]
           description: The network the request came from (a /24 or /48), never a full address.
@@ -4411,6 +4531,66 @@ components:
         createdAt:
           type: string
           format: date-time
+    ApiToken:
+      type: object
+      required: [id, name, prefix, scopes, createdAt, expiresAt, lastUsedAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        prefix:
+          type: string
+          description: The first characters of the token, to recognise it in a list.
+        scopes:
+          type: array
+          items:
+            type: string
+            enum: [read:profile, read:posts]
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Null until first used, then updated at most once an hour.
+    CreatedApiToken:
+      allOf:
+        - $ref: "#/components/schemas/ApiToken"
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              description: The secret, starting with `cmn_`. Shown only in this answer.
+    ApiTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiToken"
+    CreateApiTokenRequest:
+      type: object
+      required: [name, scopes, expiresInDays]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        scopes:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum: [read:profile, read:posts]
+        expiresInDays:
+          type: integer
+          enum: [7, 30, 90, 365]
     SecurityEventPage:
       type: object
       required: [items, nextCursor]

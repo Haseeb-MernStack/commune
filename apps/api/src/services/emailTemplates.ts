@@ -36,3 +36,26 @@ export function resetPasswordMail(to: string, username: string, link: string): M
   );
   return { to, subject: "Reset your Commune password", text, html };
 }
+
+export function tokenCreatedMail(
+  to: string,
+  username: string,
+  tokenName: string,
+  scopes: string[],
+  expiresAt: Date,
+): Mail {
+  const intro = `Hi ${username}, a personal access token named "${tokenName}" was created for your Commune account. It can ${scopes.join(", ")} and stops working on ${expiresAt.toUTCString()}.`;
+  const outro =
+    "If this was you, no action is needed. If it was not, sign in, open Settings and revoke the token, then change your password.";
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px">
+<h2 style="margin:0 0 12px">New access token</h2>
+<p>${escape(intro)}</p>
+<p style="color:#666;font-size:13px">${escape(outro)}</p>
+</div>`;
+  return {
+    to,
+    subject: "A new access token was created for your Commune account",
+    text: `New access token\n\n${intro}\n\n${outro}`,
+    html,
+  };
+}

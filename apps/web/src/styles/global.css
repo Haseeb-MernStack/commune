@@ -3013,3 +3013,43 @@ button.side-link {
     display: none;
   }
 }
+
+/* --- Access tokens --- */
+.token-form {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+}
+.token-form label {
+  display: grid;
+  gap: 4px;
+}
+.token-scopes {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.token-scopes .check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.token-secret {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.token-secret p {
+  margin: 0;
+}
+.token-secret input {
+  width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.85rem;
+}
