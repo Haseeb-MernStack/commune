@@ -26,6 +26,7 @@ import {
   loginSchema,
   paginationSchema,
   securityEventsQuerySchema,
+  createApiTokenSchema,
   registerSchema,
   deleteAccountSchema,
   reportQuerySchema,
@@ -60,6 +61,7 @@ import * as uploads from "../controllers/uploadController.js";
 import * as data from "../controllers/dataController.js";
 import * as users from "../controllers/userController.js";
 import * as blocks from "../controllers/blockController.js";
+import * as tokens from "../controllers/tokenController.js";
 import { requireActive, requireAdmin, requireAuth, requirePlus } from "../middleware/auth.js";
 import {
   authLimiter,
@@ -262,6 +264,16 @@ router.delete(
   requireActive,
   asyncHandler(data.deleteMyAccount),
 );
+router.get("/users/me/tokens", requireAuth, readLimiter, asyncHandler(tokens.list));
+router.post(
+  "/users/me/tokens",
+  requireAuth,
+  authLimiter,
+  validate(createApiTokenSchema),
+  requireActive,
+  asyncHandler(tokens.create),
+);
+router.delete("/users/me/tokens/:id", requireAuth, requireActive, asyncHandler(tokens.revoke));
 router.get("/users/suggestions", requireAuth, readLimiter, asyncHandler(users.suggestions));
 router.get("/users/me/earnings", requireAuth, asyncHandler(payments.earnings));
 router.get("/users/:username", requireAuth, asyncHandler(users.getProfile));

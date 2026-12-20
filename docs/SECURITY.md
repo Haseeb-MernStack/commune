@@ -90,6 +90,17 @@ password, a stolen session) can act for a long time because the owner never sees
 - Not recorded yet, because the features do not exist: password change, email change, signing
   out other sessions and refresh token reuse detection (#353, #356, #420).
 
+## Personal access tokens
+
+A signed-in person can create up to five read-only tokens in Settings, for scripts and tools (`Authorization: Bearer cmn_...`).
+
+- **Storage.** The secret is `cmn_` plus 32 random bytes. Only its SHA-256 hash and its first few characters (for the list) are stored, so a copy of the database cannot call the API. The secret is shown once, in the answer to creating it, and that answer is sent with `Cache-Control: no-store`.
+- **Always ends.** Every token has an expiry (7, 30, 90 or 365 days). A revoked, expired or unknown token is the same 401, immediately, because every request looks the token up. Expired rows are removed a week later.
+- **Allow-list, not block-list.** A token can only call the routes listed in `apps/api/src/config/tokenScopes.ts`, each with the scope it needs. A new route is out of reach of tokens until someone adds it there on purpose. Only GET routes may be listed, and account, billing, messages, notifications, admin and token management are checked by `routeGuards.test.ts`. There are no write scopes.
+- **Accounts.** A suspended account's tokens stop working at once; deleting the account deletes its tokens.
+- **Limits and trail.** 120 requests a minute per token. Creating and revoking a token, and the first use in each hour, add a line to the security activity list, and creating one sends the owner an email.
+- **Not a session.** A token cannot create or list tokens, and `lastUsedAt` is written at most once an hour.
+
 ## Account lookups and suspension timing
 
 `requireActive` (and `requirePlus`) load the signed-in account once per request and keep it on `req.account`; handlers read that instead of querying the same fields again. Between requests, each server instance remembers the result for 10 seconds (`apps/api/src/services/accountCache.ts`, at most 2,000 accounts, oldest dropped first).

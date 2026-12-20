@@ -527,6 +527,9 @@ export const SECURITY_EVENT_TYPES = [
   "password_reset",
   "email_verified",
   "account_locked",
+  "token_created",
+  "token_used",
+  "token_revoked",
 ] as const;
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
 
@@ -539,6 +542,50 @@ export interface SecurityEventDTO {
   /** "Browser on System". */
   device: string;
   createdAt: string;
+}
+
+/**
+ * What a personal access token may do. Every scope is read-only (there are no write scopes yet).
+ * Which routes each scope opens is decided in one place: apps/api/src/config/tokenScopes.ts.
+ */
+export const TOKEN_SCOPES = ["read:profile", "read:posts"] as const;
+export type TokenScope = (typeof TOKEN_SCOPES)[number];
+
+/** Every token has an end date: one of these many days from creation. */
+export const TOKEN_EXPIRY_DAYS = [7, 30, 90, 365] as const;
+/** Most tokens one account may have at a time (not revoked, not expired). */
+export const MAX_ACTIVE_TOKENS = 5;
+/** Tokens start with this, so a leaked one is easy to recognise and scan for. */
+export const TOKEN_PREFIX = "cmn_";
+
+/** POST /users/me/tokens */
+export const createApiTokenSchema = z.object({
+  name: z.string().trim().min(1, "Give the token a name").max(60),
+  scopes: z
+    .array(z.enum(TOKEN_SCOPES))
+    .min(1, "Choose at least one scope")
+    .max(TOKEN_SCOPES.length)
+    .transform((list) => [...new Set(list)]),
+  expiresInDays: z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)]),
+});
+export type CreateApiTokenInput = z.infer<typeof createApiTokenSchema>;
+
+/** A token as listed in Settings. The secret itself is never part of it. */
+export interface ApiTokenDTO {
+  id: string;
+  name: string;
+  /** The first characters of the token, to recognise it in a list. */
+  prefix: string;
+  scopes: TokenScope[];
+  createdAt: string;
+  expiresAt: string;
+  /** Null until first used; then updated at most once an hour. */
+  lastUsedAt: string | null;
+}
+
+/** The answer to creating a token: the only time the secret is ever shown. */
+export interface CreatedApiTokenDTO extends ApiTokenDTO {
+  token: string;
 }
 
 export interface Page<T> {

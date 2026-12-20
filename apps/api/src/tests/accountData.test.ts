@@ -18,6 +18,7 @@ import { Purchase } from "../models/Purchase.js";
 import { PushSubscription } from "../models/PushSubscription.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { AuthToken } from "../models/AuthToken.js";
+import { ApiToken } from "../models/ApiToken.js";
 import { SecurityEvent } from "../models/SecurityEvent.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
@@ -77,6 +78,7 @@ function mockEverythingElse() {
   vi.spyOn(RefreshToken, "deleteMany").mockResolvedValue({} as never);
   vi.spyOn(AuthToken, "deleteMany").mockResolvedValue({} as never);
   vi.spyOn(SecurityEvent, "deleteMany").mockResolvedValue({} as never);
+  vi.spyOn(ApiToken, "deleteMany").mockResolvedValue({} as never);
   return vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
 }
 
@@ -217,6 +219,7 @@ describe("DELETE /api/users/me", () => {
     expect(res.status).toBe(204);
     // The security activity goes with the account.
     expect(SecurityEvent.deleteMany).toHaveBeenCalledWith({ user: expect.anything() });
+    expect(ApiToken.deleteMany).toHaveBeenCalledWith({ user: expect.anything() });
     // One query for the bought posts, whatever the number of posts (#416).
     expect(distinct).toHaveBeenCalledTimes(1);
     expect(removed).toHaveBeenCalledTimes(1);

@@ -3,6 +3,7 @@ import { Router } from "express";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { requireActive, requireAdmin, requireAuth } from "../middleware/auth.js";
+import { TOKEN_ROUTES } from "../config/tokenScopes.js";
 import { router } from "../routes/index.js";
 
 /**
@@ -239,5 +240,65 @@ describe("every API route is authenticated or explicitly public (#423)", () => {
       parent.use("/inner", Router());
       expect(() => collectRoutes(parent.stack as Layer[], "/api")).toThrow(/not a plain route/);
     });
+  });
+});
+
+/**
+ * Personal access tokens (#562). Every route has exactly one set of allowed ways to sign in:
+ * "public" (no sign-in), "session" (a signed-in browser or app) or "session or token" (also a
+ * read-only personal access token). Routes are session-only unless TOKEN_ROUTES lists them, so a
+ * new route is out of a token's reach until someone decides otherwise on purpose.
+ */
+type AuthKinds = "public" | "session" | "session or token";
+
+function authKinds(r: RouteInfo, publicRoutes: Record<string, string>): AuthKinds {
+  if (r.key in publicRoutes) return "public";
+  return r.key in TOKEN_ROUTES ? "session or token" : "session";
+}
+
+describe("personal access tokens are limited to listed read routes (#562)", () => {
+  const routes = apiRoutes();
+  const tokenRoutes = routes.filter((r) => authKinds(r, PUBLIC_ROUTES) === "session or token");
+
+  it("gives every route one set of allowed auth kinds", () => {
+    const kinds = new Set(routes.map((r) => authKinds(r, PUBLIC_ROUTES)));
+    expect([...kinds].sort()).toEqual(["public", "session", "session or token"]);
+  });
+
+  it("lists only real GET routes that require sign-in", () => {
+    expect(tokenRoutes.map((r) => r.key).sort()).toEqual(Object.keys(TOKEN_ROUTES).sort());
+    for (const r of tokenRoutes) {
+      expect(r.key.startsWith("GET "), `${r.key} must be a read route`).toBe(true);
+      expect(r.handlers.includes(requireAuth), `${r.key} must run requireAuth`).toBe(true);
+    }
+  });
+
+  it("never opens account, billing, messages, notifications, admin or token management", () => {
+    const closed = [
+      "/api/admin/",
+      "/api/billing",
+      "/api/messages",
+      "/api/notifications",
+      "/api/push",
+      "/api/payments",
+      "/api/users/me/tokens",
+      "/api/users/me/export",
+      "/api/users/me/security-events",
+      "/api/users/me/privacy",
+      "/api/users/me/blocks",
+      "/api/users/me/earnings",
+    ];
+    for (const r of tokenRoutes) {
+      for (const prefix of closed) {
+        expect(r.path.startsWith(prefix), `${r.key} must not be reachable with a token`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("keeps routes that change things out of reach", () => {
+    const writes = routes.filter((r) => !r.key.startsWith("GET "));
+    for (const r of writes) expect(authKinds(r, PUBLIC_ROUTES)).not.toBe("session or token");
   });
 });

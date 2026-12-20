@@ -6,6 +6,9 @@ const LABELS: Record<SecurityEventType, string> = {
   password_reset: "Password reset, all sessions signed out",
   email_verified: "Email address verified",
   account_locked: "Locked for 15 minutes after too many wrong passwords",
+  token_created: "Access token created",
+  token_used: "Access token used",
+  token_revoked: "Access token revoked",
 };
 
 /** What a security event says, in plain words. */

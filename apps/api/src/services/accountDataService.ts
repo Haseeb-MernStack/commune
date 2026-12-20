@@ -17,6 +17,7 @@ import { PostView } from "../models/PostView.js";
 import { Purchase } from "../models/Purchase.js";
 import { PushSubscription } from "../models/PushSubscription.js";
 import { RefreshToken } from "../models/RefreshToken.js";
+import { ApiToken } from "../models/ApiToken.js";
 import { SecurityEvent } from "../models/SecurityEvent.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
@@ -287,6 +288,7 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
     RefreshToken.deleteMany({ user: uid }),
     AuthToken.deleteMany({ user: uid }),
     SecurityEvent.deleteMany({ user: uid }),
+    ApiToken.deleteMany({ user: uid }),
   ]);
   await deleteUploadIfUnused(user.avatarUrl as string | null | undefined);
 

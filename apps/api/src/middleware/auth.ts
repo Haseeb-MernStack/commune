@@ -1,17 +1,70 @@
-import type { RequestHandler } from "express";
+import type { Request, RequestHandler } from "express";
+import { TOKEN_PREFIX } from "@commune/shared";
 import { env } from "../config/env.js";
+import { scopeForRoute } from "../config/tokenScopes.js";
+import { ApiToken } from "../models/ApiToken.js";
 import { User } from "../models/User.js";
-import { forbidden, unauthorized } from "../utils/errors.js";
+import { AppError, forbidden, unauthorized } from "../utils/errors.js";
+import { hashToken, sameHash, touchToken } from "../services/apiTokens.js";
+import { cache, KEY_PREFIX } from "../services/cache.js";
 import { cacheAccount, getCachedAccount, type AccountSnapshot } from "../services/accountCache.js";
 import { isPlusActive } from "../utils/plan.js";
 import { verifyAccessToken } from "../utils/tokens.js";
 
-/** Verifies the access token. Stateless: no database lookup. */
+/** Most requests one personal access token may make in a minute. */
+export const TOKEN_REQUESTS_PER_MINUTE = 120;
+
+/**
+ * A personal access token (`cmn_...`). Everything that can go wrong is the same 401 for the
+ * caller (unknown, revoked and expired look alike), and a token only ever reaches the routes in
+ * the allow-list in config/tokenScopes.ts, with the scope that route needs.
+ */
+async function authenticateToken(req: Request, secret: string): Promise<void> {
+  const hash = hashToken(secret);
+  const token = await ApiToken.findOne({ tokenHash: hash }).lean();
+  const now = new Date();
+  if (!token || !sameHash(token.tokenHash, hash) || token.revokedAt || token.expiresAt <= now) {
+    throw unauthorized("Invalid or expired access token");
+  }
+
+  // Not found in the allow-list, or the scope is missing: nothing else about the route is revealed.
+  const needed = scopeForRoute(req.method, `${req.baseUrl}${req.route?.path ?? ""}`);
+  if (!needed || !token.scopes.includes(needed)) {
+    throw forbidden("This token cannot be used for this request");
+  }
+
+  const used = await cache.incr(`${KEY_PREFIX}token-rate:${token._id}`, 60);
+  if (used > TOKEN_REQUESTS_PER_MINUTE) {
+    throw new AppError(429, "Too many requests for this token, slow down.");
+  }
+
+  // A suspended or deleted account loses its tokens at once, like its sessions.
+  req.userId = String(token.user);
+  const account = await loadAccount(req);
+  if (!account) throw unauthorized("Invalid or expired access token");
+  if (account.banned) throw forbidden("This account has been suspended");
+
+  req.authKind = "token";
+  req.tokenScopes = token.scopes;
+  void touchToken(token._id, token.user);
+}
+
+/**
+ * Verifies the access token. A session token is checked without a database lookup; a personal
+ * access token (`cmn_...`) is looked up by its hash and limited to its scopes.
+ */
 export const requireAuth: RequestHandler = (req, _res, next) => {
   const header = req.headers.authorization;
   if (!header?.startsWith("Bearer ")) return next(unauthorized("Missing access token"));
+  const value = header.slice(7);
+
+  if (value.startsWith(TOKEN_PREFIX)) {
+    authenticateToken(req, value).then(() => next(), next);
+    return;
+  }
   try {
-    req.userId = verifyAccessToken(header.slice(7));
+    req.userId = verifyAccessToken(value);
+    req.authKind = "session";
     next();
   } catch {
     next(unauthorized("Invalid or expired access token"));
