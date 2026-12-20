@@ -11,10 +11,9 @@ let memory: string[] = [];
 export function readDismissed(): string[] {
   try {
     const raw = sessionStorage.getItem(KEY);
-    if (raw) {
-      const parsed: unknown = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed.filter((v): v is string => typeof v === "string");
-    }
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
   } catch {
     // Fall back to the in-memory copy below.
   }
