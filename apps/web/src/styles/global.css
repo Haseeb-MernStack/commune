@@ -197,11 +197,7 @@ a {
   border-radius: 3px;
 }
 
-.post-actions {
-  display: flex;
-  gap: 4px;
-  margin-left: -10px;
-}
+
 
 .comment .post-body {
   margin-bottom: 0;
@@ -323,12 +319,7 @@ a {
   gap: 12px;
 }
 
-.profile-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 12px;
-}
+
 
 .profile-name {
   margin: 0;
@@ -336,9 +327,7 @@ a {
   letter-spacing: -0.02em;
 }
 
-.profile-top p {
-  margin: 2px 0 0;
-}
+
 
 .profile-bio {
   margin: 0;
@@ -469,11 +458,7 @@ a {
   gap: 6px;
 }
 
-.profile-id {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
+
 
 .image-preview {
   position: relative;
@@ -906,9 +891,7 @@ body {
   background: linear-gradient(135deg, #7c3aed, #db2777);
   vertical-align: middle;
 }
-.plus-link {
-  font-weight: 600;
-}
+
 .plus-hero {
   display: flex;
   flex-direction: column;
@@ -918,11 +901,7 @@ body {
 .plus-hero h1 {
   margin: 0;
 }
-.plus-price {
-  font-size: 1.6rem;
-  font-weight: 700;
-  margin: 0;
-}
+
 .plus-features {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -1220,30 +1199,16 @@ video {
   }
 }
 
-/* --- Login / register / password pages (no navbar) --- */
-.container-auth {
-  min-height: 100dvh;
-  justify-content: center;
-  align-items: center;
-  gap: 20px;
-  padding-top: calc(24px + env(safe-area-inset-top));
-}
 
-.container-auth > * {
-  width: 100%;
-  max-width: 420px;
-}
+
+
 
 .auth-brand {
   text-align: center;
   font-size: 1.7rem;
 }
 
-.container-auth .auth {
-  margin-top: 0;
-  padding: 24px;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.07);
-}
+
 
 /* --- Touch-friendly sizing on phones and tablets --- */
 @media (max-width: 900px) {
@@ -1255,10 +1220,7 @@ video {
     min-height: 36px;
   }
 
-  .post-actions .btn-ghost {
-    min-height: 40px;
-    padding-inline: 12px;
-  }
+
 }
 
 @media (max-width: 600px) {
@@ -1285,15 +1247,9 @@ video {
     border-radius: 10px;
   }
 
-  .container-auth {
-    padding-inline: 16px;
-    justify-content: flex-start;
-    padding-top: calc(40px + env(safe-area-inset-top));
-  }
 
-  .container-auth .auth {
-    padding: 20px 16px;
-  }
+
+
 
   .composer-footer {
     flex-wrap: wrap;
@@ -1314,10 +1270,7 @@ video {
     padding-inline: 14px;
   }
 
-  .profile-top,
-  .profile-id {
-    flex-wrap: wrap;
-  }
+
 
   .profile-stats {
     flex-wrap: wrap;
@@ -1920,15 +1873,6 @@ main:focus {
   top: 8px;
 }
 
-/* Placeholders keep the page from jumping while content loads. */
-.skeleton-post {
-  height: 120px;
-  margin-bottom: 12px;
-  background: linear-gradient(90deg, var(--surface), var(--border), var(--surface));
-  background-size: 200% 100%;
-  animation: shimmer 1.4s linear infinite;
-}
-
 .route-loading {
   min-height: 60vh;
 }
@@ -1944,9 +1888,7 @@ main:focus {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton,
-  .skeleton-post,
-  .live-dot::before {
+  .skeleton, .live-dot::before {
     animation: none;
   }
 }
@@ -2110,25 +2052,7 @@ body:has(.bottom-nav) .consent-bar {
    Like and comment keep their counts. Copy, report, edit and delete show only an icon (the full
    name is still read by screen readers and shown as a tooltip), and the owner or report actions
    sit at the far end so the row stays tidy instead of wrapping. */
-@media (max-width: 640px) {
-  .post-actions {
-    align-items: center;
-    flex-wrap: nowrap;
-    gap: 0;
-  }
-  .post-actions .btn-ghost {
-    min-width: 44px;
-    min-height: 44px;
-    justify-content: center;
-    padding-inline: 10px;
-  }
-  .post-actions .action-label {
-    display: none;
-  }
-  .post-actions .action-push {
-    margin-left: auto;
-  }
-}
+
 
 /* ---- Followers and following ---- */
 .profile-stats > div {

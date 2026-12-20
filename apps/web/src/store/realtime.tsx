@@ -7,13 +7,7 @@ import {
   mergeMessages,
   type ThreadPage,
 } from "../hooks/useMessages";
-import {
-  isRealtimeConnected,
-  realtimeEnabled,
-  recordCatchUpMetric,
-  startRealtime,
-  stopRealtime,
-} from "../lib/realtime";
+import { isRealtimeConnected, realtimeEnabled, startRealtime, stopRealtime } from "../lib/realtime";
 import { isViewingConversation, playSound } from "../lib/sound";
 import { showToast } from "../lib/toast";
 import { useAuth } from "./auth";
@@ -117,7 +111,6 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           }
           void catchUpMessages(convoId, afterId)
             .then((page) => {
-              recordCatchUpMetric(page.items.length);
               const lastFetched = page.items[page.items.length - 1];
               if (lastFetched) syncedCursor.set(convoId, lastFetched.id);
               qc.setQueryData<ThreadPage>(["thread", convoId], (old) => {
