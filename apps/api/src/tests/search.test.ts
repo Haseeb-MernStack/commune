@@ -230,6 +230,9 @@ describe("GET /api/search/posts filters", () => {
     const aggregate = vi.spyOn(Post, "aggregate").mockResolvedValue([] as never);
     vi.spyOn(Post, "populate").mockImplementation(((rows: unknown) =>
       Promise.resolve(rows)) as never);
+    vi.spyOn(Like, "find").mockReturnValue(queryChain([]) as never);
+    vi.spyOn(Bookmark, "find").mockReturnValue(queryChain([]) as never);
+    vi.spyOn(Purchase, "find").mockReturnValue(queryChain([]) as never);
     const res = await request(app).get(`/api/search/posts?q=hello${query}`).set(auth);
     const pipeline = aggregate.mock.calls[0]?.[0] as unknown as
       | { $match?: Record<string, unknown> }[]

@@ -7,7 +7,7 @@ import SearchBox, { recordRecentSearch } from "../components/SearchBox";
 import PostList from "../components/PostList";
 import SearchFilters from "../components/SearchFilters";
 import { useSearchPosts, useSearchUsers } from "../hooks/useSearch";
-import { useUrlState } from "../hooks/useUrlState";
+import { KEEP_SCROLL, useStableCallback, useUrlState } from "../hooks/useUrlState";
 import { highlightText } from "../lib/highlight";
 import {
   FROM_VALUES,
@@ -38,19 +38,24 @@ export default function SearchPage() {
     }),
     [since, media, from],
   );
-  const clearFilters = () => {
-    setSince("any");
-    setMedia("any");
-    setFrom("anyone");
-  };
+  // One change to the URL for all three, so none overwrites another.
+  const [, setParams] = useSearchParams();
+  const clearFilters = useStableCallback(() => {
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        for (const key of ["since", "media", "from"]) next.delete(key);
+        return next;
+      },
+      { state: KEEP_SCROLL },
+    );
+  });
+  const filterControls = useMemo(
+    () => ({ since, media, from, setSince, setMedia, setFrom, clearFilters }),
+    [since, media, from, setSince, setMedia, setFrom, clearFilters],
+  );
   return (
-    <SearchView
-      q={q}
-      tab={tab}
-      setTab={setTab}
-      filters={filters}
-      filterControls={{ since, media, from, setSince, setMedia, setFrom, clearFilters }}
-    />
+    <SearchView q={q} tab={tab} setTab={setTab} filters={filters} filterControls={filterControls} />
   );
 }
 

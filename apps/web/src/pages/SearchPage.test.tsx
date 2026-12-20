@@ -32,7 +32,7 @@ const result = (items: unknown[], hasNextPage = false) => ({
 
 function Where() {
   const l = useLocation();
-  return <output data-testid="url">{l.pathname + l.search}</output>;
+  return <div data-testid="url">{l.pathname + l.search}</div>;
 }
 
 function open(url: string) {
