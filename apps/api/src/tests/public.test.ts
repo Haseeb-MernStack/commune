@@ -53,7 +53,7 @@ describe("GET /api/public/posts", () => {
     expect(res.status).toBe(400);
   });
 
-  it("caches each page by cursor and limit within the TTL", async () => {
+  it("caches the first page by limit within the TTL and never caches deeper pages", async () => {
     vi.useFakeTimers();
     const t0 = new Date("2026-11-26T10:00:00Z");
     vi.setSystemTime(t0);
@@ -78,6 +78,12 @@ describe("GET /api/public/posts", () => {
     const afterExpiry = await request(app).get("/api/public/posts?limit=10");
     expect(afterExpiry.status).toBe(200);
     expect(find).toHaveBeenCalledTimes(3);
+
+    // A page behind a cursor is read from the database every time, so cursors cannot fill the cache.
+    const cursor = "507f1f77bcf86cd799439011";
+    await request(app).get(`/api/public/posts?cursor=${cursor}`);
+    await request(app).get(`/api/public/posts?cursor=${cursor}`);
+    expect(find).toHaveBeenCalledTimes(5);
     vi.useRealTimers();
   });
 });

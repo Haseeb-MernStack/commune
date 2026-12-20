@@ -13,7 +13,7 @@ const PUBLIC_FEED_CACHE_TTL_SECONDS = 60;
 const TRENDING_CACHE_KEY = "public:posts:trending";
 const cachedKeys = new Set<string>();
 
-/** Drops cached Explore responses (used between tests so mocks are not reused). */
+/** Drops cached Explore responses (used between tests so mocks are not reused). The keys are bounded: one per allowed limit, plus trending. */
 export async function clearPublicFeedCache(): Promise<void> {
   const keys = [...cachedKeys];
   cachedKeys.clear();
@@ -28,9 +28,7 @@ export async function listPosts(_req: Request, res: Response) {
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
 
-  const key = `public:posts:latest:${cursor ?? "head"}:${limit}`;
-  cachedKeys.add(key);
-  const body = await cache.remember<Page<PostDTO>>(key, PUBLIC_FEED_CACHE_TTL_SECONDS, async () => {
+  const load = async (): Promise<Page<PostDTO>> => {
     const filter = cursor ? { priceCents: null, _id: { $lt: cursor } } : { priceCents: null };
     const rows = (await Post.find(filter)
       .sort({ _id: -1 })
@@ -45,7 +43,19 @@ export async function listPosts(_req: Request, res: Response) {
       items: posts.map((p) => toPostDTO(p, false, true)),
       nextCursor: hasMore ? (posts[posts.length - 1]?._id.toString() ?? null) : null,
     };
-  });
+  };
+
+  // Only the first page is shared: nearly every visitor loads it and it has one key per allowed
+  // limit. Deeper pages have an unbounded number of cursors, so they go to the database (the CDN
+  // header below still covers repeats) instead of filling the cache.
+  let body: Page<PostDTO>;
+  if (cursor) {
+    body = await load();
+  } else {
+    const key = `public:posts:latest:head:${limit}`;
+    cachedKeys.add(key);
+    body = await cache.remember<Page<PostDTO>>(key, PUBLIC_FEED_CACHE_TTL_SECONDS, load);
+  }
   // Everyone gets the same answer, so the CDN may serve it for a minute and refresh in the background.
   setPublicCache(res, "public, max-age=30, s-maxage=60, stale-while-revalidate=300");
   res.json(body);
