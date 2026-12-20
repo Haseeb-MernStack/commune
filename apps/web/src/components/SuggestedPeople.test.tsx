@@ -132,7 +132,8 @@ describe("SuggestedPeople", () => {
     suggestions = [person(1)];
     vi.stubGlobal("fetch", fetchStub());
     view();
-    const card = await screen.findByRole("region", { name: "Who to follow" });
+    await screen.findByText("@person1");
+    const card = screen.getByRole("region", { name: "Who to follow" });
     expect(within(card).getByText("@person1")).toBeInTheDocument();
   });
 });
