@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
+import { hashPassword, verifyPassword } from "../utils/password.js";
 import mongoose from "mongoose";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,8 +21,8 @@ import { hashToken, verifyAccessToken } from "../utils/tokens.js";
 
 const app = createApp();
 const PASSWORD = "correct-horse-battery";
-// A cheap hash keeps the tests fast; the app itself uses a stronger cost.
-const PASSWORD_HASH = bcrypt.hashSync(PASSWORD, 4);
+// A current hash, so a good sign-in does not also rewrite it (that is tested on its own).
+const PASSWORD_HASH = await hashPassword(PASSWORD);
 const USER_ID = new mongoose.Types.ObjectId();
 
 function fakeUser(overrides: Record<string, unknown> = {}) {
@@ -114,7 +116,8 @@ describe("POST /api/auth/register", () => {
     expect(JSON.stringify(res.body)).not.toContain("passwordHash");
     const stored = create.mock.calls[0]![0] as unknown as { passwordHash: string; email: string };
     expect(stored.passwordHash).not.toBe(PASSWORD);
-    expect(await bcrypt.compare(PASSWORD, stored.passwordHash)).toBe(true);
+    expect(stored.passwordHash.startsWith("$scrypt$")).toBe(true);
+    expect(await verifyPassword(PASSWORD, stored.passwordHash)).toBe(true);
     expect(stored.email).toBe("sam@example.com");
   });
 
@@ -160,7 +163,7 @@ describe("POST /api/auth/register", () => {
     ["only the username", { username: "Sam", email: "alex@example.com" }],
   ])("answers EMAIL_TAKEN when %s is taken, before hashing the password", async (_, taken) => {
     registerLookup(fakeUser(taken));
-    const hash = vi.spyOn(bcrypt, "hash");
+    const hash = vi.spyOn(crypto, "scrypt");
     // What the unique index answers if the lookup lets the request through.
     const create = vi
       .spyOn(User, "create")
@@ -282,6 +285,40 @@ describe("POST /api/auth/login", () => {
     const res = await login();
     expect(res.status).toBe(403);
     expect(cookieOf(res)).toBe("");
+  });
+
+  it("keeps an older bcrypt hash working and replaces it after the good sign-in", async () => {
+    const old = bcrypt.hashSync(PASSWORD, 4);
+    const update = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    loginLookup(fakeUser({ passwordHash: old }));
+    const res = await login();
+    expect(res.status).toBe(200);
+    // Only the hash that was just verified is replaced, so a newer password is never overwritten.
+    const [filter, change] = update.mock.calls[0] as unknown as [
+      { _id: unknown; passwordHash: string },
+      { $set: { passwordHash: string } },
+    ];
+    expect(filter).toEqual({ _id: USER_ID, passwordHash: old });
+    expect(change.$set.passwordHash.startsWith("$scrypt$")).toBe(true);
+    expect(await verifyPassword(PASSWORD, change.$set.passwordHash)).toBe(true);
+  });
+
+  it("does not rewrite a hash that is already current, or after a wrong password", async () => {
+    const update = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    loginLookup(fakeUser());
+    expect((await login()).status).toBe(200);
+    loginLookup(fakeUser({ passwordHash: bcrypt.hashSync(PASSWORD, 4) }));
+    vi.spyOn(User, "findOneAndUpdate").mockReturnValue({
+      select: () => Promise.resolve({ failedLogins: 1 }),
+    } as never);
+    expect((await login("wrong-password-here")).status).toBe(401);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("still signs in when the hash upgrade cannot be saved", async () => {
+    vi.spyOn(User, "updateOne").mockRejectedValue(new Error("database down"));
+    loginLookup(fakeUser({ passwordHash: bcrypt.hashSync(PASSWORD, 4) }));
+    expect((await login()).status).toBe(200);
   });
 
   it("clears the failure counter after a good login", async () => {

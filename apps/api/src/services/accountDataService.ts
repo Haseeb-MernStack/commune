@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import type { DeleteAccountInput } from "@commune/shared";
 import { AuthToken } from "../models/AuthToken.js";
@@ -23,6 +22,7 @@ import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
 import { invalidateAccount } from "./accountCache.js";
 import { AppError, badRequest, forbidden, notFound } from "../utils/errors.js";
+import { hashPassword, verifyPassword } from "../utils/password.js";
 import { settleOwnedCommunities } from "./communityOwnership.js";
 import { removePosts } from "./moderationService.js";
 import { disconnectUser } from "./realtime.js";
@@ -200,12 +200,12 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
     throw badRequest("Type your username exactly to confirm");
   }
   // Password accounts must prove it is really them. Accounts that only use Google sign-in have
-  // no password they know, and the confirmation above is the check.
-  if (input.password !== undefined && input.password !== "") {
-    const ok = await bcrypt.compare(input.password, String(user.passwordHash));
+  // no password they know, and the confirmation above is the check. Which kind of account this is
+  // comes from the stored account, never from what the request sends.
+  if (!user.googleId) {
+    if (!input.password) throw badRequest("Enter your password to delete your account");
+    const ok = await verifyPassword(input.password, String(user.passwordHash));
     if (!ok) throw forbidden("That password is not correct");
-  } else if (!user.googleId) {
-    throw badRequest("Enter your password to delete your account");
   }
 
   const sub = (await Subscription.findOne({ user: uid })
@@ -308,7 +308,7 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
         plusUntil: null,
         pushMessages: false,
         pushSocial: false,
-        passwordHash: await bcrypt.hash(shell, 10),
+        passwordHash: await hashPassword(shell),
       },
       $unset: { googleId: 1 },
     },

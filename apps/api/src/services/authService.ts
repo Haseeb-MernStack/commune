@@ -1,6 +1,5 @@
 import { invalidateAccount } from "./accountCache.js";
 import crypto from "node:crypto";
-import bcrypt from "bcryptjs";
 import type { Response } from "express";
 import {
   isReservedUsername,
@@ -9,9 +8,11 @@ import {
   type RegisterInput,
 } from "@commune/shared";
 import { env, isProd } from "../config/env.js";
+import { logger } from "../config/logger.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { User } from "../models/User.js";
 import { AppError, badRequest, conflict, forbidden, unauthorized } from "../utils/errors.js";
+import { dummyHash, hashPassword, needsRehash, verifyPassword } from "../utils/password.js";
 import { toSelfUser } from "../utils/serializers.js";
 import { isDisposableEmail } from "./disposableEmail.js";
 import { verifyGoogleIdToken, type GoogleProfile } from "./googleAuth.js";
@@ -31,9 +32,6 @@ function text(value: unknown): string {
   if (typeof value !== "string") throw badRequest("Invalid value");
   return value;
 }
-
-// Used to keep login timing similar whether or not the email exists.
-const DUMMY_HASH = bcrypt.hashSync("not-a-real-password", 12);
 
 function setRefreshCookie(res: Response, token: string) {
   res.cookie(REFRESH_COOKIE, token, {
@@ -82,7 +80,7 @@ export async function register(
     .lean();
   if (existing) throw conflict("Email or username is already taken", "EMAIL_TAKEN");
 
-  const passwordHash = await bcrypt.hash(input.password, 12);
+  const passwordHash = await hashPassword(input.password);
   const user = await User.create({
     username: input.username,
     email: input.email,
@@ -118,7 +116,7 @@ export async function login(input: LoginInput, res: Response, client?: ClientCon
   );
   const locked = Boolean(user?.lockUntil && user.lockUntil.getTime() > Date.now());
   // Always compare, even for unknown or locked accounts, so timing reveals nothing.
-  const ok = await bcrypt.compare(input.password, user?.passwordHash ?? DUMMY_HASH);
+  const ok = await verifyPassword(input.password, user?.passwordHash ?? (await dummyHash()));
   if (!user || locked || !ok) {
     if (user && !locked) await recordFailedLogin(user._id, client);
     // The same answer in every case, so it cannot be used to find out which emails exist or
@@ -131,7 +129,25 @@ export async function login(input: LoginInput, res: Response, client?: ClientCon
   // Checked after the password so the message can't be used to discover which emails exist.
   if (user.banned) throw forbidden("This account has been suspended");
   await recordSecurityEvent(user._id, "sign_in", client);
+  await upgradePasswordHash(user._id, user.passwordHash, input.password);
   return issueSession(res, user);
+}
+
+/**
+ * After a correct password, replaces an older hash (bcrypt, or scrypt with a lower cost) with a
+ * current one. Only the stored hash that was just verified is replaced, so a password changed in
+ * the meantime is never overwritten. A failure here never stops the sign-in.
+ */
+async function upgradePasswordHash(userId: unknown, current: string, password: string) {
+  if (!needsRehash(current)) return;
+  try {
+    await User.updateOne(
+      { _id: userId, passwordHash: current },
+      { $set: { passwordHash: await hashPassword(password) } },
+    );
+  } catch (err) {
+    logger.warn({ err }, "Could not upgrade a password hash");
+  }
 }
 
 /** Rotates the refresh token: the presented token is consumed and a new one issued. */
@@ -156,7 +172,7 @@ export async function logout(presented: string | undefined, res: Response) {
 }
 
 /** Accounts created with Google get a random password nobody knows, so password login is off. */
-const randomPasswordHash = () => bcrypt.hash(crypto.randomBytes(32).toString("hex"), 12);
+const randomPasswordHash = () => hashPassword(crypto.randomBytes(32).toString("hex"));
 
 async function uniqueUsername(profile: GoogleProfile): Promise<string> {
   const raw = profile.name ?? profile.email.split("@")[0] ?? "";

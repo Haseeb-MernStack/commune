@@ -1,4 +1,3 @@
-import bcrypt from "bcryptjs";
 import { recordSecurityEvent } from "./securityEvents.js";
 import type { ClientContext } from "../utils/clientInfo.js";
 import type { Types } from "mongoose";
@@ -9,6 +8,7 @@ import { RefreshToken } from "../models/RefreshToken.js";
 import { User } from "../models/User.js";
 import { invalidateAccount } from "./accountCache.js";
 import { badRequest } from "../utils/errors.js";
+import { hashPassword } from "../utils/password.js";
 import { QuotaError } from "./quota.js";
 import { reserveMail } from "./mailQuota.js";
 import { generateRefreshToken, hashToken } from "../utils/tokens.js";
@@ -94,7 +94,7 @@ export async function requestPasswordReset(email: string, ip?: string) {
 
 export async function resetPassword(raw: string, password: string, client?: ClientContext) {
   const userId = await consumeToken(raw, "reset_password");
-  const passwordHash = await bcrypt.hash(password, 12);
+  const passwordHash = await hashPassword(password);
   // Receiving the email also proves the mailbox is theirs, so mark it verified.
   await User.updateOne(
     { _id: userId },

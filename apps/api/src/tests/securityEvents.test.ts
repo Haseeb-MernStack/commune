@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { hashPassword } from "../utils/password.js";
 import mongoose from "mongoose";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -74,8 +74,11 @@ describe("recordSecurityEvent", () => {
   });
 });
 
+const SIGN_IN_PASSWORD = "correct-horse-battery";
+const SIGN_IN_HASH = await hashPassword(SIGN_IN_PASSWORD);
+
 describe("events are written for each action", () => {
-  const password = "correct-horse-battery";
+  const password = SIGN_IN_PASSWORD;
   const user = {
     _id: OWNER,
     username: "sam",
@@ -88,7 +91,7 @@ describe("events are written for each action", () => {
     banned: false,
     failedLogins: 0,
     lockUntil: null,
-    passwordHash: bcrypt.hashSync(password, 4),
+    passwordHash: SIGN_IN_HASH,
     createdAt: new Date("2026-01-01T00:00:00Z"),
   };
 

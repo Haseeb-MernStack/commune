@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { hashPassword } from "../utils/password.js";
 import mongoose from "mongoose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteAccountSchema } from "@commune/shared";
@@ -43,6 +43,8 @@ function chain(result: unknown) {
   return q as never;
 }
 
+const ACCOUNT_HASH = await hashPassword("correct-horse");
+
 function mockAccount(extra: Record<string, unknown> = {}) {
   const account = {
     _id: oid(USER_ID),
@@ -50,7 +52,7 @@ function mockAccount(extra: Record<string, unknown> = {}) {
     email: "alice@example.com",
     role: "user",
     banned: false,
-    passwordHash: bcrypt.hashSync("correct-horse", 4),
+    passwordHash: ACCOUNT_HASH,
     ...extra,
   };
   vi.spyOn(User, "findById").mockImplementation((() => chain(account)) as never);

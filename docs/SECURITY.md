@@ -12,7 +12,7 @@ Emails, uploads and checkouts are limited per address, per account and for the w
 
 | Area | What is done |
 | --- | --- |
-| Passwords | bcrypt (cost 12); login answers are identical for unknown email, wrong password and locked account; dummy hash keeps timing similar |
+| Passwords | scrypt from `node:crypto` (N=2^16, r=8, p=2), run on the thread pool so hashing never blocks the event loop; login answers are identical for unknown email, wrong password and locked account; dummy hash keeps timing similar. Older bcrypt hashes still work and are replaced at the next sign-in. See "Password hashing" below |
 | Brute force | IP rate limits on auth and email routes, plus a database-backed lock: 8 wrong passwords lock the account for 15 minutes (works across serverless instances) |
 | Sessions | 15-minute access token (HS256 pinned, kept in memory only); refresh token is an opaque random value, stored hashed, rotated on every use, httpOnly + Secure + SameSite=Lax cookie scoped to `/api/auth` |
 | CSRF | SameSite cookies, Bearer tokens for writes, and two checks on every write: Fetch Metadata (`Sec-Fetch-Site: cross-site` is refused in all environments) and an Origin check that refuses cross-origin writes in production. See [Layers against cross-site requests](#layers-against-cross-site-requests) |
@@ -89,6 +89,15 @@ password, a stolen session) can act for a long time because the owner never sees
 - Rows expire after 90 days, are part of the data export and are deleted with the account.
 - Not recorded yet, because the features do not exist: password change, email change, signing
   out other sessions and refresh token reuse detection (#353, #356, #420).
+
+## Password hashing
+
+All hashing and checking lives in `apps/api/src/utils/password.ts` (`hashPassword`, `verifyPassword`, `needsRehash`).
+
+- **Algorithm.** scrypt (`node:crypto`), 16 byte random salt, stored as `$scrypt$ln=16,r=8,p=2$<salt>$<hash>`. Node runs scrypt on the libuv thread pool, so a burst of sign-ins does not stall other requests, and it needs no native package, so it installs the same on Vercel, Render and a laptop. On a laptop one hash takes about 230 ms, the same order as the bcrypt cost 12 it replaces.
+- **Old hashes.** bcrypt hashes (`$2a$`, `$2b$`, `$2y$`) still verify. After a correct password the stored hash is replaced by a scrypt hash, only if it is still the hash that was just checked, so a password changed in the meantime is not overwritten. Nobody has to reset a password.
+- **Raising the cost.** Change `SCRYPT_COST` (never lower it to go faster). Old scrypt hashes keep verifying with the cost written in them and are upgraded at the next sign-in. Each hash running at once needs about `128 * N * r` bytes (64 MiB now), so check the instance memory first.
+- **Never logged.** Passwords and hashes are not logged anywhere.
 
 ## Personal access tokens
 
