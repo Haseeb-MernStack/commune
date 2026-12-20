@@ -2058,6 +2058,33 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
+  /users/suggestions:
+    get:
+      tags: [Users]
+      operationId: listSuggestedPeople
+      summary: People you may want to follow
+      description: |
+        Returns up to five people the signed-in person does not follow, who posted in the last 14 days. People who are followed by the most of the people you follow come first; ties go to the most recent poster. You never get yourself, someone you follow, someone you muted or blocked, someone who blocked you, or a banned account.
+
+        The answer is kept for one minute per person, and is dropped at once when you follow, unfollow, mute or block someone.
+
+        **Rate limit:** read limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The suggestions, possibly an empty list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestedPeople"
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /users/{username}/followers:
     get:
       tags: [Users]
@@ -4314,6 +4341,26 @@ components:
             followsYou:
               type: boolean
               description: This person follows the signed-in person.
+    SuggestedPerson:
+      description: A person suggested under "Who to follow".
+      allOf:
+        - $ref: "#/components/schemas/FollowListItem"
+        - type: object
+          required: [mutualCount]
+          properties:
+            mutualCount:
+              type: integer
+              minimum: 0
+              description: How many of the people you follow also follow this person.
+    SuggestedPeople:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/SuggestedPerson"
     FollowListPage:
       type: object
       required: [items, nextCursor]

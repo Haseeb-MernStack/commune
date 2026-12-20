@@ -4,17 +4,19 @@ import { openCookieSettings } from "../lib/consent";
 import { REPO_URL } from "../lib/links";
 import NewsPanel from "./NewsPanel";
 import SearchBox from "./SearchBox";
+import SuggestedPeople from "./SuggestedPeople";
 
 /** Right column on wide screens: live news and small footer links. */
 export default function RightRail() {
   const { user } = useAuth();
   return (
-    <aside className="right-rail" aria-label="News and links">
+    <aside className="right-rail" aria-label="Suggestions, news and links">
       {user && (
         <div className="rail-search">
           <SearchBox />
         </div>
       )}
+      <SuggestedPeople />
       <NewsPanel />
       <nav className="rail-links muted small" aria-label="Footer">
         <Link to="/explore">Explore</Link>

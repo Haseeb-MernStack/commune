@@ -228,7 +228,7 @@ router.post(
   asyncHandler(uploads.complete),
 );
 
-// Users. "/users/me" must be declared before "/users/:username".
+// Users. "/users/me" and "/users/suggestions" must be declared before "/users/:username".
 router.get("/users/me", requireAuth, asyncHandler(users.me));
 router.get("/users/me/privacy", requireAuth, asyncHandler(users.getPrivacy));
 router.patch(
@@ -262,6 +262,7 @@ router.delete(
   requireActive,
   asyncHandler(data.deleteMyAccount),
 );
+router.get("/users/suggestions", requireAuth, readLimiter, asyncHandler(users.suggestions));
 router.get("/users/me/earnings", requireAuth, asyncHandler(payments.earnings));
 router.get("/users/:username", requireAuth, asyncHandler(users.getProfile));
 router.get(
