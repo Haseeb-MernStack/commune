@@ -31,6 +31,7 @@ import {
   reportQuerySchema,
   resetPasswordSchema,
   resolveReportSchema,
+  searchPostsQuerySchema,
   searchQuerySchema,
   updateProfileSchema,
   verifyEmailSchema,
@@ -324,7 +325,7 @@ router.get(
   "/search/posts",
   requireAuth,
   searchLimiter,
-  validate(searchQuerySchema, "query"),
+  validate(searchPostsQuerySchema, "query"),
   asyncHandler(search.posts),
 );
 

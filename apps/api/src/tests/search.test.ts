@@ -3,7 +3,9 @@ import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { searchQuerySchema } from "@commune/shared";
 import { createApp } from "../app.js";
+import { Block } from "../models/Block.js";
 import { Bookmark } from "../models/Bookmark.js";
+import { Follow } from "../models/Follow.js";
 import { Like } from "../models/Like.js";
 import { Post } from "../models/Post.js";
 import { Purchase } from "../models/Purchase.js";
@@ -216,5 +218,120 @@ describe("GET /api/search/posts paging", () => {
     const cursor = encodeCursor({ score: 1, id: "not-an-id", depth: 1 } as never);
     const res = await request(app).get(`/api/search/posts?q=hello&cursor=${cursor}`).set(auth);
     expect(res.status).toBe(400);
+  });
+});
+
+describe("GET /api/search/posts filters", () => {
+  const FRIEND = new mongoose.Types.ObjectId();
+  const OTHER_FRIEND = new mongoose.Types.ObjectId();
+
+  /** Runs one search and returns the $match stage that was sent to MongoDB. */
+  async function matchFor(query: string) {
+    const aggregate = vi.spyOn(Post, "aggregate").mockResolvedValue([] as never);
+    vi.spyOn(Post, "populate").mockImplementation(((rows: unknown) =>
+      Promise.resolve(rows)) as never);
+    const res = await request(app).get(`/api/search/posts?q=hello${query}`).set(auth);
+    const pipeline = aggregate.mock.calls[0]?.[0] as unknown as
+      | { $match?: Record<string, unknown> }[]
+      | undefined;
+    return { res, match: pipeline?.[0]?.$match, aggregate };
+  }
+
+  const follows = (ids: mongoose.Types.ObjectId[]) =>
+    vi
+      .spyOn(Follow, "find")
+      .mockReturnValue(queryChain(ids.map((following) => ({ following }))) as never);
+
+  it("adds nothing without filters", async () => {
+    const { res, match } = await matchFor("");
+    expect(res.status).toBe(200);
+    expect(match).toEqual({ $text: { $search: "hello" } });
+  });
+
+  it("hasImage keeps only posts that have an image", async () => {
+    const { match } = await matchFor("&hasImage=true");
+    expect(match).toEqual({ $text: { $search: "hello" }, imageUrl: { $ne: null } });
+  });
+
+  it("hasImage=false is the same as no filter", async () => {
+    const { match } = await matchFor("&hasImage=false");
+    expect(match).toEqual({ $text: { $search: "hello" } });
+  });
+
+  it.each([
+    ["day", 24],
+    ["week", 7 * 24],
+    ["month", 30 * 24],
+    ["year", 365 * 24],
+  ])("since=%s means the last %i hours, worked out by the server", async (word, hours) => {
+    const before = Date.now();
+    const { res, match } = await matchFor(`&since=${word}`);
+    const after = Date.now();
+    expect(res.status).toBe(200);
+    const from = (match!.createdAt as { $gte: Date }).$gte.getTime();
+    expect(from).toBeGreaterThanOrEqual(before - hours * 3_600_000);
+    expect(from).toBeLessThanOrEqual(after - hours * 3_600_000);
+  });
+
+  it("following keeps only people the signed-in person follows", async () => {
+    const find = follows([FRIEND, OTHER_FRIEND]);
+    const { match } = await matchFor("&following=true");
+    // The list comes from the session, never from the request.
+    expect(find).toHaveBeenCalledWith({ follower: ME });
+    expect(match!.author).toEqual({ $in: [FRIEND, OTHER_FRIEND] });
+  });
+
+  it("following with nobody followed finds nothing instead of everything", async () => {
+    follows([]);
+    const { match } = await matchFor("&following=true");
+    expect(match!.author).toEqual({ $in: [] });
+  });
+
+  it("following=false does not look anyone up", async () => {
+    const find = follows([FRIEND]);
+    const { match } = await matchFor("&following=false");
+    expect(find).not.toHaveBeenCalled();
+    expect(match).toEqual({ $text: { $search: "hello" } });
+  });
+
+  it("all filters combine in one match", async () => {
+    follows([FRIEND]);
+    const { res, match } = await matchFor("&hasImage=true&since=week&following=true");
+    expect(res.status).toBe(200);
+    expect(match).toEqual({
+      $text: { $search: "hello" },
+      author: { $in: [FRIEND] },
+      imageUrl: { $ne: null },
+      createdAt: { $gte: expect.any(Date) },
+    });
+  });
+
+  it("still leaves out blocked and muted people when following is on", async () => {
+    follows([FRIEND, OTHER_FRIEND]);
+    const blocked = new mongoose.Types.ObjectId();
+    vi.spyOn(Block, "find").mockReturnValue(queryChain([{ blocked }]) as never);
+    const { match } = await matchFor("&following=true");
+    expect(match!.author).toEqual({ $nin: [blocked], $in: [FRIEND, OTHER_FRIEND] });
+  });
+
+  it.each([
+    "&since=decade",
+    "&since=2020-01-01",
+    "&hasImage=yes",
+    "&hasImage=1",
+    "&following=maybe",
+    "&since[$gt]=1",
+    "&hasImage[$ne]=true",
+  ])("rejects an invalid value (%s) with a 400 and searches nothing", async (query) => {
+    const aggregate = vi.spyOn(Post, "aggregate");
+    const res = await request(app).get(`/api/search/posts?q=hello${query}`).set(auth);
+    expect(res.status).toBe(400);
+    expect(aggregate).not.toHaveBeenCalled();
+  });
+
+  it("does not apply the filters to people search", async () => {
+    vi.spyOn(User, "find").mockReturnValue(queryChain([]) as never);
+    const res = await request(app).get("/api/search/users?q=sam&since=decade").set(auth);
+    expect(res.status).toBe(200);
   });
 });

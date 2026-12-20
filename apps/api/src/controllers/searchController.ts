@@ -1,7 +1,8 @@
 import type { Request, Response } from "express";
 import mongoose from "mongoose";
-import type { Page, PostDTO, UserSummaryDTO } from "@commune/shared";
+import type { Page, PostDTO, SearchSince, UserSummaryDTO } from "@commune/shared";
 import { SEARCH_PAGE_SIZE } from "@commune/shared";
+import { Follow } from "../models/Follow.js";
 import { Post } from "../models/Post.js";
 import { User } from "../models/User.js";
 import { isPlusActive } from "../utils/plan.js";
@@ -19,7 +20,18 @@ import { hiddenAuthorIds } from "../services/blockService.js";
 interface SearchQuery {
   q: string;
   cursor?: string;
+  hasImage?: "true" | "false";
+  following?: "true" | "false";
+  since?: SearchSince;
 }
+
+/** The `since` words as lengths of time. The client sends a word, never a date. */
+const SINCE_MS: Record<SearchSince, number> = {
+  day: 24 * 60 * 60 * 1000,
+  week: 7 * 24 * 60 * 60 * 1000,
+  month: 30 * 24 * 60 * 60 * 1000,
+  year: 365 * 24 * 60 * 60 * 1000,
+};
 
 const readQuery = (res: Response) => (res.locals as { query: SearchQuery }).query;
 
@@ -64,15 +76,32 @@ export async function users(req: Request, res: Response) {
  * Posts matching the words, best match first. Only free text is searched, never paid content.
  * Paged with a cursor (text score, then id) instead of skip: a text score cannot be filtered in
  * a find, so this is a small aggregation. Pages never overlap or miss results when posts arrive.
+ *
+ * Optional filters narrow the match, alone or together: only posts with an image, only posts from
+ * the last day, week, month or year, and only posts by people the viewer follows.
+ *
+ * @route GET /api/search/posts
+ * @auth required
  */
 export async function posts(req: Request, res: Response) {
-  const { q, cursor } = readQuery(res);
+  const { q, cursor, hasImage, following, since } = readQuery(res);
   const after = cursor ? decodePostCursor(cursor) : null;
   const hidden = await hiddenAuthorIds(req.userId!);
+
+  // One rule for the author: not hidden, and (when asked) someone the viewer follows.
+  const author: { $nin?: unknown[]; $in?: unknown[] } = {};
+  if (hidden.length > 0) author.$nin = hidden;
+  if (following === "true") {
+    const follows = await Follow.find({ follower: req.userId }).select("following").lean();
+    author.$in = follows.map((f) => f.following);
+  }
+  const match: Record<string, unknown> = { $text: { $search: q } };
+  if (author.$nin || author.$in) match.author = author;
+  if (hasImage === "true") match.imageUrl = { $ne: null };
+  if (since) match.createdAt = { $gte: new Date(Date.now() - SINCE_MS[since]) };
+
   const rows = (await Post.aggregate([
-    {
-      $match: { $text: { $search: q }, ...(hidden.length > 0 ? { author: { $nin: hidden } } : {}) },
-    },
+    { $match: match },
     { $addFields: { score: { $meta: "textScore" } } },
     ...(after
       ? [

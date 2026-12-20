@@ -2934,3 +2934,30 @@ button.side-link {
 .emoji-full {
   margin-left: 6px;
 }
+
+/* Search: filters for the posts tab */
+.search-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 8px 0 12px;
+}
+.search-filters label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.search-filters select {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+.search-filters-status {
+  flex-basis: 100%;
+  margin: 0;
+}
