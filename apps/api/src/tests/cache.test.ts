@@ -1,5 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { KEY_PREFIX, createCache } from "../services/cache.js";
+import {
+  KEY_PREFIX,
+  clearSingleFlight,
+  createCache,
+  createSingleFlight,
+  getSingleFlightStats,
+  singleFlight,
+} from "../services/cache.js";
 
 const URL = "https://redis.example.test";
 
@@ -121,5 +128,109 @@ describe("memory limit", () => {
     // The oldest live entry is dropped to stay at the limit; the newest survive.
     expect(await cache.get("keep")).toBeNull();
     expect(await cache.get("k4999")).toBe(4999);
+  });
+});
+
+describe("singleFlight", () => {
+  it("shares one execution across ten concurrent callers and cleans up", async () => {
+    const sf = createSingleFlight();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const load = vi.fn(async () => {
+      await gate;
+      return { ok: true };
+    });
+
+    const pending = Array.from({ length: 10 }, () => sf.run("posts:head", load));
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    expect(sf.size).toBe(1);
+    expect(sf.collapsed).toBe(9);
+    release();
+
+    const results = await Promise.all(pending);
+    for (const r of results) expect(r).toEqual({ ok: true });
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(sf.size).toBe(0);
+
+    // Subsequent call after settlement runs a fresh load.
+    await sf.run("posts:head", load);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares failures without remembering them and keeps different keys separate", async () => {
+    const sf = createSingleFlight();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let failNext = true;
+    const flaky = vi.fn(async () => {
+      await gate;
+      if (failNext) throw new Error("boom");
+      return "ok";
+    });
+    const other = vi.fn(async () => "other");
+
+    const p1 = sf.run("k1", flaky);
+    const p2 = sf.run("k1", flaky);
+    const pOther = sf.run("k2", other);
+    await vi.waitFor(() => expect(flaky).toHaveBeenCalledTimes(1));
+    expect(await pOther).toBe("other");
+    expect(other).toHaveBeenCalledTimes(1);
+
+    release();
+    await expect(p1).rejects.toThrow("boom");
+    await expect(p2).rejects.toThrow("boom");
+    expect(sf.size).toBe(0);
+
+    failNext = false;
+    expect(await sf.run("k1", flaky)).toBe("ok");
+    expect(flaky).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not cancel remaining callers when one caller stops waiting", async () => {
+    clearSingleFlight();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const load = vi.fn(async () => {
+      await gate;
+      return "done";
+    });
+
+    const caller1 = Promise.race([
+      singleFlight("abort-test", load),
+      Promise.reject(new Error("caller1 aborted")),
+    ]);
+    const caller2 = singleFlight("abort-test", load);
+    await expect(caller1).rejects.toThrow("caller1 aborted");
+    expect(getSingleFlightStats().collapsed).toBeGreaterThanOrEqual(1);
+
+    release();
+    expect(await caller2).toBe("done");
+    clearSingleFlight();
+  });
+
+  it("collapses concurrent cache.remember misses into a single load", async () => {
+    const cache = createCache();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const load = vi.fn(async () => {
+      await gate;
+      return ["fresh"];
+    });
+
+    const calls = Array.from({ length: 5 }, () => cache.remember("shared-key", 60, load));
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    release();
+
+    const results = await Promise.all(calls);
+    for (const r of results) expect(r).toEqual(["fresh"]);
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });

@@ -2,11 +2,13 @@ import mongoose from "mongoose";
 import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
+import { clearPublicFeedCache } from "../controllers/publicController.js";
 import { Post } from "../models/Post.js";
 
 const app = createApp();
 
-afterEach(() => {
+afterEach(async () => {
+  await clearPublicFeedCache();
   vi.restoreAllMocks();
 });
 
@@ -85,5 +87,108 @@ describe("GET /api/public/posts", () => {
     await request(app).get(`/api/public/posts?cursor=${cursor}`);
     expect(find).toHaveBeenCalledTimes(5);
     vi.useRealTimers();
+  });
+
+  it("collapses ten concurrent identical requests into one database query", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const find = vi.spyOn(Post, "find").mockImplementation(() => {
+      const chain: Record<string, unknown> = {};
+      for (const step of ["sort", "limit", "populate"]) chain[step] = vi.fn(() => chain);
+      chain.lean = async () => {
+        await gate;
+        return [row("Shared")];
+      };
+      return chain as never;
+    });
+
+    const pending = Array.from({ length: 10 }, () =>
+      request(app)
+        .get("/api/public/posts?limit=5")
+        .then((res) => res),
+    );
+    await vi.waitFor(() => expect(find).toHaveBeenCalled());
+    release();
+
+    const responses = await Promise.all(pending);
+    for (const res of responses) {
+      expect(res.status).toBe(200);
+      expect(res.body.items[0].content).toBe("Shared");
+    }
+    expect(find).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares an in-flight failure without caching it for the next request", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const find = vi.spyOn(Post, "find").mockImplementation(() => {
+      calls += 1;
+      const attempt = calls;
+      const chain: Record<string, unknown> = {};
+      for (const step of ["sort", "limit", "populate"]) chain[step] = vi.fn(() => chain);
+      chain.lean = async () => {
+        if (attempt === 1) {
+          await gate;
+          throw new Error("db timeout");
+        }
+        return [row("Recovered")];
+      };
+      return chain as never;
+    });
+
+    const pending = Array.from({ length: 3 }, () =>
+      request(app)
+        .get("/api/public/posts?limit=6")
+        .then((res) => res),
+    );
+    await vi.waitFor(() => expect(find).toHaveBeenCalled());
+    release();
+
+    const failed = await Promise.all(pending);
+    for (const res of failed) {
+      expect(res.status).toBe(500);
+    }
+    expect(find).toHaveBeenCalledTimes(1);
+
+    const retry = await request(app).get("/api/public/posts?limit=6");
+    expect(retry.status).toBe(200);
+    expect(retry.body.items[0].content).toBe("Recovered");
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  it("collapses concurrent trending requests into one database query", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const find = vi.spyOn(Post, "find").mockImplementation(() => {
+      const chain: Record<string, unknown> = {};
+      for (const step of ["sort", "limit", "populate"]) chain[step] = vi.fn(() => chain);
+      chain.lean = async () => {
+        await gate;
+        return [row("Trending")];
+      };
+      return chain as never;
+    });
+
+    const pending = Array.from({ length: 5 }, () =>
+      request(app)
+        .get("/api/public/posts/trending?limit=5")
+        .then((res) => res),
+    );
+    await vi.waitFor(() => expect(find).toHaveBeenCalled());
+    release();
+
+    const responses = await Promise.all(pending);
+    for (const res of responses) {
+      expect(res.status).toBe(200);
+      expect(res.body.items[0].content).toBe("Trending");
+    }
+    expect(find).toHaveBeenCalledTimes(1);
   });
 });

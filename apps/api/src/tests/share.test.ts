@@ -104,6 +104,43 @@ describe("GET /api/share/post/:id", () => {
 
     expect((await request(app).get("/api/share/post/not-an-id")).status).toBe(404);
   });
+
+  it("collapses concurrent requests for the same post preview into one lookup", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const findById = vi.spyOn(Post, "findById").mockImplementation(() => {
+      const chain: Record<string, unknown> = {};
+      chain.select = vi.fn(() => chain);
+      chain.populate = vi.fn(() => chain);
+      chain.lean = async () => {
+        await gate;
+        return {
+          content: "Concurrent post",
+          imageUrl: null,
+          priceCents: null,
+          author: { username: "sam", banned: false },
+        };
+      };
+      return chain as never;
+    });
+
+    const pending = Array.from({ length: 5 }, () =>
+      request(app)
+        .get(`/api/share/post/${id}`)
+        .then((res) => res),
+    );
+    await vi.waitFor(() => expect(findById).toHaveBeenCalled());
+    release();
+
+    const responses = await Promise.all(pending);
+    for (const res of responses) {
+      expect(res.status).toBe(200);
+      expect(res.text).toContain("Concurrent post");
+    }
+    expect(findById).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("GET /api/share/user/:username", () => {
