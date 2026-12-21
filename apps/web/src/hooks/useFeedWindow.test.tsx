@@ -98,6 +98,9 @@ describe("feed memory window", () => {
 
     expect(h.api).toHaveBeenCalledTimes(1);
     expect(String(h.api.mock.calls[0]![0])).toContain(`after=${idOf(before[0]!)}`);
+    await waitFor(() =>
+      expect(result.current.data!.pages[0]!.items[0]!.id).toBe(idOf(before[0]! + 20)),
+    );
     const after = result.current.data!.pages.flatMap((p) => p.items.map((x) => Number(x.id)));
     expect(result.current.data!.pages.length).toBeLessThanOrEqual(MAX_PAGES);
     // 20 newer posts now sit on top of what was the top, in order and without a gap.
