@@ -18,6 +18,7 @@ import type {
   UpdateProfileInput,
 } from "@commune/shared";
 import { queryKeys } from "../lib/queryKeys";
+import { plainPageQuery, postWindow, type PostPageParam } from "../lib/postWindow";
 import { api, ApiError, withQuery } from "../lib/api";
 import { createPollingBackoff } from "../lib/pollingBackoff";
 import { useAuth } from "../store/auth";
@@ -39,13 +40,12 @@ export function useProfile(username: string) {
 export function useUserPosts(username: string) {
   return useInfiniteQuery({
     queryKey: queryKeys.feed.user(username),
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) =>
+    ...postWindow,
+    queryFn: ({ pageParam, signal }: { pageParam: PostPageParam; signal: AbortSignal }) =>
       api<Page<PostDTO>>(
-        withQuery(`/users/${encodeURIComponent(username)}/posts`, { cursor: pageParam }),
+        withQuery(`/users/${encodeURIComponent(username)}/posts`, plainPageQuery(pageParam)),
         { signal },
       ),
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
 

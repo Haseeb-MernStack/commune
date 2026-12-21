@@ -25,6 +25,7 @@ import {
   googleLoginSchema,
   loginSchema,
   paginationSchema,
+  postPageQuerySchema,
   securityEventsQuerySchema,
   createApiTokenSchema,
   registerSchema,
@@ -280,7 +281,7 @@ router.get("/users/:username", requireAuth, asyncHandler(users.getProfile));
 router.get(
   "/users/:username/posts",
   requireAuth,
-  validate(paginationSchema, "query"),
+  validate(postPageQuerySchema, "query"),
   asyncHandler(users.userPosts),
 );
 router.get(
@@ -361,7 +362,7 @@ router.get("/communities/:slug", requireAuth, asyncHandler(communities.get));
 router.get(
   "/communities/:slug/posts",
   requireAuth,
-  validate(paginationSchema, "query"),
+  validate(postPageQuerySchema, "query"),
   asyncHandler(communities.posts),
 );
 router.get(
@@ -382,7 +383,7 @@ router.delete(
 router.get(
   "/posts",
   requireAuth,
-  validate(paginationSchema, "query"),
+  validate(postPageQuerySchema, "query"),
   asyncHandler(posts.listPosts),
 );
 router.post(

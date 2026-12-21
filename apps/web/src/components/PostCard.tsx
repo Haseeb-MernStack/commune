@@ -208,7 +208,7 @@ export default function PostCard({
   if (hidden.has(post.id)) return null;
 
   return (
-    <article ref={cardRef} className="card post ig-post">
+    <article ref={cardRef} className="card post ig-post" data-post-id={post.id}>
       {post.pinned && (
         <div className="pinned-label muted">
           <Icon name="pin" size={14} />

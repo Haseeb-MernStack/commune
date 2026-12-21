@@ -598,6 +598,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/After"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Feed"
       responses:
@@ -1464,6 +1465,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CommunitySlug"
         - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/After"
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
@@ -2138,6 +2140,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Username"
         - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/After"
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
@@ -4000,6 +4003,13 @@ components:
       description: Where to continue. Use the `nextCursor` from the previous page. Leave it out for the first page.
       schema:
         type: string
+    After:
+      name: after
+      in: query
+      required: false
+      description: Loads the page of posts just newer than this post id, still newest first. Use the `previousCursor` of a page to get the page above it. Do not send it together with `cursor`.
+      schema:
+        type: string
     Limit:
       name: limit
       in: query
@@ -4806,6 +4816,9 @@ components:
         nextCursor:
           type: [string, "null"]
           description: What to send to get the next page, or null when there are no more posts. Send it as `cursor` on routes that take a cursor, or as `page` on `GET /search/posts`.
+        previousCursor:
+          type: [string, "null"]
+          description: On `GET /posts`, `GET /users/{username}/posts` and `GET /communities/{slug}/posts` only. What to send as `after` to get the page just above this one, or null when this page starts at the top of the list. The web app uses it to load back pages it dropped from memory.
     CreatePostRequest:
       type: object
       required: [content]
