@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { isAborted, markAborted, remainingMs, runWithBudget } from "../config/requestBudget.js";
 import {
   KEY_PREFIX,
   clearSingleFlight,
@@ -232,5 +233,66 @@ describe("singleFlight", () => {
     const results = await Promise.all(calls);
     for (const r of results) expect(r).toEqual(["fresh"]);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs shared flight work detached from the initiating request budget", async () => {
+    clearSingleFlight();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let abortedInsideFlight = true;
+    let remainingInsideFlight = 0;
+
+    const flightPromise = runWithBudget(
+      8000,
+      () => "GET /api/share/post/1",
+      () => {
+        const p = singleFlight("detached-budget", async () => {
+          await gate;
+          abortedInsideFlight = isAborted();
+          remainingInsideFlight = remainingMs();
+          return "ok";
+        });
+        markAborted();
+        return p;
+      },
+    );
+
+    release();
+    expect(await flightPromise).toBe("ok");
+    expect(abortedInsideFlight).toBe(false);
+    expect(remainingInsideFlight).toBe(Infinity);
+    clearSingleFlight();
+  });
+
+  it("retires an invalidated remember flight so stale results neither join nor populate cache", async () => {
+    const cache = createCache();
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    let calls = 0;
+    const load = vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        await firstGate;
+        return "stale";
+      }
+      return "fresh";
+    });
+
+    const first = cache.remember("suggestions:u1", 60, load);
+    await vi.waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+
+    await cache.del("suggestions:u1");
+
+    const second = await cache.remember("suggestions:u1", 60, load);
+    expect(second).toBe("fresh");
+    expect(load).toHaveBeenCalledTimes(2);
+
+    releaseFirst();
+    expect(await first).toBe("stale");
+    expect(await cache.get("suggestions:u1")).toBe("fresh");
   });
 });

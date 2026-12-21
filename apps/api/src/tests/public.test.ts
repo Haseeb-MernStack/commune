@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { clearPublicFeedCache } from "../controllers/publicController.js";
 import { Post } from "../models/Post.js";
+import { cache } from "../services/cache.js";
 
 const app = createApp();
 
@@ -17,6 +18,30 @@ function queryChain(result: unknown) {
   for (const step of ["sort", "limit", "populate"]) chain[step] = vi.fn(() => chain);
   chain.lean = () => Promise.resolve(result);
   return chain;
+}
+
+function trackCompletedCacheGets() {
+  const origGet = cache.get.bind(cache);
+  let completed = 0;
+  vi.spyOn(cache, "get").mockImplementation(async (key) => {
+    const value = await origGet(key);
+    completed += 1;
+    return value;
+  });
+  return () => completed;
+}
+
+async function waitForAllCallersInFlight(
+  expectedCallers: number,
+  getCompletedGets: () => number,
+  findSpy: { mock: { calls: unknown[] } },
+) {
+  await vi.waitFor(() => {
+    expect(findSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
+    // N initial cache.get lookups + 1 leader double-check inside the flight
+    expect(getCompletedGets()).toBeGreaterThanOrEqual(expectedCallers + 1);
+  });
+  await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
 describe("GET /api/public/posts", () => {
@@ -90,6 +115,7 @@ describe("GET /api/public/posts", () => {
   });
 
   it("collapses ten concurrent identical requests into one database query", async () => {
+    const getCompletedGets = trackCompletedCacheGets();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -109,7 +135,7 @@ describe("GET /api/public/posts", () => {
         .get("/api/public/posts?limit=5")
         .then((res) => res),
     );
-    await vi.waitFor(() => expect(find).toHaveBeenCalled());
+    await waitForAllCallersInFlight(10, getCompletedGets, find);
     release();
 
     const responses = await Promise.all(pending);
@@ -121,6 +147,7 @@ describe("GET /api/public/posts", () => {
   });
 
   it("shares an in-flight failure without caching it for the next request", async () => {
+    const getCompletedGets = trackCompletedCacheGets();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -146,7 +173,7 @@ describe("GET /api/public/posts", () => {
         .get("/api/public/posts?limit=6")
         .then((res) => res),
     );
-    await vi.waitFor(() => expect(find).toHaveBeenCalled());
+    await waitForAllCallersInFlight(3, getCompletedGets, find);
     release();
 
     const failed = await Promise.all(pending);
@@ -162,6 +189,7 @@ describe("GET /api/public/posts", () => {
   });
 
   it("collapses concurrent trending requests into one database query", async () => {
+    const getCompletedGets = trackCompletedCacheGets();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -181,7 +209,7 @@ describe("GET /api/public/posts", () => {
         .get("/api/public/posts/trending?limit=5")
         .then((res) => res),
     );
-    await vi.waitFor(() => expect(find).toHaveBeenCalled());
+    await waitForAllCallersInFlight(5, getCompletedGets, find);
     release();
 
     const responses = await Promise.all(pending);

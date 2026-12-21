@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
+import { runOutsideBudget } from "../config/requestBudget.js";
 
 /**
  * A small cache shared by the serverless instances when Redis is configured, and a per-instance
@@ -20,6 +21,8 @@ const MAX_MEMORY_ENTRIES = 5000;
 export interface SingleFlight {
   /** Runs `fn` once per key while in flight; concurrent callers share the pending promise. */
   run<T>(key: string, fn: () => Promise<T>): Promise<T>;
+  /** Retires any pending execution for `key` so subsequent callers start a fresh execution. */
+  invalidate(key: string): void;
   /** Total number of concurrent callers collapsed into an in-flight execution. */
   readonly collapsed: number;
   /** Number of keys currently in flight. */
@@ -48,6 +51,9 @@ export function createSingleFlight(): SingleFlight {
       inFlight.clear();
       collapsed = 0;
     },
+    invalidate(key: string) {
+      inFlight.delete(key);
+    },
     run<T>(key: string, fn: () => Promise<T>): Promise<T> {
       const existing = inFlight.get(key);
       if (existing) {
@@ -56,7 +62,7 @@ export function createSingleFlight(): SingleFlight {
         return existing as Promise<T>;
       }
       const promise = Promise.resolve()
-        .then(fn)
+        .then(() => runOutsideBudget(fn))
         .finally(() => {
           if (inFlight.get(key) === promise) inFlight.delete(key);
         });
@@ -115,6 +121,7 @@ export function createCache(options: Options = {}): Cache {
   const shared = Boolean(url?.startsWith("https://") && token);
   const memory = new Map<string, Entry>();
   const inFlight = createSingleFlight();
+  const activeRemember = new Map<string, Set<{ stale: boolean }>>();
   let warned = false;
 
   /** Keeps the memory copy small in a long-running process: expired entries first, then the oldest. */
@@ -198,6 +205,11 @@ export function createCache(options: Options = {}): Cache {
     },
 
     async del(key) {
+      inFlight.invalidate(key);
+      const active = activeRemember.get(key);
+      if (active) {
+        for (const token of active) token.stale = true;
+      }
       const k = KEY_PREFIX + key;
       memory.delete(k);
       if (shared) {
@@ -234,11 +246,23 @@ export function createCache(options: Options = {}): Cache {
       const hit = await cache.get<T>(key);
       if (hit !== null) return hit;
       return inFlight.run(key, async () => {
-        const again = await cache.get<T>(key);
-        if (again !== null) return again;
-        const value = await load();
-        await cache.set(key, value, ttlSeconds);
-        return value;
+        const token = { stale: false };
+        let set = activeRemember.get(key);
+        if (!set) {
+          set = new Set();
+          activeRemember.set(key, set);
+        }
+        set.add(token);
+        try {
+          const again = await cache.get<T>(key);
+          if (again !== null && !token.stale) return again;
+          const value = await load();
+          if (!token.stale) await cache.set(key, value, ttlSeconds);
+          return value;
+        } finally {
+          set.delete(token);
+          if (set.size === 0) activeRemember.delete(key);
+        }
       });
     },
   };

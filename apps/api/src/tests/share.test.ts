@@ -5,10 +5,12 @@ import { createApp } from "../app.js";
 import { Post } from "../models/Post.js";
 import { User } from "../models/User.js";
 import { clip, esc } from "../controllers/shareController.js";
+import { clearSingleFlight, getSingleFlightStats } from "../services/cache.js";
 
 const app = createApp();
 
 afterEach(() => {
+  clearSingleFlight();
   vi.restoreAllMocks();
 });
 
@@ -106,6 +108,7 @@ describe("GET /api/share/post/:id", () => {
   });
 
   it("collapses concurrent requests for the same post preview into one lookup", async () => {
+    clearSingleFlight();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -131,7 +134,10 @@ describe("GET /api/share/post/:id", () => {
         .get(`/api/share/post/${id}`)
         .then((res) => res),
     );
-    await vi.waitFor(() => expect(findById).toHaveBeenCalled());
+    await vi.waitFor(() => {
+      expect(findById).toHaveBeenCalledTimes(1);
+      expect(getSingleFlightStats().collapsed).toBe(4);
+    });
     release();
 
     const responses = await Promise.all(pending);
