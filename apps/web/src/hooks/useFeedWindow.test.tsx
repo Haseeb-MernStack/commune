@@ -88,6 +88,7 @@ describe("feed memory window", () => {
         await result.current.fetchNextPage();
       });
     }
+    await waitFor(() => expect(result.current.isFetching).toBe(false));
     const before = result.current.data!.pages.flatMap((p) => p.items.map((x) => Number(x.id)));
     h.api.mockClear();
 
