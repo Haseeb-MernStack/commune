@@ -206,6 +206,15 @@ export const paginationSchema = z.object({
   feed: z.enum(["all", "following"]).default("all"),
 });
 
+/**
+ * GET /posts, /users/:username/posts and /communities/:slug/posts: a page of posts, newest first.
+ * `cursor` continues older, `after` loads the page of posts just newer than that id (used to load
+ * back pages the web app dropped from memory). Only one of the two may be sent.
+ */
+export const postPageQuerySchema = paginationSchema.extend({
+  after: z.string().optional(),
+});
+
 /** GET /users/:username/followers and /following: a page of people, newest first. */
 export const followListQuerySchema = paginationSchema.omit({ feed: true });
 
@@ -591,6 +600,11 @@ export interface CreatedApiTokenDTO extends ApiTokenDTO {
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;
+  /**
+   * Post lists only: send as `after` to get the page just above this one, or null/absent when this
+   * page starts at the top of the list.
+   */
+  previousCursor?: string | null;
 }
 
 export interface ProfileDTO extends PublicUser {

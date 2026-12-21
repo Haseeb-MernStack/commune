@@ -11,7 +11,7 @@ import { api, withQuery } from "../lib/api";
 import { rollbackPost, snapshotPost, updatePostEverywhere, type FeedData } from "../lib/cache";
 import { queryKeys, type FeedKind } from "../lib/queryKeys";
 import { scheduleDelete, undoDelete } from "../lib/pendingDeletes";
-import { pageParams } from "../lib/pageSize";
+import { postPageQuery, postWindow, type PostPageParam } from "../lib/postWindow";
 import { showToast } from "../lib/toast";
 
 export type FeedType = FeedKind;
@@ -19,10 +19,9 @@ export type FeedType = FeedKind;
 export function useFeed(feed: FeedType = "all") {
   return useInfiniteQuery({
     queryKey: queryKeys.feed.list(feed),
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) =>
-      api<Page<PostDTO>>(withQuery("/posts", { feed, ...pageParams(pageParam) }), { signal }),
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
+    ...postWindow,
+    queryFn: ({ pageParam, signal }: { pageParam: PostPageParam; signal: AbortSignal }) =>
+      api<Page<PostDTO>>(withQuery("/posts", { feed, ...postPageQuery(pageParam) }), { signal }),
   });
 }
 

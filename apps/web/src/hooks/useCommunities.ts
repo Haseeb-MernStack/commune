@@ -7,6 +7,7 @@ import type {
   PostDTO,
 } from "@commune/shared";
 import { queryKeys } from "../lib/queryKeys";
+import { plainPageQuery, postWindow, type PostPageParam } from "../lib/postWindow";
 import { api, withQuery } from "../lib/api";
 
 export function useCommunities(filter: { q?: string; mine?: boolean }) {
@@ -30,12 +31,11 @@ export function useCommunity(slug: string) {
 export function useCommunityPosts(slug: string) {
   return useInfiniteQuery({
     queryKey: queryKeys.feed.community(slug),
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) =>
-      api<Page<PostDTO>>(withQuery(`/communities/${slug}/posts`, { cursor: pageParam }), {
+    ...postWindow,
+    queryFn: ({ pageParam, signal }: { pageParam: PostPageParam; signal: AbortSignal }) =>
+      api<Page<PostDTO>>(withQuery(`/communities/${slug}/posts`, plainPageQuery(pageParam)), {
         signal,
       }),
-    getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
 

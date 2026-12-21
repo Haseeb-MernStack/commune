@@ -115,33 +115,41 @@ export async function sendPostPage(
   baseFilter: Record<string, unknown>,
   pinnedId: mongoose.Types.ObjectId | null = null,
 ) {
-  const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
+  const { cursor, after, limit } = (
+    res.locals as { query: { cursor?: string; after?: string; limit: number } }
+  ).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
+  if (after && !mongoose.isValidObjectId(after)) throw badRequest("Invalid cursor");
+  if (cursor && after) throw badRequest("Send either cursor or after, not both");
 
   // A pinned post is shown once, first, on the first page only, so the rest of the list leaves it out.
   const idFilter = {
     ...(cursor ? { $lt: cursor } : {}),
+    ...(after ? { $gt: after } : {}),
     ...(pinnedId ? { $ne: pinnedId } : {}),
   };
   const filter = Object.keys(idFilter).length > 0 ? { ...baseFilter, _id: idFilter } : baseFilter;
-  const pinned =
-    pinnedId && !cursor
-      ? ((await Post.findOne({ ...baseFilter, _id: pinnedId })
-          .select(WITHOUT_PREMIUM)
-          .populate("author", AUTHOR_FIELDS)
-          .populate("community", COMMUNITY_FIELDS)
-          .lean()) as unknown as PopulatedPost | null)
-      : null;
-  const rows = (await Post.find(filter)
+  // The top of the list is the page with neither cursor, or an `after` page with nothing newer.
+  const pinnedLoad = (pinnedId: mongoose.Types.ObjectId) =>
+    Post.findOne({ ...baseFilter, _id: pinnedId })
+      .select(WITHOUT_PREMIUM)
+      .populate("author", AUTHOR_FIELDS)
+      .populate("community", COMMUNITY_FIELDS)
+      .lean() as unknown as Promise<PopulatedPost | null>;
+  // `after` reads the nearest newer posts (oldest first), then puts them back in newest-first order.
+  const found = (await Post.find(filter)
     .select(WITHOUT_PREMIUM)
-    .sort({ _id: -1 })
+    .sort({ _id: after ? 1 : -1 })
     .limit(limit + 1)
     .populate("author", AUTHOR_FIELDS)
     .populate("community", COMMUNITY_FIELDS)
     .lean()) as unknown as PopulatedPost[];
-
-  const hasMore = rows.length > limit;
-  const posts = hasMore ? rows.slice(0, limit) : rows;
+  const rows = after ? [...found].reverse() : found;
+  // With `after`, the extra row is the newest one: it means there is still more above this page.
+  const hasMore = found.length > limit;
+  const posts = hasMore ? (after ? rows.slice(1) : rows.slice(0, limit)) : rows;
+  const atTop = after ? !hasMore : !cursor;
+  const pinned = pinnedId && atTop ? await pinnedLoad(pinnedId) : null;
   const shown = pinned ? [pinned, ...posts] : posts;
   const ids = shown.map((p) => p._id);
   const [liked, saved, unlocked] = await Promise.all([
@@ -161,7 +169,13 @@ export async function sendPostPage(
         p === pinned,
       );
     }),
-    nextCursor: hasMore ? (posts[posts.length - 1]?._id.toString() ?? null) : null,
+    // Going older: another page exists when the extra row came back. Going newer (after), the
+    // posts below this page are always still there, so there is an older page to continue with.
+    nextCursor: (after ? posts.length > 0 : hasMore)
+      ? (posts[posts.length - 1]?._id.toString() ?? null)
+      : null,
+    // A page that does not start at the top says where to ask for the page above it.
+    previousCursor: atTop ? null : (posts[0]?._id.toString() ?? null),
   };
   res.json(body);
 }
