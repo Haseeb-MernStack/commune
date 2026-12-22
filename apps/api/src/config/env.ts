@@ -119,6 +119,9 @@ const schema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  // Fraction of fast (<500ms) 2xx/3xx HTTP requests to log (0..1). Errors (4xx/5xx) and slow
+  // requests are always logged; set to 1 to log every request.
+  LOG_SAMPLE_RATE: z.coerce.number().min(0).max(1).default(0.1),
   // Comma-separated domains allowed even if they appear on the disposable email list.
   ALLOWED_EMAIL_DOMAINS: z
     .string()
