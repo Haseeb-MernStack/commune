@@ -67,4 +67,11 @@ beforeEach(async () => {
   })) as never);
   vi.spyOn(Block, "exists").mockResolvedValue(null as never);
   vi.spyOn(Block, "deleteMany").mockResolvedValue({} as never);
+
+  // The follower, following and post counters on the user are adjusted with an update next to
+  // each write. With no database those updates are accepted and dropped; profileCounts.test.ts
+  // looks at what they contain.
+  const { User } = await import("../models/User.js");
+  vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+  vi.spyOn(User, "updateMany").mockResolvedValue({} as never);
 });

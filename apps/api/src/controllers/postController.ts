@@ -1,3 +1,4 @@
+import { bumpCount } from "../services/profileCounts.js";
 import mongoose from "mongoose";
 import type { Request, Response } from "express";
 import { FREE_POST_LENGTH } from "@commune/shared";
@@ -239,6 +240,7 @@ export async function createPost(req: Request, res: Response) {
     priceCents: req.body.priceCents ?? null,
     premiumContent: req.body.priceCents != null ? req.body.premiumContent : null,
   });
+  await bumpCount(req.userId!, "postCount", 1);
   const post = await loadPost(created._id.toString());
   // The author can always read their own paid content.
   res.status(201).json(toPostDTO(post, false, true));

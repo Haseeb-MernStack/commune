@@ -25,6 +25,7 @@ import { AppError, badRequest, forbidden, notFound } from "../utils/errors.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
 import { settleOwnedCommunities } from "./communityOwnership.js";
 import { removePosts } from "./moderationService.js";
+import { bumpCounts } from "./profileCounts.js";
 import { disconnectUser } from "./realtime.js";
 import { deleteUploadIfUnused } from "./uploadService.js";
 import { Block } from "../models/Block.js";
@@ -188,6 +189,29 @@ const BILLING_STATES = ["active", "on_trial", "past_due", "paused", "unpaid"];
  *    they bought; and
  *  - payment records, which must be kept for accounting.
  */
+const COUNT_BATCH = 1000;
+
+/**
+ * Before this person's follows are deleted: the people they followed lose a follower and the
+ * people who followed them follow one person fewer. Each of those people has exactly one follow
+ * record with this person, so every counter moves by one.
+ */
+async function settleFollowCounts(uid: mongoose.Types.ObjectId): Promise<void> {
+  for (const [match, other, field] of [
+    [{ follower: uid }, "following", "followerCount"],
+    [{ following: uid }, "follower", "followingCount"],
+  ] as const) {
+    const rows = (await Follow.find(match).select(other).lean()) as unknown as Record<
+      string,
+      mongoose.Types.ObjectId
+    >[];
+    const ids = rows.map((r) => r[other]).filter((id): id is mongoose.Types.ObjectId => !!id);
+    for (let i = 0; i < ids.length; i += COUNT_BATCH) {
+      await bumpCounts(ids.slice(i, i + COUNT_BATCH), field, -1);
+    }
+  }
+}
+
 export async function deleteAccount(userId: string, input: DeleteAccountInput): Promise<void> {
   const uid = new mongoose.Types.ObjectId(userId);
   const user = (await User.findById(uid)
@@ -268,6 +292,7 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
   }
   await Membership.deleteMany({ user: uid });
 
+  await settleFollowCounts(uid);
   await Follow.deleteMany({ $or: [{ follower: uid }, { following: uid }] });
   await Block.deleteMany({ $or: [{ blocker: uid }, { blocked: uid }] });
   await Notification.deleteMany({ $or: [{ user: uid }, { actor: uid }] });
@@ -309,6 +334,9 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
         pushMessages: false,
         pushSocial: false,
         passwordHash: await hashPassword(shell),
+        // Every follow in either direction was removed above.
+        followerCount: 0,
+        followingCount: 0,
       },
       $unset: { googleId: 1 },
     },
