@@ -539,6 +539,7 @@ export const SECURITY_EVENT_TYPES = [
   "token_created",
   "token_used",
   "token_revoked",
+  "refresh_reuse",
 ] as const;
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
 

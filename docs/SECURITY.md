@@ -14,7 +14,7 @@ Emails, uploads and checkouts are limited per address, per account and for the w
 | --- | --- |
 | Passwords | scrypt from `node:crypto` (N=2^16, r=8, p=2), run on the thread pool so hashing never blocks the event loop; login answers are identical for unknown email, wrong password and locked account; dummy hash keeps timing similar. Older bcrypt hashes still work and are replaced at the next sign-in. See "Password hashing" below |
 | Brute force | IP rate limits on auth and email routes, plus a database-backed lock: 8 wrong passwords lock the account for 15 minutes (works across serverless instances) |
-| Sessions | 15-minute access token (HS256 pinned, kept in memory only); refresh token is an opaque random value, stored hashed, rotated on every use, httpOnly + Secure + SameSite=Lax cookie scoped to `/api/auth` |
+| Sessions | 15-minute access token (HS256 pinned, kept in memory only); refresh token is an opaque random value, stored hashed, rotated on every use (a replayed one ends its whole session family), httpOnly + Secure + SameSite=Lax cookie scoped to `/api/auth` |
 | CSRF | SameSite cookies, Bearer tokens for writes, and two checks on every write: Fetch Metadata (`Sec-Fetch-Site: cross-site` is refused in all environments) and an Origin check that refuses cross-origin writes in production. See [Layers against cross-site requests](#layers-against-cross-site-requests) |
 | Input | Zod validation on every body and query; objects such as `{"$ne": ""}` are rejected, so NoSQL operator injection is not possible through validated routes; 10 kB JSON limit |
 | Output | React escapes all text; no raw HTML is rendered; uploaded image URLs must match a strict pattern; external links use `rel="noopener noreferrer"` |
@@ -88,7 +88,22 @@ password, a stolen session) can act for a long time because the owner never sees
   another account.
 - Rows expire after 90 days, are part of the data export and are deleted with the account.
 - Not recorded yet, because the features do not exist: password change, email change, signing
-  out other sessions and refresh token reuse detection (#353, #356, #420).
+  out other sessions (#353, #356).
+
+## Refresh token reuse
+
+Every refresh token belongs to a family: all tokens that descend from one sign-in. Refreshing
+marks the presented token as used and issues a new one in the same family. A used token is kept
+for 24 hours (it is trimmed to that by the TTL index, so storage stays bounded) so a replay can be
+recognised.
+
+- A used token presented again within 10 seconds is treated as a race, for example two tabs
+  refreshing together. It gets its own new token in the family and nothing is revoked.
+- A used token presented later means two parties hold it. Every token of the family is deleted,
+  a `refresh_reuse` event is added to the owner's security activity and the answer is 401, so the
+  person signs in again. Other sign-ins (other devices) are not affected.
+- The limit: a token replayed more than 24 hours after use is simply unknown, so it is refused
+  without revoking the family. Tokens issued before families existed use their own id as family.
 
 ## Password hashing
 

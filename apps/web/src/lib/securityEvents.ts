@@ -9,6 +9,7 @@ const LABELS: Record<SecurityEventType, string> = {
   token_created: "Access token created",
   token_used: "Access token used",
   token_revoked: "Access token revoked",
+  refresh_reuse: "A used sign-in token was replayed, so that session was ended",
 };
 
 /** What a security event says, in plain words. */
