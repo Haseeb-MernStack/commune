@@ -3,7 +3,6 @@ import type { Request, Response } from "express";
 import mongoose from "mongoose";
 import { usernameSchema, type FollowListItemDTO } from "@commune/shared";
 import { Follow } from "../models/Follow.js";
-import { Post } from "../models/Post.js";
 import { User } from "../models/User.js";
 import { notify } from "../services/notificationService.js";
 import { deleteUploadIfUnused } from "../services/uploadService.js";
@@ -13,6 +12,7 @@ import { toProfileDTO, toSelfUser } from "../utils/serializers.js";
 import { sendPostPage } from "./postController.js";
 import { Block } from "../models/Block.js";
 import { assertNotBlockedBy } from "../services/blockService.js";
+import { bumpCount } from "../services/profileCounts.js";
 import { forgetSuggestions, suggestionsFor } from "../services/suggestions.js";
 
 /** Usernames are case-insensitive, so lookups use the same collation as the unique index. */
@@ -40,17 +40,18 @@ async function connectionsHiddenFrom(
 }
 
 async function buildProfile(user: Awaited<ReturnType<typeof findByUsername>>, viewerId: string) {
-  const [followerCount, followingCount, postCount, follows, hidden, relation] = await Promise.all([
-    Follow.countDocuments({ following: user._id }),
-    Follow.countDocuments({ follower: user._id }),
-    Post.countDocuments({ author: user._id }),
+  const [follows, hidden, relation] = await Promise.all([
     Follow.exists({ follower: viewerId, following: user._id }),
     connectionsHiddenFrom(user, viewerId),
     Block.findOne({ blocker: viewerId, blocked: user._id }).select("kind").lean(),
   ]);
   return toProfileDTO(
     user,
-    { followerCount, followingCount, postCount },
+    {
+      followerCount: user.followerCount ?? 0,
+      followingCount: user.followingCount ?? 0,
+      postCount: user.postCount ?? 0,
+    },
     Boolean(follows),
     hidden,
     relation?.kind ?? null,
@@ -127,18 +128,35 @@ export async function toggleFollow(req: Request, res: Response) {
   await assertNotBlockedBy(req.userId!, user._id);
 
   const removed = await Follow.findOneAndDelete({ follower: req.userId, following: user._id });
-  if (!removed) {
+  let delta = 0;
+  if (removed) {
+    delta = -1;
+  } else {
     try {
       await Follow.create({ follower: req.userId, following: user._id });
+      delta = 1;
       await notify({ user: user._id, actor: req.userId!, type: "follow" });
     } catch (err) {
       // A concurrent request already created the follow; treat as success.
       if ((err as { code?: number }).code !== 11000) throw err;
     }
   }
+  await Promise.all([
+    bumpCount(user._id, "followerCount", delta),
+    bumpCount(req.userId!, "followingCount", delta),
+  ]);
   // The saved "Who to follow" answer no longer matches, so the next request builds a new one.
   await forgetSuggestions(req.userId!);
-  res.json(await buildProfile(user, req.userId!));
+  // The counters were read before this change; show the new numbers without another read.
+  res.json(
+    await buildProfile(
+      {
+        ...user,
+        followerCount: Math.max(0, (user.followerCount ?? 0) + delta),
+      },
+      req.userId!,
+    ),
+  );
 }
 
 /**

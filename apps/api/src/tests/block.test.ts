@@ -89,12 +89,8 @@ describe("PUT and DELETE /api/users/:username/block", () => {
     expect(
       (await call(app, "put", "/api/users/sam/block", token).send({ kind: "block" })).status,
     ).toBe(204);
-    expect(unfollow).toHaveBeenCalledWith({
-      $or: [
-        { follower: ME, following: OTHER },
-        { follower: OTHER, following: ME },
-      ],
-    });
+    expect(unfollow).toHaveBeenCalledWith({ follower: ME, following: OTHER });
+    expect(unfollow).toHaveBeenCalledWith({ follower: OTHER, following: ME });
   });
 
   it("DELETE unmutes or unblocks", async () => {

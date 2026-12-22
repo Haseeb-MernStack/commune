@@ -70,6 +70,7 @@ function mockEverythingElse() {
   vi.spyOn(Membership, "find").mockReturnValue(chain([]));
   vi.spyOn(Membership, "deleteMany").mockResolvedValue({} as never);
   vi.spyOn(Community, "updateMany").mockResolvedValue({} as never);
+  vi.spyOn(Follow, "find").mockReturnValue(chain([]));
   vi.spyOn(Follow, "deleteMany").mockResolvedValue({} as never);
   vi.spyOn(Notification, "deleteMany").mockResolvedValue({} as never);
   vi.spyOn(PostView, "deleteMany").mockResolvedValue({} as never);

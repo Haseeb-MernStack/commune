@@ -124,8 +124,6 @@ describe("GET /api/users/:username", () => {
     vi.spyOn(User, "findOne").mockReturnValue({
       collation: () => ({ lean: () => Promise.resolve(otherUser) }),
     } as never);
-    vi.spyOn(Follow, "countDocuments").mockResolvedValue(0 as never);
-    vi.spyOn(Post, "countDocuments").mockResolvedValue(0 as never);
     vi.spyOn(Follow, "exists").mockResolvedValue(null as never);
 
     const res = await request(app).get("/api/users/sam").set(auth);

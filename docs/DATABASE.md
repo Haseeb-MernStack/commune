@@ -204,7 +204,10 @@ One row per account. This is the collection everything else points at.
   `googleId` (optional, unique); `plusUntil` (optional, default `null`: when
   Commune Plus access ends); `emailVerified` (default `false`);
   `pinnedPost` (optional, a `Post` reference, default `null`);
-  `hideConnections` (default `false`); `pushMessages` (default `true`);
+  `hideConnections` (default `false`); `followerCount`, `followingCount` and
+  `postCount` (default `0`, kept in step with the follows and posts they
+  count, so a profile reads a field instead of counting rows; migration
+  `0003` recounts them); `pushMessages` (default `true`);
   `pushSocial` (default `true`); `failedLogins` (default `0`, never
   selected); `lockUntil` (optional, default `null`, never selected).
   `createdAt` and `updatedAt` are added by Mongoose timestamps.

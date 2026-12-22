@@ -27,6 +27,11 @@ const userSchema = new Schema(
     // Which push notifications this person wants (they can still be turned off per device).
     // Other people cannot open this person's followers and following lists.
     hideConnections: { type: Boolean, default: false },
+    // Kept in step with the follows and posts themselves (services/profileCounts.ts), so a profile
+    // view reads a field instead of counting rows. `npm run migrate` recounts them from the data.
+    followerCount: { type: Number, default: 0, min: 0 },
+    followingCount: { type: Number, default: 0, min: 0 },
+    postCount: { type: Number, default: 0, min: 0 },
     pushMessages: { type: Boolean, default: true },
     pushSocial: { type: Boolean, default: true },
     // Brute-force protection: consecutive wrong passwords, and the end of a temporary lock.

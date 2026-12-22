@@ -8,6 +8,7 @@ import { PostView } from "../models/PostView.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { Report } from "../models/Report.js";
 import { User } from "../models/User.js";
+import { bumpCount } from "./profileCounts.js";
 import { invalidateAccount } from "./accountCache.js";
 import { disconnectUser } from "./realtime.js";
 import { deleteUploadIfUnused, deleteUploadsIfUnused } from "./uploadService.js";
@@ -18,7 +19,7 @@ import { deleteUploadIfUnused, deleteUploadsIfUnused } from "./uploadService.js"
  * Used both when authors delete their own posts and when admins remove posts.
  */
 export async function removePost(postId: string, resolvedBy?: string): Promise<void> {
-  const post = await Post.findById(postId).select("imageUrl");
+  const post = await Post.findById(postId).select("imageUrl author");
   if (!post) return;
 
   await Promise.all([
@@ -34,6 +35,7 @@ export async function removePost(postId: string, resolvedBy?: string): Promise<v
       { $set: { status: "resolved", resolvedAt: new Date(), resolvedBy: resolvedBy ?? null } },
     ),
   ]);
+  await bumpCount(post.author, "postCount", -1);
   await deleteUploadIfUnused(post.imageUrl);
 }
 
@@ -51,7 +53,7 @@ export async function removePosts(
 ): Promise<void> {
   for (let i = 0; i < postIds.length; i += REMOVE_POSTS_BATCH) {
     const posts = await Post.find({ _id: { $in: postIds.slice(i, i + REMOVE_POSTS_BATCH) } })
-      .select("imageUrl")
+      .select("imageUrl author")
       .lean();
     if (posts.length === 0) continue;
     const ids = posts.map((p) => p._id);
@@ -67,6 +69,12 @@ export async function removePosts(
       ),
     ]);
     await Post.deleteMany({ _id: { $in: ids } });
+    const perAuthor = new Map<string, number>();
+    for (const p of posts)
+      perAuthor.set(String(p.author), (perAuthor.get(String(p.author)) ?? 0) + 1);
+    await Promise.all(
+      [...perAuthor].map(([author, count]) => bumpCount(author, "postCount", -count)),
+    );
     await deleteUploadsIfUnused(posts.map((p) => p.imageUrl));
   }
 }
