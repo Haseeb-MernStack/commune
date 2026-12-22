@@ -39,6 +39,23 @@ The **Lighthouse** workflow builds the web app, serves it, and runs Lighthouse (
 - **Budgets** are in `lighthouserc.json` (`assert`). They start loose (LCP 4.5 s, CLS 0.15, TBT 600 ms, 1 MB of JavaScript) so that only clear regressions fail. After a few runs on `main`, lower them to just above the typical values from the summary, and change them in the same pull request as any deliberate increase.
 - **Running it locally**: `npm run build -w @commune/web`, then `npx @lhci/cli@0.15.1 autorun --config=./lighthouserc.json`.
 
+## Query cache policy
+
+Each React Query family declares its `staleTime` and `gcTime` in `queryPolicy` (`apps/web/src/lib/queryKeys.ts`) instead of relying on one global 30-second default in `main.tsx`. Mutations still invalidate affected keys so a person's own edits are visible immediately.
+
+| Family | `staleTime` | `gcTime` | How often it changes | Who changes it |
+|---|---|---|---|---|
+| `profile` | 5 min | 30 min | Rarely (bio, avatar, follower counts) | The person themselves (invalidated on edit/follow) |
+| `privacy` | 5 min | 30 min | Rarely (account privacy flags) | The person themselves (invalidated on save) |
+| `communities` | 2 min | 15 min | Occasionally (new communities, membership counts) | Any member / admin (invalidated on create/join/leave) |
+| `news` | 10 min | 30 min | Every 10 min (matches API `s-maxage=600`) | Time / upstream feed |
+| `publicPosts` | 1 min | 15 min | Moderate (public & trending feeds, edge-cached) | Other people / time |
+| `suggestions` | 1 min | 15 min | Moderate (matches API 60s cache) | Other people / time (invalidated on follow) |
+| `feed` | 30 sec | 15 min | Frequently (feeds, post detail, comments) | Other people / the person themselves |
+| `notifications` | 0 | 15 min | Live via Socket.IO | Other people (invalidated on mark-read) |
+| `conversations` | 0 | 15 min | Live via Socket.IO | Other people / the person themselves |
+| `realtime` | 0 | 5 min | Live / account-sensitive (threads, unread badges, billing, tokens) | Other people / system |
+
 ## Photo processing runs in a worker
 
 Choosing a photo shrinks it before upload (`prepareImage` in `apps/web/src/lib/images.ts`). In browsers that have `Worker`, `OffscreenCanvas` and `createImageBitmap`, decoding, resizing and encoding run in a Web Worker (`lib/imageWorker.ts`, its own chunk loaded the first time a photo is chosen), so typing and scrolling stay responsive while a large photo is processed. The worker is stopped after 30 seconds without work and when an upload is abandoned. Other browsers, and files the worker cannot decode, use the same code on the main thread (`lib/imageCore.ts` is shared). The output is the same: WebP (JPEG where WebP cannot be written), the same maximum size and quality, and no metadata, because the pixels are re-encoded.

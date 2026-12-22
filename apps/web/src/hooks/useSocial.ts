@@ -17,7 +17,7 @@ import type {
   UpdatePrivacyInput,
   UpdateProfileInput,
 } from "@commune/shared";
-import { queryKeys } from "../lib/queryKeys";
+import { queryKeys, queryPolicy } from "../lib/queryKeys";
 import { plainPageQuery, postWindow, type PostPageParam } from "../lib/postWindow";
 import { api, ApiError, withQuery } from "../lib/api";
 import { createPollingBackoff } from "../lib/pollingBackoff";
@@ -33,6 +33,7 @@ const unreadCountBackoff = createPollingBackoff<{ count: number }>({
 export function useProfile(username: string) {
   return useQuery({
     queryKey: ["profile", username.toLowerCase()],
+    ...queryPolicy.profile,
     queryFn: ({ signal }) => api<ProfileDTO>(`/users/${encodeURIComponent(username)}`, { signal }),
   });
 }
@@ -40,6 +41,7 @@ export function useProfile(username: string) {
 export function useUserPosts(username: string) {
   return useInfiniteQuery({
     queryKey: queryKeys.feed.user(username),
+    ...queryPolicy.feed,
     ...postWindow,
     queryFn: ({ pageParam, signal }: { pageParam: PostPageParam; signal: AbortSignal }) =>
       api<Page<PostDTO>>(
@@ -93,7 +95,7 @@ export function useSuggestions(enabled: boolean) {
     queryKey: queryKeys.suggestions(),
     queryFn: ({ signal }) => api<{ items: SuggestedPersonDTO[] }>("/users/suggestions", { signal }),
     enabled,
-    staleTime: 60_000,
+    ...queryPolicy.suggestions,
     select: (data) => data.items,
   });
 }
@@ -153,6 +155,7 @@ export function useUpdateProfile() {
 export function useNotifications() {
   return useQuery({
     queryKey: ["notifications"],
+    ...queryPolicy.notifications,
     queryFn: ({ signal }) => api<NotificationDTO[]>("/notifications", { signal }),
   });
 }
@@ -163,6 +166,7 @@ export function useUnreadCount(enabled: boolean) {
     queryKey: ["unread-count"],
     queryFn: ({ signal }) => api<{ count: number }>("/notifications/unread-count", { signal }),
     enabled,
+    ...queryPolicy.realtime,
     refetchInterval: unreadCountBackoff.interval,
     refetchOnReconnect: "always",
   });
@@ -184,6 +188,7 @@ export function useMarkAllRead() {
 export function usePrivacy() {
   return useQuery({
     queryKey: ["privacy"],
+    ...queryPolicy.privacy,
     queryFn: ({ signal }) => api<PrivacyDTO>("/users/me/privacy", { signal }),
   });
 }
