@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { hashPassword, verifyPassword } from "../utils/password.js";
-import mongoose from "mongoose";
+import mongoose, { Types } from "mongoose";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,7 @@ vi.mock("../services/mailService.js", () => ({ sendMail: vi.fn().mockResolvedVal
 import { createApp } from "../app.js";
 import { AuthToken } from "../models/AuthToken.js";
 import { RefreshToken } from "../models/RefreshToken.js";
+import { SecurityEvent } from "../models/SecurityEvent.js";
 import { User } from "../models/User.js";
 import { hashToken, verifyAccessToken } from "../utils/tokens.js";
 
@@ -340,55 +341,101 @@ describe("POST /api/auth/refresh", () => {
     return token ? req.set("Cookie", `commune_rt=${token}`) : req;
   };
 
-  it("swaps the old token for a new one and returns a new access token", async () => {
-    const consume = vi.spyOn(RefreshToken, "findOneAndDelete").mockResolvedValue({
-      user: USER_ID,
-      expiresAt: new Date(Date.now() + 60_000),
-    } as never);
+  const FAMILY = new Types.ObjectId();
+  const live = (extra: object = {}) => ({
+    _id: new Types.ObjectId(),
+    user: USER_ID,
+    family: FAMILY,
+    expiresAt: new Date(Date.now() + 60_000),
+    ...extra,
+  });
+  const consume = (doc: unknown) =>
+    vi.spyOn(RefreshToken, "findOneAndUpdate").mockResolvedValue(doc as never);
+  const earlier = (doc: unknown) =>
+    vi.spyOn(RefreshToken, "findOne").mockResolvedValue(doc as never);
+
+  it("swaps the old token for a new one in the same family", async () => {
+    const mark = consume(live());
     vi.spyOn(User, "findById").mockResolvedValue(fakeUser() as never);
 
     const res = await refresh(TOKEN);
 
     expect(res.status).toBe(200);
     expect(verifyAccessToken(res.body.accessToken)).toBe(USER_ID.toString());
-    // The presented token is looked up by its hash and consumed...
-    expect(consume).toHaveBeenCalledWith({ tokenHash: hashToken(TOKEN) });
-    // ...and a different one is issued in its place.
+    // Only an unused token is taken, and it is marked used rather than deleted...
+    expect(mark.mock.calls[0]?.[0]).toEqual({ tokenHash: hashToken(TOKEN), usedAt: null });
+    // ...and a different one is issued in its place, in the same family.
     expect(RefreshToken.create).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(RefreshToken.create).mock.calls[0]?.[0]).toMatchObject({ family: FAMILY });
     expect(cookieValue(cookieOf(res))).not.toBe(TOKEN);
     expect(cookieValue(cookieOf(res))).not.toBe("");
   });
 
-  it("answers 401 without a cookie", async () => {
-    const consume = vi.spyOn(RefreshToken, "findOneAndDelete");
-    const res = await refresh();
-    expect(res.status).toBe(401);
-    expect(consume).not.toHaveBeenCalled();
+  it("starts a family for a token from before families existed", async () => {
+    const doc = live({ family: undefined });
+    consume(doc);
+    vi.spyOn(User, "findById").mockResolvedValue(fakeUser() as never);
+    expect((await refresh(TOKEN)).status).toBe(200);
+    expect(vi.mocked(RefreshToken.create).mock.calls[0]?.[0]).toMatchObject({ family: doc._id });
   });
 
-  it("rejects a token that was already used or never existed, and clears the cookie", async () => {
-    vi.spyOn(RefreshToken, "findOneAndDelete").mockResolvedValue(null as never);
+  it("answers 401 without a cookie", async () => {
+    const mark = vi.spyOn(RefreshToken, "findOneAndUpdate");
+    const res = await refresh();
+    expect(res.status).toBe(401);
+    expect(mark).not.toHaveBeenCalled();
+  });
+
+  it("rejects a token that never existed, and clears the cookie", async () => {
+    consume(null);
+    earlier(null);
+    const remove = vi.spyOn(RefreshToken, "deleteMany");
     const res = await refresh(TOKEN);
     expect(res.status).toBe(401);
     expect(cookieOf(res)).toMatch(/commune_rt=;/);
     expect(RefreshToken.create).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("ends every session in the family when a used token comes back after the grace period", async () => {
+    consume(null);
+    earlier(live({ usedAt: new Date(Date.now() - 60_000) }));
+    const remove = vi.spyOn(RefreshToken, "deleteMany").mockResolvedValue({} as never);
+
+    const res = await refresh(TOKEN);
+
+    expect(res.status).toBe(401);
+    expect(cookieOf(res)).toMatch(/commune_rt=;/);
+    expect(remove).toHaveBeenCalledWith({ $or: [{ family: FAMILY }, { _id: FAMILY }] });
+    expect(vi.mocked(SecurityEvent.insertMany).mock.calls[0]?.[0]).toMatchObject([
+      { user: USER_ID, type: "refresh_reuse" },
+    ]);
+    expect(RefreshToken.create).not.toHaveBeenCalled();
+  });
+
+  it("lets a second tab refresh within the grace period without ending anything", async () => {
+    consume(null);
+    earlier(live({ usedAt: new Date(Date.now() - 2_000) }));
+    vi.spyOn(User, "findById").mockResolvedValue(fakeUser() as never);
+    const remove = vi.spyOn(RefreshToken, "deleteMany");
+
+    const res = await refresh(TOKEN);
+
+    expect(res.status).toBe(200);
+    expect(remove).not.toHaveBeenCalled();
+    expect(SecurityEvent.insertMany).not.toHaveBeenCalled();
+    expect(vi.mocked(RefreshToken.create).mock.calls[0]?.[0]).toMatchObject({ family: FAMILY });
   });
 
   it("rejects an expired token", async () => {
-    vi.spyOn(RefreshToken, "findOneAndDelete").mockResolvedValue({
-      user: USER_ID,
-      expiresAt: new Date(Date.now() - 1000),
-    } as never);
+    consume(live({ expiresAt: new Date(Date.now() - 1000) }));
     const res = await refresh(TOKEN);
     expect(res.status).toBe(401);
     expect(RefreshToken.create).not.toHaveBeenCalled();
   });
 
   it("ends the session of a suspended or deleted account", async () => {
-    vi.spyOn(RefreshToken, "findOneAndDelete").mockResolvedValue({
-      user: USER_ID,
-      expiresAt: new Date(Date.now() + 60_000),
-    } as never);
+    consume(live());
     const findUser = vi.spyOn(User, "findById");
 
     findUser.mockResolvedValue(fakeUser({ banned: true }) as never);

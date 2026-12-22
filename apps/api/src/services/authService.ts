@@ -1,3 +1,4 @@
+import { Types } from "mongoose";
 import { invalidateAccount } from "./accountCache.js";
 import crypto from "node:crypto";
 import type { Response } from "express";
@@ -47,10 +48,20 @@ export function clearRefreshCookie(res: Response) {
   res.clearCookie(REFRESH_COOKIE, { path: COOKIE_PATH });
 }
 
-async function issueSession(res: Response, user: Parameters<typeof toSelfUser>[0]) {
+/** Two tabs refreshing together present the same token within moments of each other. */
+const REUSE_GRACE_MS = 10_000;
+/** How long a swapped-out token is remembered, which is how long a replay can be recognised. */
+const USED_TOKEN_KEEP_MS = 24 * 60 * 60 * 1000;
+
+async function issueSession(
+  res: Response,
+  user: Parameters<typeof toSelfUser>[0],
+  family: Types.ObjectId = new Types.ObjectId(),
+) {
   const { token, hash } = generateRefreshToken();
   await RefreshToken.create({
     user: user._id,
+    family,
     tokenHash: hash,
     expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000),
   });
@@ -150,20 +161,61 @@ async function upgradePasswordHash(userId: unknown, current: string, password: s
   }
 }
 
-/** Rotates the refresh token: the presented token is consumed and a new one issued. */
-export async function refresh(presented: string | undefined, res: Response) {
+/**
+ * Rotates the refresh token: the presented token is marked used and a new one issued in the same
+ * family. Presenting a used token again means two parties hold it, so after a short grace period
+ * (for two tabs refreshing at once) the whole family is revoked and the person signs in again.
+ */
+export async function refresh(
+  presented: string | undefined,
+  res: Response,
+  client?: ClientContext,
+) {
   if (!presented) throw unauthorized("No session");
-  const record = await RefreshToken.findOneAndDelete({ tokenHash: hashToken(presented) });
-  if (!record || record.expiresAt.getTime() < Date.now()) {
+  const tokenHash = hashToken(presented);
+  const now = Date.now();
+
+  // One atomic step: only the first request to present a token gets it back.
+  const record = await RefreshToken.findOneAndUpdate(
+    { tokenHash, usedAt: null },
+    [
+      {
+        $set: {
+          usedAt: new Date(now),
+          expiresAt: { $min: ["$expiresAt", new Date(now + USED_TOKEN_KEEP_MS)] },
+        },
+      },
+    ],
+    { updatePipeline: true },
+  );
+
+  if (!record) {
+    const earlier = await RefreshToken.findOne({ tokenHash });
+    if (earlier?.usedAt) {
+      const family = earlier.family ?? earlier._id;
+      if (now - earlier.usedAt.getTime() > REUSE_GRACE_MS) {
+        await RefreshToken.deleteMany({ $or: [{ family }, { _id: family }] });
+        await recordSecurityEvent(earlier.user, "refresh_reuse", client);
+        clearRefreshCookie(res);
+        throw unauthorized("Session expired");
+      }
+      // A near-simultaneous request: the other tab already holds the new token, so give this
+      // one its own in the same family rather than signing both out.
+      const user = await User.findById(earlier.user);
+      if (user && !user.banned && earlier.expiresAt.getTime() > now) {
+        return issueSession(res, user, family);
+      }
+    }
     clearRefreshCookie(res);
     throw unauthorized("Session expired");
   }
+
   const user = await User.findById(record.user);
-  if (!user || user.banned) {
+  if (record.expiresAt.getTime() < now || !user || user.banned) {
     clearRefreshCookie(res);
     throw unauthorized("Session expired");
   }
-  return issueSession(res, user);
+  return issueSession(res, user, record.family ?? record._id);
 }
 
 export async function logout(presented: string | undefined, res: Response) {

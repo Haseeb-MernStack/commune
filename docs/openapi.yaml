@@ -256,6 +256,11 @@ paths:
         Uses the refresh cookie to issue a new access token. The refresh cookie is single-use: the
         response sets a new one and the old one stops working. Send no body.
 
+        If an old cookie is presented again after a short grace period (a few seconds, so two tabs
+        refreshing together are not affected), the server treats the session as copied: every session
+        that came from the same sign-in is ended, the event is added to the account's security
+        activity, and the answer is 401.
+
         **Rate limit:** 300 requests per 15 minutes per IP address. This route has its own count, so
         many people sharing one address do not use up the sign-in limit by keeping their sessions alive.
       security:
@@ -4530,6 +4535,7 @@ components:
               token_created,
               token_used,
               token_revoked,
+              refresh_reuse,
             ]
         ip:
           type: [string, "null"]

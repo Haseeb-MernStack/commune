@@ -41,7 +41,7 @@ export async function login(req: Request, res: Response) {
  */
 export async function refresh(req: Request, res: Response) {
   const presented = (req.cookies as Record<string, string | undefined>)[REFRESH_COOKIE];
-  res.json(await authService.refresh(presented, res));
+  res.json(await authService.refresh(presented, res, clientContext(req)));
 }
 
 /**
