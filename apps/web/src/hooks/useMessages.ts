@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConversationDTO, MessageDTO, MessagePage } from "@commune/shared";
 import { api } from "../lib/api";
 import { createPollingBackoff } from "../lib/pollingBackoff";
+import { queryPolicy } from "../lib/queryKeys";
 import { useAuth } from "../store/auth";
 
 export type ThreadPage = MessagePage & { conversation?: ConversationDTO };
@@ -38,6 +39,7 @@ export function useConversations(enabled = true) {
     queryKey: ["conversations"],
     queryFn: ({ signal }) => api<ConversationDTO[]>("/messages", { signal }),
     enabled,
+    ...queryPolicy.conversations,
     // The live connection delivers changes; polling is only a safety net while it is up.
     refetchInterval: conversationsBackoff.interval,
     refetchOnReconnect: "always",
@@ -50,6 +52,7 @@ export function useUnreadMessages(enabled: boolean) {
     queryKey: ["unread-messages"],
     queryFn: ({ signal }) => api<{ count: number }>("/messages/unread-count", { signal }),
     enabled,
+    ...queryPolicy.realtime,
     refetchInterval: unreadMessagesBackoff.interval,
     refetchOnReconnect: "always",
   });
@@ -73,7 +76,7 @@ export function useThread(id: string | undefined) {
     refetchInterval: threadBackoff.interval,
     refetchIntervalInBackground: false,
     refetchOnReconnect: "always",
-    staleTime: 0,
+    ...queryPolicy.realtime,
   });
 }
 

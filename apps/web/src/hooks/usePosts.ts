@@ -9,7 +9,7 @@ import {
 import type { AuthorDTO, CommentDTO, CreatePostInput, Page, PostDTO } from "@commune/shared";
 import { api, withQuery } from "../lib/api";
 import { rollbackPost, snapshotPost, updatePostEverywhere, type FeedData } from "../lib/cache";
-import { queryKeys, type FeedKind } from "../lib/queryKeys";
+import { queryKeys, queryPolicy, type FeedKind } from "../lib/queryKeys";
 import { scheduleDelete, undoDelete } from "../lib/pendingDeletes";
 import { postPageQuery, postWindow, type PostPageParam } from "../lib/postWindow";
 import { showToast } from "../lib/toast";
@@ -19,6 +19,7 @@ export type FeedType = FeedKind;
 export function useFeed(feed: FeedType = "all") {
   return useInfiniteQuery({
     queryKey: queryKeys.feed.list(feed),
+    ...queryPolicy.feed,
     ...postWindow,
     queryFn: ({ pageParam, signal }: { pageParam: PostPageParam; signal: AbortSignal }) =>
       api<Page<PostDTO>>(withQuery("/posts", { feed, ...postPageQuery(pageParam) }), { signal }),
@@ -40,6 +41,7 @@ export function usePost(id: string, pollWhileLocked = false) {
   const qc = useQueryClient();
   return useQuery<PostDTO>({
     queryKey: queryKeys.post.detail(id),
+    ...queryPolicy.feed,
     // Opening a post you just saw in a feed shows it at once; the fresh copy loads behind it.
     placeholderData: () => findPostInFeeds(qc, id),
     queryFn: ({ signal }) => api<PostDTO>(`/posts/${id}`, { signal }),
@@ -50,6 +52,7 @@ export function usePost(id: string, pollWhileLocked = false) {
 export function useComments(id: string) {
   return useInfiniteQuery({
     queryKey: queryKeys.comments.list(id),
+    ...queryPolicy.feed,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
       api<Page<CommentDTO>>(withQuery(`/posts/${id}/comments`, { cursor: pageParam }), { signal }),

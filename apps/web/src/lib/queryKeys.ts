@@ -13,6 +13,28 @@ export type FeedKind = "all" | "following";
 
 const lower = (value: string) => value.toLowerCase();
 
+const MINUTE = 60_000;
+
+/**
+ * Cache freshness (`staleTime`) and retention (`gcTime`) per query family.
+ *
+ * Defaults in `main.tsx` (`staleTime: 30s`, `gcTime: 15m`) are kept as the fallback for unmigrated
+ * queries. Policies here match how fast each data family actually changes, while mutations still
+ * explicitly invalidate affected keys so a user's own changes appear immediately.
+ */
+export const queryPolicy = {
+  profile: { staleTime: 5 * MINUTE, gcTime: 30 * MINUTE },
+  privacy: { staleTime: 5 * MINUTE, gcTime: 30 * MINUTE },
+  communities: { staleTime: 2 * MINUTE, gcTime: 15 * MINUTE },
+  news: { staleTime: 10 * MINUTE, gcTime: 30 * MINUTE },
+  publicPosts: { staleTime: MINUTE, gcTime: 15 * MINUTE },
+  feed: { staleTime: 30_000, gcTime: 15 * MINUTE },
+  suggestions: { staleTime: MINUTE, gcTime: 15 * MINUTE },
+  notifications: { staleTime: 0, gcTime: 15 * MINUTE },
+  conversations: { staleTime: 0, gcTime: 15 * MINUTE },
+  realtime: { staleTime: 0, gcTime: 5 * MINUTE },
+} as const;
+
 export const queryKeys = {
   /** Every list of posts. Invalidating `feed.all` also reaches community, profile and Saved lists. */
   feed: {
