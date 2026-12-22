@@ -1,5 +1,6 @@
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
+import { runOutsideBudget } from "../config/requestBudget.js";
 
 /**
  * A small cache shared by the serverless instances when Redis is configured, and a per-instance
@@ -16,6 +17,77 @@ const TIMEOUT_MS = 800;
 
 /** The most entries the per-instance memory copy keeps before it drops old ones. */
 const MAX_MEMORY_ENTRIES = 5000;
+
+export interface SingleFlight {
+  /** Runs `fn` once per key while in flight; concurrent callers share the pending promise. */
+  run<T>(key: string, fn: () => Promise<T>): Promise<T>;
+  /** Retires any pending execution for `key` so subsequent callers start a fresh execution. */
+  invalidate(key: string): void;
+  /** Total number of concurrent callers collapsed into an in-flight execution. */
+  readonly collapsed: number;
+  /** Number of keys currently in flight. */
+  readonly size: number;
+  /** Clears tracked promises and resets the collapsed counter (intended for tests). */
+  clear(): void;
+}
+
+/**
+ * Collapses concurrent identical async reads within a single process so a cold or expired cache
+ * entry does not trigger a burst of duplicate queries. Errors are shared with waiting callers
+ * and never cached, and removing the entry on settlement lets subsequent requests retry.
+ */
+export function createSingleFlight(): SingleFlight {
+  const inFlight = new Map<string, Promise<unknown>>();
+  let collapsed = 0;
+
+  return {
+    get collapsed() {
+      return collapsed;
+    },
+    get size() {
+      return inFlight.size;
+    },
+    clear() {
+      inFlight.clear();
+      collapsed = 0;
+    },
+    invalidate(key: string) {
+      inFlight.delete(key);
+    },
+    run<T>(key: string, fn: () => Promise<T>): Promise<T> {
+      const existing = inFlight.get(key);
+      if (existing) {
+        collapsed += 1;
+        logger.debug({ key, collapsed }, "Single-flight collapsed duplicate read");
+        return existing as Promise<T>;
+      }
+      const promise = Promise.resolve()
+        .then(() => runOutsideBudget(fn))
+        .finally(() => {
+          if (inFlight.get(key) === promise) inFlight.delete(key);
+        });
+      inFlight.set(key, promise);
+      return promise;
+    },
+  };
+}
+
+const defaultSingleFlight = createSingleFlight();
+
+/** Shares one in-flight execution of `fn` per `key` within this process. */
+export function singleFlight<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  return defaultSingleFlight.run(key, fn);
+}
+
+/** Snapshot of in-flight and collapsed read counts for the shared single-flight registry. */
+export function getSingleFlightStats(): { collapsed: number; inFlight: number } {
+  return { collapsed: defaultSingleFlight.collapsed, inFlight: defaultSingleFlight.size };
+}
+
+/** Clears the shared single-flight registry (intended for tests). */
+export function clearSingleFlight(): void {
+  defaultSingleFlight.clear();
+}
 
 export interface Cache {
   /** Whether a shared Redis is in use (otherwise values live in this instance's memory). */
@@ -48,6 +120,8 @@ export function createCache(options: Options = {}): Cache {
   // Only an HTTPS endpoint is used, so the token never travels in clear text.
   const shared = Boolean(url?.startsWith("https://") && token);
   const memory = new Map<string, Entry>();
+  const inFlight = createSingleFlight();
+  const activeRemember = new Map<string, Set<{ stale: boolean }>>();
   let warned = false;
 
   /** Keeps the memory copy small in a long-running process: expired entries first, then the oldest. */
@@ -131,6 +205,11 @@ export function createCache(options: Options = {}): Cache {
     },
 
     async del(key) {
+      inFlight.invalidate(key);
+      const active = activeRemember.get(key);
+      if (active) {
+        for (const token of active) token.stale = true;
+      }
       const k = KEY_PREFIX + key;
       memory.delete(k);
       if (shared) {
@@ -166,9 +245,25 @@ export function createCache(options: Options = {}): Cache {
     async remember<T>(key: string, ttlSeconds: number, load: () => Promise<T>) {
       const hit = await cache.get<T>(key);
       if (hit !== null) return hit;
-      const value = await load();
-      await cache.set(key, value, ttlSeconds);
-      return value;
+      return inFlight.run(key, async () => {
+        const token = { stale: false };
+        let set = activeRemember.get(key);
+        if (!set) {
+          set = new Set();
+          activeRemember.set(key, set);
+        }
+        set.add(token);
+        try {
+          const again = await cache.get<T>(key);
+          if (again !== null && !token.stale) return again;
+          const value = await load();
+          if (!token.stale) await cache.set(key, value, ttlSeconds);
+          return value;
+        } finally {
+          set.delete(token);
+          if (set.size === 0) activeRemember.delete(key);
+        }
+      });
     },
   };
   return cache;

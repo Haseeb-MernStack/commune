@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import type { Request, Response } from "express";
 import type { Page, PostDTO } from "@commune/shared";
 import { Post } from "../models/Post.js";
-import { cache } from "../services/cache.js";
+import { cache, singleFlight } from "../services/cache.js";
 import { badRequest } from "../utils/errors.js";
 import { setPublicCache } from "../utils/publicCache.js";
 import { toPostDTO, type PopulatedPost } from "../utils/serializers.js";
@@ -50,7 +50,7 @@ export async function listPosts(_req: Request, res: Response) {
   // header below still covers repeats) instead of filling the cache.
   let body: Page<PostDTO>;
   if (cursor) {
-    body = await load();
+    body = await singleFlight(`public:posts:latest:${cursor}:${limit}`, load);
   } else {
     const key = `public:posts:latest:head:${limit}`;
     cachedKeys.add(key);

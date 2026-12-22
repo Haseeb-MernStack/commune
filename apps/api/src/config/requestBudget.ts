@@ -49,6 +49,11 @@ export function runWithBudget<T>(
   );
 }
 
+/** Runs `fn` detached from the caller's request budget so shared work cannot be aborted by one caller disconnecting. */
+export function runOutsideBudget<T>(fn: () => T): T {
+  return storage.exit(fn);
+}
+
 /** Milliseconds left, or Infinity when the code is not running for a request (scripts, tests). */
 export function remainingMs(): number {
   const b = storage.getStore();
