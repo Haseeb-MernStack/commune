@@ -2,6 +2,12 @@ import mongoose from "mongoose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { Block } from "../models/Block.js";
+import { Bookmark } from "../models/Bookmark.js";
+import { Comment } from "../models/Comment.js";
+import { Like } from "../models/Like.js";
+import { Notification } from "../models/Notification.js";
+import { PostView } from "../models/PostView.js";
+import { Report } from "../models/Report.js";
 import { Follow } from "../models/Follow.js";
 import { Post } from "../models/Post.js";
 import { User } from "../models/User.js";
@@ -34,7 +40,8 @@ function chain(value: unknown) {
 }
 const lookUp = (extra: Record<string, unknown> = {}) =>
   vi.spyOn(User, "findOne").mockReturnValue({
-    collation: () => chain({ _id: OTHER, username: "sam", banned: false, ...extra }),
+    collation: () =>
+      chain({ _id: OTHER, username: "sam", banned: false, createdAt: new Date(), ...extra }),
   } as never);
 
 /** The counter updates sent to the database, as [filter id, field, delta]. */
@@ -161,6 +168,13 @@ describe("PUT /api/users/:username/block", () => {
   });
 });
 
+function stubRelated() {
+  for (const model of [Comment, Like, Bookmark, Notification, PostView]) {
+    vi.spyOn(model, "deleteMany").mockResolvedValue({} as never);
+  }
+  vi.spyOn(Report, "updateMany").mockResolvedValue({} as never);
+}
+
 describe("removing posts", () => {
   it("removePosts lowers each author's count by how many of theirs went", async () => {
     const [a, b] = [oid(), oid()];
@@ -171,12 +185,7 @@ describe("removing posts", () => {
     ];
     vi.spyOn(Post, "find").mockReturnValue(chain(posts));
     vi.spyOn(Post, "deleteMany").mockResolvedValue({} as never);
-    for (const m of ["Comment", "Like", "Bookmark", "Notification", "PostView", "Report"]) {
-      const mod = (await import(`../models/${m}.js`)) as Record<string, unknown>;
-      const model = mod[m] as { deleteMany: never; updateMany: never };
-      if (m === "Report") vi.spyOn(model, "updateMany").mockResolvedValue({} as never);
-      else vi.spyOn(model, "deleteMany").mockResolvedValue({} as never);
-    }
+    stubRelated();
     vi.spyOn(Post, "distinct").mockResolvedValue([] as never);
     vi.spyOn(User, "distinct").mockResolvedValue([] as never);
     const update = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
@@ -196,12 +205,7 @@ describe("removing posts", () => {
     vi.spyOn(Post, "findById").mockReturnValue(
       chain({ imageUrl: null, author, deleteOne: vi.fn().mockResolvedValue({}) }),
     );
-    for (const m of ["Comment", "Like", "Bookmark", "Notification", "PostView", "Report"]) {
-      const mod = (await import(`../models/${m}.js`)) as Record<string, unknown>;
-      const model = mod[m] as { deleteMany: never; updateMany: never };
-      if (m === "Report") vi.spyOn(model, "updateMany").mockResolvedValue({} as never);
-      else vi.spyOn(model, "deleteMany").mockResolvedValue({} as never);
-    }
+    stubRelated();
     vi.spyOn(Post, "distinct").mockResolvedValue([] as never);
     vi.spyOn(User, "distinct").mockResolvedValue([] as never);
     const update = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
