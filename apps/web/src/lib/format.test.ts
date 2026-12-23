@@ -52,6 +52,29 @@ describe("formatDateTime", () => {
     expect(formatDateTime(Date.parse(iso), "de")).toBe(new Date(iso).toLocaleString("de"));
   });
 
+  it("adds the date and time when the options name no field, as toLocaleString does", () => {
+    const cases: Intl.DateTimeFormatOptions[] = [
+      {},
+      { timeZone: "UTC" },
+      { timeZone: "Asia/Tokyo", hour12: false },
+      { hour: "numeric" },
+      { weekday: "long" },
+      { timeStyle: "short" },
+    ];
+    for (const options of cases) {
+      expect(formatDateTime(iso, "en-GB", options)).toBe(
+        new Date(iso).toLocaleString("en-GB", options),
+      );
+    }
+  });
+
+  it("uses what an options object says when it is called, even after it was changed", () => {
+    const options: Intl.DateTimeFormatOptions = { year: "numeric", timeZone: "UTC" };
+    expect(formatDateTime(iso, "en", options)).toBe("2026");
+    options.month = "long";
+    expect(formatDateTime(iso, "en", options)).toBe("December 2026");
+  });
+
   it("says Invalid Date for a value that is not a date, as toLocaleString does", () => {
     expect(formatDateTime("not a date")).toBe("Invalid Date");
     expect(formatDateTime("")).toBe("Invalid Date");
@@ -77,6 +100,20 @@ describe("formatDate", () => {
       new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" }),
     );
     expect(formatDate(iso, { month: "long", year: "numeric" }, "en")).toBe("December 2026");
+  });
+
+  it("adds the date when the options name no date field, as toLocaleDateString does", () => {
+    const cases: Intl.DateTimeFormatOptions[] = [
+      {},
+      { timeZone: "UTC" },
+      { hour: "numeric" },
+      { month: "short" },
+    ];
+    for (const options of cases) {
+      expect(formatDate(iso, options, "en-GB")).toBe(
+        new Date(iso).toLocaleDateString("en-GB", options),
+      );
+    }
   });
 
   it("says Invalid Date for a value that is not a date", () => {
