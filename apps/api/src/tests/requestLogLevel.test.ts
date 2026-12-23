@@ -4,6 +4,7 @@ import pino from "pino";
 import { pinoHttp, startTime } from "pino-http";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
+import { logSampleRateSchema } from "../config/env.js";
 import { resolveRequestId } from "../utils/requestId.js";
 import { resolveRequestLogLevel } from "../utils/requestLogLevel.js";
 
@@ -129,5 +130,16 @@ describe("pinoHttp request log sampling integration", () => {
       url: "/sampled-out-fail",
     });
     expect(reqLog?.res).toEqual({ statusCode: 500 });
+  });
+});
+
+describe("logSampleRateSchema", () => {
+  it("treats unset and blank strings as the 0.1 default while preserving explicit 0", () => {
+    expect(logSampleRateSchema.parse(undefined)).toBe(0.1);
+    expect(logSampleRateSchema.parse("")).toBe(0.1);
+    expect(logSampleRateSchema.parse("   ")).toBe(0.1);
+    expect(logSampleRateSchema.parse("0")).toBe(0);
+    expect(logSampleRateSchema.parse("0.25")).toBe(0.25);
+    expect(logSampleRateSchema.parse("1")).toBe(1);
   });
 });
