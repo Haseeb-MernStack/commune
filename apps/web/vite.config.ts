@@ -1,6 +1,6 @@
 import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
-import { preloadPrimaryFont } from "./src/build/fontPreload";
+import { preloadPrimaryFont } from "./src/vite/fontPreload";
 
 // Resolve the shared package straight from its TypeScript source instead of relying on the
 // node_modules link or a build step, so a clean checkout (Vercel, CI) builds without extras.

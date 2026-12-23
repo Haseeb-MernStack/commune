@@ -64,5 +64,5 @@ Choosing a photo shrinks it before upload (`prepareImage` in `apps/web/src/lib/i
 
 - The body text uses the system font stack, so it needs no download and cannot shift.
 - Headings, names and numbers use the variable font Bricolage Grotesque (weights 400 to 800 in one file, `font-display: swap`). The browser only downloads the script files a page's text needs.
-- The built `index.html` preloads exactly one font file, the Latin file of that font (`src/build/fontPreload.ts`, a small Vite plugin that finds the hashed file name in the build). The Latin Extended and Vietnamese files are not preloaded. Do not add more preloads: every one competes with the scripts and styles for the first requests.
+- The built `index.html` preloads exactly one font file, the Latin file of that font (`src/vite/fontPreload.ts`, a small Vite plugin that finds the hashed file name in the build). The Latin Extended and Vietnamese files are not preloaded. Do not add more preloads: every one competes with the scripts and styles for the first requests.
 - Not done yet: a metric-matched fallback (`size-adjust` and the ascent, descent and line gap overrides) for the heading font. The values have to be measured from the font file itself, so they should be added together with a before and after layout shift measurement.
