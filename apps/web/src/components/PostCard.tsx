@@ -371,14 +371,12 @@ export default function PostCard({
       )}
       {post.imageUrl && (
         <>
-          <button
-            type="button"
-            className="image-open"
-            aria-label={`View the picture by @${post.author.username} full screen`}
-            onClick={onImageTap}
-          >
-            <PostImage post={post} priority={priority} />
-          </button>
+          <PostImage
+            post={post}
+            priority={priority}
+            onOpen={onImageTap}
+            openLabel={`View the picture by @${post.author.username} full screen`}
+          />
           {viewing && (
             <ImageViewer
               src={assetUrl(post.imageUrl) ?? ""}
