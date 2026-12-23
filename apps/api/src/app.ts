@@ -4,12 +4,13 @@ import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
-import { pinoHttp } from "pino-http";
+import { pinoHttp, startTime } from "pino-http";
 import { uploadUrlSchema } from "@commune/shared";
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { asyncHandler } from "./utils/errors.js";
 import { resolveRequestId } from "./utils/requestId.js";
+import { resolveRequestLogLevel } from "./utils/requestLogLevel.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
 import { blockAiBots, noStore, originGuard } from "./middleware/security.js";
 import { globalLimiter } from "./middleware/rateLimit.js";
@@ -42,6 +43,13 @@ export function createApp() {
           url: req.url?.split("?")[0],
         }),
         res: (res: { statusCode?: number }) => ({ statusCode: res.statusCode }),
+      },
+      customLogLevel: (_req, res, err) => {
+        const startedAt = res[startTime];
+        const elapsedMs = typeof startedAt === "number" ? Math.max(0, Date.now() - startedAt) : 0;
+        return resolveRequestLogLevel(res.statusCode, elapsedMs, err, {
+          sampleRate: env.LOG_SAMPLE_RATE,
+        });
       },
       autoLogging: { ignore: (req) => req.url === "/api/health" },
     }),
