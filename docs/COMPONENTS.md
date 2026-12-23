@@ -25,7 +25,7 @@ The design tokens and the icon set are described in [DESIGN.md](DESIGN.md).
 | --- | --- | --- | --- |
 | `PostCard` | One post: author, "more" menu, text, image, like, comment, share and save buttons, and the report form. | `post`: `PostDTO`, `fullText?`: `boolean` (false), `highlight?`: `string` | `components/PostList.tsx`, `pages/PostPage.tsx` |
 | `PostList` | A whole infinite post list: loading skeleton, error, empty message, the cards, "Load more" and an "all caught up" note. | `query`: `ReturnType<typeof useFeed>`, `emptyMessage`: `string`, `highlight?`: `string` | `pages/FeedPage.tsx`, `pages/CommunityPage.tsx` |
-| `PostImage` | A post's image in a box of the right size before it loads, so the feed does not jump. | `post`: `Pick<PostDTO, "imageUrl" \| "imageWidth" \| "imageHeight" \| "author">` | `components/PostCard.tsx` |
+| `PostImage` | A post's image in a box of the right size before it loads, so the feed does not jump. | `post`: `Pick<PostDTO, "imageUrl" \| "imageWidth" \| "imageHeight" \| "imageColor" \| "author">`; `priority` (first post on a page) | `components/PostCard.tsx` |
 | `RichText` | User text with web links turned into real links. Everything else stays plain text. | `text`: `string`, `highlight?`: `string` | `components/PostCard.tsx`, `pages/ExplorePage.tsx` |
 | `AdSlot` | One Google AdSense unit. Renders nothing unless it is a production build and `VITE_ADSENSE_CLIENT` and a slot id are set. The same file exports `FEED_AD_SLOT`. | `slot`: `string \| undefined` | `pages/ExplorePage.tsx` |
 

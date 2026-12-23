@@ -390,7 +390,8 @@ The latest headlines per topic, shared by every server instance.
 
 - **Fields:** `author`; `content` (trimmed, max 2000 characters, default
   `""`); `imageUrl` (optional, default `null`); `imageWidth` and
-  `imageHeight` (optional, default `null`, minimum 1); `community`
+  `imageHeight` (optional, default `null`, minimum 1); `imageColor` (optional,
+  default `null`, `#rrggbb`); `community`
   (optional, default `null`); `priceCents` (optional, default `null`,
   minimum 100); `premiumContent` (optional, default `null`, max 5000
   characters); `editedAt` (optional, default `null`); `viewCount`,

@@ -235,6 +235,7 @@ export async function createPost(req: Request, res: Response) {
     ...(req.body.imageUrl && req.body.imageWidth && req.body.imageHeight
       ? { imageWidth: req.body.imageWidth, imageHeight: req.body.imageHeight }
       : {}),
+    ...(req.body.imageUrl && req.body.imageColor ? { imageColor: req.body.imageColor } : {}),
     // A description only makes sense with an image.
     ...(req.body.imageUrl && req.body.imageAlt ? { imageAlt: req.body.imageAlt } : {}),
     priceCents: req.body.priceCents ?? null,

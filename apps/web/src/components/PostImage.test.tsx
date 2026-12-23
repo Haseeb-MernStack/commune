@@ -64,4 +64,37 @@ describe("PostImage", () => {
     render(<PostImage post={{ author, imageUrl, imageAlt: null }} />);
     expect(screen.getByRole("img")).toHaveAttribute("alt", "Post by @sam");
   });
+
+  it("shows the picture's own colour until it loads, then drops it", () => {
+    render(
+      <PostImage
+        post={{ author, imageUrl, imageWidth: 4, imageHeight: 3, imageColor: "#336699" }}
+      />,
+    );
+    const img = screen.getByRole("img");
+
+    expect(img.style.backgroundColor).toBe("rgb(51, 102, 153)");
+    fireEvent.load(img);
+    expect(img.style.backgroundColor).toBe("");
+  });
+
+  it("offers smaller versions of a stored upload", () => {
+    render(<PostImage post={{ author, imageUrl }} />);
+    const img = screen.getByRole("img");
+
+    expect(img.getAttribute("srcset")).toContain(`${imageUrl}?w=480 480w`);
+    expect(img.getAttribute("srcset")).toContain(`${imageUrl}?w=1200 1200w`);
+    expect(img.getAttribute("sizes")).toBeTruthy();
+  });
+
+  it("is lazy by default and eager with high priority for the first picture", () => {
+    const { unmount } = render(<PostImage post={{ author, imageUrl }} />);
+    expect(screen.getByRole("img")).toHaveAttribute("loading", "lazy");
+    expect(screen.getByRole("img")).not.toHaveAttribute("fetchpriority");
+    unmount();
+
+    render(<PostImage post={{ author, imageUrl }} priority />);
+    expect(screen.getByRole("img")).toHaveAttribute("loading", "eager");
+    expect(screen.getByRole("img")).toHaveAttribute("fetchpriority", "high");
+  });
 });

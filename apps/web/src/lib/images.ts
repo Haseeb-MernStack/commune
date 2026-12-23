@@ -110,6 +110,25 @@ export async function prepareImage(
 export interface ImageSize {
   width: number;
   height: number;
+  /** The image's main colour as "#rrggbb", when the browser could work it out. */
+  color?: string;
+}
+
+/** The average colour of a loaded image, from a 1x1 canvas. Null where canvas is unavailable. */
+export function averageColor(img: CanvasImageSource): string | null {
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    if (a === undefined || a < 16) return null; // Transparent: a colour would be misleading.
+    return `#${[r, g, b].map((n) => (n ?? 0).toString(16).padStart(2, "0")).join("")}`;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -119,12 +138,15 @@ export interface ImageSize {
 export function measureImage(src: string): Promise<ImageSize | null> {
   return new Promise((resolve) => {
     const img = new Image();
-    img.onload = () =>
-      resolve(
-        img.naturalWidth > 0 && img.naturalHeight > 0
-          ? { width: img.naturalWidth, height: img.naturalHeight }
-          : null,
-      );
+    img.onload = () => {
+      if (img.naturalWidth <= 0 || img.naturalHeight <= 0) return resolve(null);
+      const color = averageColor(img);
+      resolve({
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+        ...(color ? { color } : {}),
+      });
+    };
     img.onerror = () => resolve(null);
     img.src = src;
   });
