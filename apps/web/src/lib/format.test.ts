@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
-import { formatCount, formatExactCount } from "./format";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  formatCount,
+  formatCurrency,
+  formatDate,
+  formatDateTime,
+  formatExactCount,
+} from "./format";
 
 describe("formatCount", () => {
   it("keeps counts under 1000 exact", () => {
@@ -25,5 +31,62 @@ describe("formatExactCount", () => {
     expect(formatExactCount(999)).toBe("999");
     expect(formatExactCount(1534)).toBe("1,534");
     expect(formatExactCount(2_100_000)).toBe("2,100,000");
+  });
+});
+
+describe("formatDateTime", () => {
+  const iso = "2026-12-02T14:05:09Z";
+  afterEach(() => vi.restoreAllMocks());
+
+  it("gives the same text as toLocaleString", () => {
+    expect(formatDateTime(iso)).toBe(new Date(iso).toLocaleString());
+    const options: Intl.DateTimeFormatOptions = {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+    };
+    expect(formatDateTime(iso, "en-GB", options)).toBe(
+      new Date(iso).toLocaleString("en-GB", options),
+    );
+    expect(formatDateTime(Date.parse(iso), "de")).toBe(new Date(iso).toLocaleString("de"));
+  });
+
+  it("says Invalid Date for a value that is not a date, as toLocaleString does", () => {
+    expect(formatDateTime("not a date")).toBe("Invalid Date");
+    expect(formatDateTime("")).toBe("Invalid Date");
+  });
+
+  it("builds one formatter per locale and options, not one per call", () => {
+    const spy = vi.spyOn(Intl, "DateTimeFormat");
+    for (let i = 0; i < 50; i++) formatDateTime(Date.UTC(2026, 0, 1, 0, i), "fr");
+    formatDate(iso, "full", "fr");
+    formatDate(iso, "full", "fr");
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("formatDate", () => {
+  const iso = "2026-12-02T14:05:09Z";
+
+  it("gives the same text as toLocaleDateString", () => {
+    expect(formatDate(iso)).toBe(
+      new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" }),
+    );
+    expect(formatDate(iso, "long")).toBe(
+      new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" }),
+    );
+    expect(formatDate(iso, { month: "long", year: "numeric" }, "en")).toBe("December 2026");
+  });
+
+  it("says Invalid Date for a value that is not a date", () => {
+    expect(formatDate("2026-13-45")).toBe("Invalid Date");
+  });
+});
+
+describe("formatCurrency", () => {
+  it("formats cents in the given currency", () => {
+    expect(formatCurrency(499)).toBe("$4.99");
+    expect(formatCurrency(120_000, "EUR")).toBe("€1,200.00");
   });
 });

@@ -4,6 +4,7 @@ import { FREE_POST_LENGTH, PLUS_POST_LENGTH, type BillingDTO } from "@commune/sh
 import Icon, { type IconName } from "../components/Icon";
 import { CardsSkeleton } from "../components/Skeleton";
 import { ACTIVATION_WAIT_MS, useBilling, useBillingPortal, useUpgrade } from "../hooks/useBilling";
+import { formatDate } from "../lib/format";
 import "../styles/plus.css";
 
 const FEATURES: ReadonlyArray<readonly [IconName, string, string]> = [
@@ -53,7 +54,7 @@ const FAQ: ReadonlyArray<readonly [string, string]> = [
   ],
 ];
 
-const fmt = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "long" });
+const fmt = (iso: string) => formatDate(iso, "long");
 
 /** One short line about where the plan stands. */
 function planStatus(b: BillingDTO): { label: string; tone: "ok" | "warn" | "bad"; detail: string } {

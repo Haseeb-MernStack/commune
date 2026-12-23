@@ -8,13 +8,14 @@ import {
 } from "@commune/shared";
 import { useApiTokens, useCreateApiToken, useRevokeApiToken } from "../hooks/useApiTokens";
 import { formatEventTime } from "../lib/securityEvents";
+import { formatDate } from "../lib/format";
 
 const SCOPE_LABELS: Record<TokenScope, string> = {
   "read:profile": "Read your profile",
   "read:posts": "Read posts",
 };
 
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
+const day = (iso: string) => formatDate(iso, "medium");
 
 /**
  * Settings: personal access tokens for scripts and tools. Read-only, always with an expiry. The

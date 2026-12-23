@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { CheckoutResponse, EarningsDTO } from "@commune/shared";
 import { api } from "../lib/api";
+import { formatCurrency } from "../lib/format";
 
 /** Starts a purchase and sends the browser to the payment page. */
 export function useCheckout() {
@@ -21,5 +22,4 @@ export function useEarnings(enabled: boolean) {
   });
 }
 
-export const formatPrice = (cents: number, currency = "USD") =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency }).format(cents / 100);
+export const formatPrice = formatCurrency;
