@@ -59,3 +59,10 @@ Each React Query family declares its `staleTime` and `gcTime` in `queryPolicy` (
 ## Photo processing runs in a worker
 
 Choosing a photo shrinks it before upload (`prepareImage` in `apps/web/src/lib/images.ts`). In browsers that have `Worker`, `OffscreenCanvas` and `createImageBitmap`, decoding, resizing and encoding run in a Web Worker (`lib/imageWorker.ts`, its own chunk loaded the first time a photo is chosen), so typing and scrolling stay responsive while a large photo is processed. The worker is stopped after 30 seconds without work and when an upload is abandoned. Other browsers, and files the worker cannot decode, use the same code on the main thread (`lib/imageCore.ts` is shared). The output is the same: WebP (JPEG where WebP cannot be written), the same maximum size and quality, and no metadata, because the pixels are re-encoded.
+
+## Fonts
+
+- The body text uses the system font stack, so it needs no download and cannot shift.
+- Headings, names and numbers use the variable font Bricolage Grotesque (weights 400 to 800 in one file, `font-display: swap`). The browser only downloads the script files a page's text needs.
+- The built `index.html` preloads exactly one font file, the Latin file of that font (`src/vite/fontPreload.ts`, a small Vite plugin that finds the hashed file name in the build). The Latin Extended and Vietnamese files are not preloaded. Do not add more preloads: every one competes with the scripts and styles for the first requests.
+- Not done yet: a metric-matched fallback (`size-adjust` and the ascent, descent and line gap overrides) for the heading font. The values have to be measured from the font file itself, so they should be added together with a before and after layout shift measurement.
