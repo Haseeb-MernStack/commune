@@ -121,6 +121,12 @@ export const PLUS_POST_LENGTH = 2000;
 /** Pixel size of an attached image, measured in the browser so feeds can reserve its space. */
 export const imageDimensionSchema = z.number().int().min(1).max(20000);
 
+/** The main colour of an image as "#rrggbb", measured in the browser and shown while it loads. */
+export const imageColorSchema = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #a1b2c3")
+  .transform((v) => v.toLowerCase());
+
 /** Most characters an image description may have. */
 export const IMAGE_ALT_LENGTH = 300;
 
@@ -139,6 +145,7 @@ export const createPostSchema = z
     imageUrl: uploadUrlSchema.nullish(),
     imageWidth: imageDimensionSchema.nullish(),
     imageHeight: imageDimensionSchema.nullish(),
+    imageColor: imageColorSchema.nullish(),
     imageAlt: imageAltSchema.nullish(),
     // Setting a price makes the post paid: premiumContent is shown only after purchase.
     // Slug of a community the author belongs to; the post then appears in that community.
@@ -401,6 +408,8 @@ export interface PostDTO {
   /** Size of the image in pixels when it was measured on upload; older posts have none. */
   imageWidth?: number | null;
   imageHeight?: number | null;
+  /** The main colour of the image ("#rrggbb"), a placeholder until it loads; older posts have none. */
+  imageColor?: string | null;
   /** The author's description of the image, for screen readers; null when not given. */
   imageAlt?: string | null;
   author: AuthorDTO;

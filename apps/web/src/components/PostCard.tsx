@@ -41,10 +41,13 @@ export default function PostCard({
   post,
   fullText = false,
   highlight,
+  priority = false,
 }: {
   post: PostDTO;
   fullText?: boolean;
   highlight?: string;
+  /** The first post on a page: its picture is fetched at once instead of lazily. */
+  priority?: boolean;
 }) {
   const { user } = useAuth();
   const like = useToggleLike();
@@ -374,7 +377,7 @@ export default function PostCard({
             aria-label={`View the picture by @${post.author.username} full screen`}
             onClick={onImageTap}
           >
-            <PostImage post={post} />
+            <PostImage post={post} priority={priority} />
           </button>
           {viewing && (
             <ImageViewer

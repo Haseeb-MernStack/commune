@@ -4761,6 +4761,9 @@ components:
         imageHeight:
           type: [integer, "null"]
           description: Image height in pixels. Older posts have none.
+        imageColor:
+          type: [string, "null"]
+          description: Main colour of the image as `#rrggbb`, shown while it loads. Older posts have none.
         author:
           $ref: "#/components/schemas/Author"
         likeCount:
@@ -4847,6 +4850,10 @@ components:
           minimum: 1
           maximum: 20000
           description: Image height in pixels. Only kept together with `imageWidth`.
+        imageColor:
+          type: [string, "null"]
+          pattern: "^#[0-9a-fA-F]{6}$"
+          description: Main colour of the image as `#rrggbb`, measured in the browser. Stored in lower case.
         community:
           type: [string, "null"]
           pattern: "^[a-z0-9_]{3,24}$"

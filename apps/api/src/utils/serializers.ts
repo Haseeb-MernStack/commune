@@ -44,6 +44,7 @@ export interface PopulatedPost {
   imageUrl?: string | null;
   imageWidth?: number | null;
   imageHeight?: number | null;
+  imageColor?: string | null;
   imageAlt?: string | null;
   priceCents?: number | null;
   premiumContent?: string | null;
@@ -149,6 +150,7 @@ export function toPostDTO(
     imageUrl: p.imageUrl ?? null,
     imageWidth: p.imageUrl ? (p.imageWidth ?? null) : null,
     imageHeight: p.imageUrl ? (p.imageHeight ?? null) : null,
+    imageColor: p.imageUrl ? (p.imageColor ?? null) : null,
     imageAlt: p.imageUrl ? (p.imageAlt ?? null) : null,
     author: toAuthor(p.author),
     likeCount: p.likeCount,

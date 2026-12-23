@@ -179,7 +179,11 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
         imageUrl,
         ...(imageUrl && imageAlt.trim() ? { imageAlt: imageAlt.trim() } : {}),
         ...(imageUrl && imageSize
-          ? { imageWidth: imageSize.width, imageHeight: imageSize.height }
+          ? {
+              imageWidth: imageSize.width,
+              imageHeight: imageSize.height,
+              ...(imageSize.color ? { imageColor: imageSize.color } : {}),
+            }
           : {}),
         ...(communitySlug ? { community: communitySlug } : {}),
         ...(paid ? { priceCents, premiumContent: premium } : {}),

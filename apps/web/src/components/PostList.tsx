@@ -49,8 +49,13 @@ export default function PostList({
         (emptyState ?? <p className="muted center">{emptyMessage}</p>)}
       {hasPreviousPage && <div ref={topSentinel} aria-hidden="true" />}
       {isFetchingPreviousPage && <PostListSkeleton count={1} />}
-      {posts.map((post) => (
-        <PostCard key={post.id} post={post} highlight={highlight} />
+      {posts.map((post, index) => (
+        <PostCard
+          key={post.id}
+          post={post}
+          highlight={highlight}
+          priority={index === 0 && !hasPreviousPage}
+        />
       ))}
       {isFetchingNextPage && <PostListSkeleton count={1} />}
       {query.hasNextPage && <div ref={sentinel} aria-hidden="true" />}

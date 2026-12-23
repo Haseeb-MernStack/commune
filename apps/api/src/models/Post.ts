@@ -9,6 +9,7 @@ const postSchema = new Schema(
     // posts and for posts made without the size.
     imageWidth: { type: Number, default: null, min: 1 },
     imageHeight: { type: Number, default: null, min: 1 },
+    imageColor: { type: String, default: null, match: /^#[0-9a-f]{6}$/ },
     // The author's description of the image, for screen readers.
     imageAlt: { type: String, default: null, trim: true, maxlength: 300 },
     // Set when the post was made inside a community.
