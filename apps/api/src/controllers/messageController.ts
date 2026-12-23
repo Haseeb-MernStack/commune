@@ -17,6 +17,25 @@ import { findByUsername } from "./userController.js";
 
 const PREVIEW_LENGTH = 120;
 const USER_FIELDS = "username bio avatarUrl plusUntil banned";
+const conversationEmitQueues = new Map<string, Promise<unknown>>();
+
+/**
+ * Serializes background realtime emits per conversation so out-of-order HTTP
+ * latency cannot deliver message B before message A.
+ */
+function enqueueConversationEmit(convoId: string, task: () => Promise<unknown>): Promise<unknown> {
+  const prev = conversationEmitQueues.get(convoId) ?? Promise.resolve();
+  const next = prev
+    .catch(() => undefined)
+    .then(task)
+    .finally(() => {
+      if (conversationEmitQueues.get(convoId) === next) {
+        conversationEmitQueues.delete(convoId);
+      }
+    });
+  conversationEmitQueues.set(convoId, next);
+  return next;
+}
 
 interface LeanUser {
   _id: unknown;
@@ -128,7 +147,10 @@ async function saveMessage(convoId: string, me: string, otherId: string, text: s
   const dto = toMessageDTO(message.toObject() as unknown as LeanMessage);
   // Live delivery to the recipient, and to the sender's other tabs and devices.
   runInBackground(
-    () => emitToUsers([me, otherId], "message:new", { message: dto }),
+    () =>
+      enqueueConversationEmit(convoId, () =>
+        emitToUsers([me, otherId], "message:new", { message: dto }),
+      ),
     "realtime message:new",
   );
   runInBackground(() => notifyByPush(convoId, me, otherId, text), "message push");
