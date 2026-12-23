@@ -10,6 +10,7 @@ import { pushConfigured, pushToUser } from "../services/pushService.js";
 import { assertCanMessage, blockedByMeIds } from "../services/blockService.js";
 import { emitToUsers } from "../services/realtime.js";
 import { cachedUnread, invalidateUnread } from "../services/unreadCounts.js";
+import { runInBackground } from "../utils/background.js";
 import { isPlusActive } from "../utils/plan.js";
 import { handle } from "../utils/serializers.js";
 import { findByUsername } from "./userController.js";
@@ -126,10 +127,11 @@ async function saveMessage(convoId: string, me: string, otherId: string, text: s
   await invalidateUnread("messages", otherId);
   const dto = toMessageDTO(message.toObject() as unknown as LeanMessage);
   // Live delivery to the recipient, and to the sender's other tabs and devices.
-  await Promise.all([
-    emitToUsers([me, otherId], "message:new", { message: dto }),
-    notifyByPush(convoId, me, otherId, text),
-  ]);
+  runInBackground(
+    () => emitToUsers([me, otherId], "message:new", { message: dto }),
+    "realtime message:new",
+  );
+  runInBackground(() => notifyByPush(convoId, me, otherId, text), "message push");
   return dto;
 }
 
@@ -246,10 +248,15 @@ export async function getMessages(req: Request, res: Response) {
 
   // Opening the latest page counts as reading the conversation.
   if (!cursor && Number(convo.unread?.[me] ?? 0) > 0) {
-    await Promise.all([
-      Conversation.updateOne({ _id: str(convo._id) }, { $set: { [`unread.${me}`]: 0 } }),
-      emitToUsers([otherId], "message:read", { conversationId: str(convo._id), readerId: me }),
-    ]);
+    await Conversation.updateOne({ _id: str(convo._id) }, { $set: { [`unread.${me}`]: 0 } });
+    runInBackground(
+      () =>
+        emitToUsers([otherId], "message:read", {
+          conversationId: str(convo._id),
+          readerId: me,
+        }),
+      "realtime message:read",
+    );
     await invalidateUnread("messages", me);
   }
 
@@ -301,7 +308,14 @@ export async function markRead(req: Request, res: Response) {
   if (Number(convo.unread?.[me] ?? 0) > 0) {
     await Conversation.updateOne({ _id: str(convo._id) }, { $set: { [`unread.${me}`]: 0 } });
     await invalidateUnread("messages", me);
-    await emitToUsers([otherId], "message:read", { conversationId: str(convo._id), readerId: me });
+    runInBackground(
+      () =>
+        emitToUsers([otherId], "message:read", {
+          conversationId: str(convo._id),
+          readerId: me,
+        }),
+      "realtime message:read",
+    );
   }
   res.status(204).end();
 }

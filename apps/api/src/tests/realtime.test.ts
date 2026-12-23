@@ -3,7 +3,10 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { env } from "../config/env.js";
+import { Block } from "../models/Block.js";
 import { Conversation } from "../models/Conversation.js";
+import { Notification } from "../models/Notification.js";
+import { notify } from "../services/notificationService.js";
 import { disconnectUser, emitToUsers, resetRealtimeBreaker } from "../services/realtime.js";
 import { signAccessToken } from "../utils/tokens.js";
 
@@ -151,5 +154,42 @@ describe("POST /api/messages/:id/read", () => {
     vi.spyOn(Conversation, "findById").mockImplementation((() =>
       leanOf({ _id: convoId, participants: [OTHER, oid()], lastMessageAt: new Date() })) as never);
     expect((await request(app).post(`/api/messages/${convoId}/read`).set(auth)).status).toBe(404);
+  });
+});
+
+describe("non-blocking realtime pushes", () => {
+  it("resolves notify() and POST /api/messages/:id/read before a hanging fetch settles", async () => {
+    enableRealtime();
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    vi.spyOn(Block, "exists").mockResolvedValue(null as never);
+    vi.spyOn(Notification, "updateOne").mockResolvedValue({} as never);
+
+    const convoId = oid();
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: { [ME]: 1 },
+      })) as never);
+    vi.spyOn(Conversation, "updateOne").mockResolvedValue({} as never);
+
+    const raceTimeout = <T>(p: Promise<T>) =>
+      Promise.race([
+        p,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("timed out waiting for hanging fetch")), 50),
+        ),
+      ]);
+
+    await expect(
+      raceTimeout(notify({ user: OTHER, actor: ME, type: "like", post: oid() })),
+    ).resolves.toBeUndefined();
+
+    const res = await raceTimeout(request(app).post(`/api/messages/${convoId}/read`).set(auth));
+    expect(res.status).toBe(204);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
