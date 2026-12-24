@@ -66,3 +66,14 @@ Choosing a photo shrinks it before upload (`prepareImage` in `apps/web/src/lib/i
 - Headings, names and numbers use the variable font Bricolage Grotesque (weights 400 to 800 in one file, `font-display: swap`). The browser only downloads the script files a page's text needs.
 - The built `index.html` preloads exactly one font file, the Latin file of that font (`src/vite/fontPreload.ts`, a small Vite plugin that finds the hashed file name in the build). The Latin Extended and Vietnamese files are not preloaded. Do not add more preloads: every one competes with the scripts and styles for the first requests.
 - Not done yet: a metric-matched fallback (`size-adjust` and the ascent, descent and line gap overrides) for the heading font. The values have to be measured from the font file itself, so they should be added together with a before and after layout shift measurement.
+
+## Pictures straight from the image host
+
+By default a stored picture is requested from the API (`/uploads/<id>.jpg?w=800`), which answers
+with a redirect to the image host, so the browser makes two requests and the first waits on the API.
+Build the web app with `VITE_IMAGE_HOST` set to the host's delivery address (for Cloudinary,
+`https://res.cloudinary.com/<cloud name>/image/upload`) and the browser asks the host directly.
+`apps/web/src/lib/imageHost.ts` builds the same transformations as `imageTransform` in the API, so
+sizes, face-centred avatars and automatic format stay the same. The `/uploads/` address keeps
+working for old links, local disk storage and builds without the variable. The content security
+policy and the preconnect hint already allow `res.cloudinary.com`.

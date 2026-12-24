@@ -1,4 +1,5 @@
 import { assetUrl } from "./api";
+import { storedImageUrl } from "./imageHost";
 
 /** Widths the server can deliver a post picture at (?w=). Keep in step with POST_WIDTHS in the API. */
 export const POST_IMAGE_WIDTHS = [480, 800, 1200];
@@ -15,13 +16,11 @@ export const POST_IMAGE_SIZES = "(min-width: 700px) 620px, 100vw";
  * failed. Other addresses are left as they are, since an extra parameter can break a signed one.
  */
 export function postImageSources(url: string, retry = 0): { src: string; srcSet?: string } {
-  const src = assetUrl(url) ?? url;
-  if (!url.startsWith("/uploads/")) return { src };
-  const again = retry > 0 ? `retry=${retry}` : "";
+  if (!url.startsWith("/uploads/")) return { src: assetUrl(url) ?? url };
   return {
-    src: again ? `${src}?${again}` : src,
-    srcSet: POST_IMAGE_WIDTHS.map((w) => `${src}?w=${w}${again ? `&${again}` : ""} ${w}w`).join(
-      ", ",
-    ),
+    src: storedImageUrl(url, {}, retry),
+    srcSet: POST_IMAGE_WIDTHS.map(
+      (width) => `${storedImageUrl(url, { width }, retry)} ${width}w`,
+    ).join(", "),
   };
 }

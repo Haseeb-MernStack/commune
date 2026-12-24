@@ -115,7 +115,7 @@ function apiRoutes(): RouteInfo[] {
   const app = createApp() as Express & { _router: { stack: Layer[] } };
   const appLevel = app._router.stack.filter((l: Layer) => l.route);
   return [
-    ...collectRoutes(router.stack as Layer[], "/api"),
+    ...collectRoutes(router.stack as unknown as Layer[], "/api"),
     ...collectRoutes(appLevel, "", "/api/"),
   ];
 }
@@ -238,7 +238,9 @@ describe("every API route is authenticated or explicitly public (#423)", () => {
     it("refuses a nested router it cannot inspect", () => {
       const parent = Router();
       parent.use("/inner", Router());
-      expect(() => collectRoutes(parent.stack as Layer[], "/api")).toThrow(/not a plain route/);
+      expect(() => collectRoutes(parent.stack as unknown as Layer[], "/api")).toThrow(
+        /not a plain route/,
+      );
     });
   });
 });
