@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import PostImage from "./PostImage";
 
 const author = { id: "u1", username: "sam", avatarUrl: null, plus: false };
@@ -96,5 +96,67 @@ describe("PostImage", () => {
     render(<PostImage post={{ author, imageUrl }} priority />);
     expect(screen.getByRole("img")).toHaveAttribute("loading", "eager");
     expect(screen.getByRole("img")).toHaveAttribute("fetchpriority", "high");
+  });
+
+  it("keeps the box and offers to try again when the picture cannot be loaded", () => {
+    render(<PostImage post={{ author, imageUrl, imageWidth: 1600, imageHeight: 900 }} />);
+    fireEvent.error(screen.getByRole("img"));
+
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Picture could not be loaded");
+    // The alt text still reaches a screen reader.
+    expect(status).toHaveTextContent("Post by @sam");
+    const box = status.closest(".post-image-failed") as HTMLElement;
+    expect(box).toHaveClass("post-image");
+    expect(box.style.aspectRatio).toBe("1600 / 900");
+  });
+
+  it("gives a failed older post the same 4:3 box", () => {
+    render(<PostImage post={{ author, imageUrl }} />);
+    fireEvent.error(screen.getByRole("img"));
+    expect(screen.getByRole("status").closest(".post-image-failed")).toHaveClass(
+      "post-image-unsized",
+    );
+  });
+
+  it("asks for the picture again once for each press of Try again", () => {
+    render(<PostImage post={{ author, imageUrl }} />);
+    fireEvent.error(screen.getByRole("img"));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    const img = screen.getByRole("img", { name: "Post by @sam" });
+    expect(img.getAttribute("src")).toContain(`${imageUrl}?retry=1`);
+    expect(img.getAttribute("srcset")).toContain(`${imageUrl}?w=480&retry=1 480w`);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+
+    fireEvent.load(img);
+    expect(img).toHaveClass("is-loaded");
+  });
+
+  it("shows the note again, without trying by itself, when the picture fails again", () => {
+    render(<PostImage post={{ author, imageUrl }} />);
+    fireEvent.error(screen.getByRole("img"));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    fireEvent.error(screen.getByRole("img"));
+
+    expect(screen.getByRole("status")).toBeInTheDocument();
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(screen.getByRole("img").getAttribute("src")).toContain("retry=2");
+  });
+
+  it("is a button that opens the picture, until the picture fails", () => {
+    const onOpen = vi.fn();
+    render(<PostImage post={{ author, imageUrl }} onOpen={onOpen} openLabel="View full screen" />);
+    fireEvent.click(screen.getByRole("button", { name: "View full screen" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    fireEvent.error(screen.getByRole("img"));
+    // Try again is the only button: it is not inside the one that opens the viewer.
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["Try again"]);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "View full screen" })).toBeInTheDocument();
   });
 });

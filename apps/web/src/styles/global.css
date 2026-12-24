@@ -464,6 +464,28 @@
     }
   }
 
+  /* A picture that could not be loaded keeps its box, with a short note and a way to try again. */
+  .post-image-failed {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 160px;
+    padding: 16px;
+    box-sizing: border-box;
+    background: var(--surface-2, var(--border));
+    color: var(--muted);
+    text-align: center;
+    opacity: 1;
+  }
+
+  .post-image-failed-text {
+    margin: 0;
+    font-size: 0.9375rem;
+  }
+
   .nav-profile {
     display: inline-flex;
     align-items: center;
