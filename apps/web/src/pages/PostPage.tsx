@@ -8,6 +8,7 @@ import BackLink from "../components/BackLink";
 import PostCard from "../components/PostCard";
 import RelativeTime from "../components/RelativeTime";
 import PlusBadge from "../components/PlusBadge";
+import { useAutosize } from "../hooks/useAutosize";
 import { useTrackView } from "../hooks/useBilling";
 import {
   isPendingComment,
@@ -42,6 +43,8 @@ export default function PostPage() {
   const edit = useEditComment(id);
   const commentItems = comments.data?.pages.flatMap((page) => page.items) ?? [];
   const [content, setContent] = useState("");
+  const commentRef = useRef<HTMLTextAreaElement>(null);
+  useAutosize(commentRef, content);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -60,6 +63,8 @@ export default function PostPage() {
   };
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
+  const editRef = useRef<HTMLTextAreaElement>(null);
+  useAutosize(editRef, editingId ? editContent : "", [editingId]);
   const editContentRef = useRef(editContent);
   editContentRef.current = editContent;
   const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set());
@@ -115,6 +120,8 @@ export default function PostPage() {
       {post.data && <PostCard post={post.data} fullText />}
       <form className="card composer" onSubmit={submit}>
         <textarea
+          ref={commentRef}
+          className="autosize"
           value={content}
           onChange={(e) => setContent(e.target.value)}
           placeholder="Write a comment"
@@ -190,7 +197,8 @@ export default function PostPage() {
                 <div className="post-edit">
                   {/* eslint-disable jsx-a11y-x/no-autofocus -- Editing starts only after the user selects Edit, so focusing the editor is intentional. */}
                   <textarea
-                    className="input"
+                    ref={editRef}
+                    className="input autosize"
                     value={editContent}
                     onChange={(e) => setEditContent(e.target.value)}
                     onKeyDown={(e) => {
@@ -200,7 +208,6 @@ export default function PostPage() {
                       }
                     }}
                     maxLength={300}
-                    rows={Math.min(6, Math.max(2, editContent.split("\n").length + 1))}
                     aria-label="Edit your comment"
                     disabled={edit.isPending || savingIds.has(c.id)}
                     autoFocus

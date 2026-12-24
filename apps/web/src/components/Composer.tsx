@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent, ClipboardEvent, DragEvent, FormEvent } from "react";
+import { useAutosize } from "../hooks/useAutosize";
 import { useCreatePost } from "../hooks/usePosts";
 import { useUploadImage } from "../hooks/useUpload";
 import { assetUrl } from "../lib/api";
@@ -66,6 +67,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const [premium, setPremium] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
+  useAutosize(textRef, content);
   // The latest field values, read when a post finishes sending (its callback sees old state).
   const latest = useRef({ content, imageUrl, imageAlt, preview, premium });
   latest.current = { content, imageUrl, imageAlt, preview, premium };
@@ -223,6 +225,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
         {user && <Avatar username={user.username} url={user.avatarUrl} size={42} />}
         <textarea
           ref={textRef}
+          className="autosize"
           value={content}
           onChange={(e) => {
             setContent(e.target.value);
