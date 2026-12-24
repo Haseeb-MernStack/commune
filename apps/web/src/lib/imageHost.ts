@@ -44,9 +44,10 @@ export function storedImageUrl(
   const match = STORED.exec(path);
   const again = retry > 0 ? `retry=${retry}` : "";
   if (host && match) {
-    const direct = `${host}/${imageTransform(size)}/${FOLDER}/${match[1]}`;
+    const direct = `${host.replace(/\/+$/, "")}/${imageTransform(size)}/${FOLDER}/${match[1]}`;
     return again ? `${direct}?${again}` : direct;
   }
+  if (!path.startsWith("/")) return path;
   const query = [
     size.square ? `s=${size.square}` : "",
     size.width ? `w=${size.width}` : "",
