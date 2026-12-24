@@ -39,6 +39,43 @@ describe("useAutosize", () => {
     expect(ref.current.style.height).toBe("");
   });
 
+  it("measures again when the width changes", () => {
+    let notify = () => {};
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(cb: () => void) {
+          notify = cb;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const el = textarea(120);
+    let width = 300;
+    Object.defineProperty(el, "clientWidth", { configurable: true, get: () => width });
+    const ref = { current: el };
+    renderHook(() => useAutosize(ref, "hello"));
+    expect(el.style.height).toBe("122px");
+    // Narrower box, text rewraps onto more lines.
+    width = 150;
+    Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => 200 });
+    notify();
+    expect(el.style.height).toBe("202px");
+  });
+
+  it("measures again when an extra dep changes, even with the same text", () => {
+    const el = textarea(120);
+    const ref = { current: el };
+    const { rerender } = renderHook(({ id }) => useAutosize(ref, "same", [id]), {
+      initialProps: { id: "a" },
+    });
+    expect(el.style.height).toBe("122px");
+    Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => 80 });
+    rerender({ id: "b" });
+    expect(el.style.height).toBe("82px");
+  });
+
   it("does nothing without an element", () => {
     const ref = { current: null };
     expect(() => renderHook(() => useAutosize(ref, "hello"))).not.toThrow();

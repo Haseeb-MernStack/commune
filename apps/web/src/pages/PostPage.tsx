@@ -63,7 +63,7 @@ export default function PostPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editContent, setEditContent] = useState("");
   const editRef = useRef<HTMLTextAreaElement>(null);
-  useAutosize(editRef, editingId ? editContent : "");
+  useAutosize(editRef, editingId ? editContent : "", [editingId]);
   const editContentRef = useRef(editContent);
   editContentRef.current = editContent;
   const [savingIds, setSavingIds] = useState<Set<string>>(() => new Set());
