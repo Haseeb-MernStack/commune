@@ -2,8 +2,9 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConversationDTO, MessageDTO, MessagePage } from "@commune/shared";
 import { api } from "../lib/api";
 import { createPollingBackoff } from "../lib/pollingBackoff";
-import { queryPolicy } from "../lib/queryKeys";
+import { queryKeys, queryPolicy } from "../lib/queryKeys";
 import { useAuth } from "../store/auth";
+import { resetBadgeCountsBackoff, useBadgeCounts } from "./useBadgeCounts";
 
 export type ThreadPage = MessagePage & { conversation?: ConversationDTO };
 
@@ -15,13 +16,6 @@ const conversationsBackoff = createPollingBackoff<ConversationDTO[]>({
     data
       ?.map((c) => `${c.id}:${c.unread}:${c.lastMessage?.createdAt ?? ""}:${c.seenByOther}`)
       .join("|") ?? "",
-});
-
-const unreadMessagesBackoff = createPollingBackoff<{ count: number }>({
-  baseMs: 30_000,
-  maxMs: 180_000,
-  connectedMs: 180_000,
-  fingerprint: (data) => data?.count,
 });
 
 const threadBackoff = createPollingBackoff<ThreadPage>({
@@ -46,16 +40,10 @@ export function useConversations(enabled = true) {
   });
 }
 
-/** Number of conversations with unread messages (for the badge). */
+/** The message badge, read from the shared badge-counts query. */
 export function useUnreadMessages(enabled: boolean) {
-  return useQuery({
-    queryKey: ["unread-messages"],
-    queryFn: ({ signal }) => api<{ count: number }>("/messages/unread-count", { signal }),
-    enabled,
-    ...queryPolicy.realtime,
-    refetchInterval: unreadMessagesBackoff.interval,
-    refetchOnReconnect: "always",
-  });
+  const query = useBadgeCounts(enabled);
+  return { ...query, data: query.data ? { count: query.data.messages } : undefined };
 }
 
 /** The newest page of a conversation: live through the socket, backing off from 4 seconds without it. */
@@ -68,7 +56,7 @@ export function useThread(id: string | undefined) {
       const page = await api<ThreadPage>(`/messages/${id}`, { signal });
       // Opening a thread marks it read on the server, so refresh the badges when it mattered.
       if ((page.conversation?.unread ?? 0) > 0) {
-        void qc.invalidateQueries({ queryKey: ["unread-messages"] });
+        void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
         void qc.invalidateQueries({ queryKey: ["conversations"] });
       }
       return page;
@@ -180,9 +168,9 @@ export function useMarkRead(id: string) {
   return useMutation({
     mutationFn: () => api<void>(`/messages/${id}/read`, { method: "POST" }),
     onSuccess: () => {
-      unreadMessagesBackoff.reset();
+      resetBadgeCountsBackoff();
       conversationsBackoff.reset();
-      void qc.invalidateQueries({ queryKey: ["unread-messages"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
       void qc.invalidateQueries({ queryKey: ["conversations"] });
     },
   });

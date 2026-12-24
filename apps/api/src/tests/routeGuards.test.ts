@@ -183,6 +183,9 @@ describe("every API route is authenticated or explicitly public (#423)", () => {
     expect(routes.length).toBeGreaterThan(50);
     expect(routes.some((r) => r.key === "POST /api/webhooks/lemonsqueezy")).toBe(true);
     expect(routes.some((r) => r.path.startsWith("/api/admin/"))).toBe(true);
+    expect(
+      routes.some((r) => r.key === "GET /api/me/counts" && r.handlers.includes(requireAuth)),
+    ).toBe(true);
   });
 
   it("has no unprotected route, no stale allow-list entry and guarded admin routes", () => {

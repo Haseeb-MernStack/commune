@@ -192,10 +192,9 @@ export async function listConversations(req: Request, res: Response) {
   res.json(visible.map(({ convo, other }) => toConversationDTO(convo, me, other)));
 }
 
-/** GET /messages/unread-count: how many visible conversations have unread messages. */
-export async function unreadCount(req: Request, res: Response) {
-  const me = req.userId!;
-  const count = await cachedUnread("messages", me, async () => {
+/** The unread conversation count for the badge, shared with GET /me/counts. */
+export async function countUnreadMessages(me: string) {
+  return cachedUnread("messages", me, async () => {
     const convos = (await Conversation.find({
       participants: me,
       [`unread.${me}`]: { $gt: 0 },
@@ -204,6 +203,11 @@ export async function unreadCount(req: Request, res: Response) {
       .lean()) as unknown as LeanConversation[];
     return (await visibleConversations(convos, me)).length;
   });
+}
+
+/** GET /messages/unread-count: how many visible conversations have unread messages. */
+export async function unreadCount(req: Request, res: Response) {
+  const count = await countUnreadMessages(req.userId!);
   res.json({ count });
 }
 

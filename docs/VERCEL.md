@@ -51,14 +51,13 @@ These run on a timer in an open tab. React Query pauses them while the tab is in
 | --- | --- | --- | --- |
 | Open chat thread | `GET /api/messages/:id` | every 4 s, or every 60 s while the realtime socket is connected | `apps/web/src/hooks/useMessages.ts` (`useThread`) |
 | Conversation list | `GET /api/messages` | every 15 s, or 120 s with the socket | `useMessages.ts` (`useConversations`) |
-| Unread messages badge | `GET /api/messages/unread-count` | every 30 s, or 180 s with the socket | `useMessages.ts` (`useUnreadMessages`) |
-| Notifications badge | `GET /api/notifications/unread-count` | every 30 s, or 180 s with the socket | `apps/web/src/hooks/useSocial.ts` (`useUnreadCount`) |
+| Unread badges | `GET /api/me/counts` | every 30 s, or 180 s with the socket | `apps/web/src/hooks/useBadgeCounts.ts` (`useBadgeCounts`) |
 | News panel | `GET /api/news` | every 5 minutes. Guests' polls are mostly answered by the CDN; a signed-in tab sends an `Authorization` header (`api()` in `apps/web/src/lib/api.ts`), which Vercel never serves from its cache, so each of its polls invokes the API | `apps/web/src/hooks/useNews.ts` |
 | Admin errors tab | `GET /api/admin/errors` | every 60 s, admins only | `apps/web/src/hooks/useErrors.ts` |
 | Locked post after paying | `GET /api/posts/:id` | every 2 s until it unlocks | `apps/web/src/hooks/usePosts.ts` (`usePost`) |
 | Plan after paying | `GET /api/billing` | every 2 s for up to a minute | `apps/web/src/hooks/useBilling.ts` |
 
-So the realtime service is also a cost saver: when it is down, every signed-in tab polls several times more often, and the badges alone add a request every 15 seconds on average.
+So the realtime service is also a cost saver: when it is down, every signed-in tab polls several times more often, and the badge counts route alone can add a request every 30 seconds.
 
 Two more sources of steady traffic:
 

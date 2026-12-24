@@ -45,6 +45,7 @@ import * as internal from "../controllers/internalController.js";
 import * as monitor from "../controllers/monitorController.js";
 import * as contact from "../controllers/contactController.js";
 import * as messages from "../controllers/messageController.js";
+import * as me from "../controllers/meController.js";
 import * as news from "../controllers/newsController.js";
 import * as billing from "../controllers/billingController.js";
 import * as insights from "../controllers/insightsController.js";
@@ -302,6 +303,10 @@ router.post(
   requireActive,
   asyncHandler(users.toggleFollow),
 );
+
+// Badge counts. One request returns both numbers; the two older single-count routes stay
+// available so tabs opened before this endpoint existed keep working.
+router.get("/me/counts", requireAuth, asyncHandler(me.counts));
 
 // Notifications
 router.get("/notifications", requireAuth, asyncHandler(notifications.list));

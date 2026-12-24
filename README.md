@@ -320,6 +320,7 @@ All routes are under `/api`.
 | Blocking | `GET /users/me/blocks`, `PUT` and `DELETE /users/:username/block` |
 | Communities | `GET /communities`, `POST /communities`, `POST /communities/:slug/join` |
 | Messages | `GET /messages`, `POST /messages/with/:username`, `GET /messages/unread-count` |
+| Badges | `GET /me/counts` (both unread badge counts in one request) |
 | News | `GET /news?topic=technology` |
 | Notifications | `GET /notifications`, `POST /push/subscribe`, `PUT /push/preferences`, `POST /push/test` |
 | Uploads | `POST /uploads/sign`, `POST /uploads/complete`, `POST /uploads` |

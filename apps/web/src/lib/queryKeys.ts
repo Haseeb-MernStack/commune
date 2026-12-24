@@ -65,10 +65,9 @@ export const queryKeys = {
   },
   suggestions: () => ["suggestions"] as const,
   notifications: () => ["notifications"] as const,
-  unreadCount: () => ["unread-count"] as const,
+  badgeCounts: () => ["badge-counts"] as const,
   privacy: () => ["privacy"] as const,
   conversations: () => ["conversations"] as const,
-  unreadMessages: () => ["unread-messages"] as const,
   thread: {
     all: ["thread"] as const,
     detail: (conversationId: string) => ["thread", conversationId] as const,

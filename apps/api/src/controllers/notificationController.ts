@@ -14,12 +14,16 @@ export async function list(req: Request, res: Response) {
   res.json(rows.map(toNotificationDTO));
 }
 
-export async function unreadCount(req: Request, res: Response) {
-  const me = req.userId!;
-  const count = await cachedUnread("notifications", me, async () => {
+/** The unread notification count for the badge, shared with GET /me/counts. */
+export async function countUnreadNotifications(me: string) {
+  return cachedUnread("notifications", me, async () => {
     const hidden = await hiddenAuthorIds(me);
     return Notification.countDocuments({ user: me, read: false, actor: { $nin: hidden } });
   });
+}
+
+export async function unreadCount(req: Request, res: Response) {
+  const count = await countUnreadNotifications(req.userId!);
   res.json({ count });
 }
 
