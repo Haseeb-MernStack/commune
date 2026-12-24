@@ -16,7 +16,7 @@ const INVALIDATED_KEYS = [
   "comments",
   "search",
   "notifications",
-  "unread-count",
+  "badge-counts",
   "conversations",
   "follows",
 ];
