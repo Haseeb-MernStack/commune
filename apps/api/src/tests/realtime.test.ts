@@ -3,7 +3,12 @@ import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { env } from "../config/env.js";
+import { Block } from "../models/Block.js";
 import { Conversation } from "../models/Conversation.js";
+import { Message } from "../models/Message.js";
+import { Notification } from "../models/Notification.js";
+import { User } from "../models/User.js";
+import { notify } from "../services/notificationService.js";
 import { disconnectUser, emitToUsers, resetRealtimeBreaker } from "../services/realtime.js";
 import { signAccessToken } from "../utils/tokens.js";
 
@@ -151,5 +156,107 @@ describe("POST /api/messages/:id/read", () => {
     vi.spyOn(Conversation, "findById").mockImplementation((() =>
       leanOf({ _id: convoId, participants: [OTHER, oid()], lastMessageAt: new Date() })) as never);
     expect((await request(app).post(`/api/messages/${convoId}/read`).set(auth)).status).toBe(404);
+  });
+});
+
+describe("non-blocking realtime pushes", () => {
+  it("resolves notify() and POST /api/messages/:id/read before a hanging fetch settles", async () => {
+    enableRealtime();
+    const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    vi.spyOn(Block, "exists").mockResolvedValue(null as never);
+    vi.spyOn(Notification, "updateOne").mockResolvedValue({} as never);
+
+    const convoId = oid();
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: { [ME]: 1 },
+      })) as never);
+    vi.spyOn(Conversation, "updateOne").mockResolvedValue({} as never);
+
+    const raceTimeout = <T>(p: Promise<T>) =>
+      Promise.race([
+        p,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("timed out waiting for hanging fetch")), 50),
+        ),
+      ]);
+
+    await expect(
+      raceTimeout(notify({ user: OTHER, actor: ME, type: "like", post: oid() })),
+    ).resolves.toBeUndefined();
+
+    const res = await raceTimeout(request(app).post(`/api/messages/${convoId}/read`).set(auth));
+    expect(res.status).toBe(204);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("delivers message:new emits for one conversation in send order even when the first emit lags", async () => {
+    enableRealtime();
+    let releaseFirst!: () => void;
+    const firstEmitGate = new Promise<void>((resolve) => {
+      releaseFirst = resolve;
+    });
+    const sentTexts: string[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const payload = JSON.parse(init?.body as string) as {
+        payload?: { message?: { text?: string } };
+      };
+      const text = payload.payload?.message?.text ?? "";
+      if (sentTexts.length === 0) {
+        await firstEmitGate;
+      }
+      sentTexts.push(text);
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const convoId = oid();
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+      })) as never);
+    vi.spyOn(Conversation, "updateOne").mockResolvedValue({} as never);
+    vi.spyOn(User, "findById").mockImplementation((() => ({
+      select: () => leanOf({ banned: false }),
+    })) as never);
+    vi.spyOn(Block, "exists").mockResolvedValue(null as never);
+    vi.spyOn(Message, "create").mockImplementation((async (doc: { text: string }) => {
+      const m = {
+        _id: oid(),
+        conversation: convoId,
+        sender: ME,
+        text: doc.text,
+        createdAt: new Date(),
+      };
+      return { ...m, toObject: () => m };
+    }) as never);
+
+    const resA = await request(app)
+      .post(`/api/messages/${convoId}`)
+      .set(auth)
+      .send({ text: "first" });
+    expect(resA.status).toBe(201);
+
+    const resB = await request(app)
+      .post(`/api/messages/${convoId}`)
+      .set(auth)
+      .send({ text: "second" });
+    expect(resB.status).toBe(201);
+
+    // First emit is still pending; second emit must not have started yet.
+    await new Promise((r) => setTimeout(r, 15));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    releaseFirst();
+    await new Promise((r) => setTimeout(r, 25));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(sentTexts).toEqual(["first", "second"]);
   });
 });
