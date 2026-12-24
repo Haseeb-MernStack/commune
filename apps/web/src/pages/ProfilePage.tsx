@@ -15,12 +15,14 @@ import { useBanUser, useUnbanUser } from "../hooks/useModeration";
 import { useAvatarAllowance, useProfilePhoto } from "../hooks/useProfilePhoto";
 import { useProfile, useToggleFollow, useUpdateProfile, useUserPosts } from "../hooks/useSocial";
 import { useRemoveBlock, useSetBlock } from "../hooks/useBlocks";
-import { formatCount } from "../lib/format";
+import { formatCount, formatDate } from "../lib/format";
 import { hueFor } from "../lib/hue";
 import { copyLink, shareContent } from "../lib/share";
 import { useAuth } from "../store/auth";
 import { BIO_MAX_LENGTH } from "@commune/shared";
 import { confirm } from "../lib/confirm";
+
+const JOINED: Intl.DateTimeFormatOptions = { month: "long", year: "numeric" };
 
 export default function ProfilePage() {
   const { username = "" } = useParams();
@@ -118,7 +120,7 @@ export default function ProfilePage() {
     />
   );
 
-  const joined = new Date(p.createdAt).toLocaleDateString("en", { month: "long", year: "numeric" });
+  const joined = formatDate(p.createdAt, JOINED, "en");
 
   return (
     <>

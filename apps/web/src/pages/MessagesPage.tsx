@@ -19,6 +19,7 @@ import {
 } from "../hooks/useMessages";
 import { joinConversation, noteTyping, stopTyping, useRealtime } from "../lib/realtime";
 import { useAuth } from "../store/auth";
+import { formatDateTime } from "../lib/format";
 
 /** Text box that sends on Enter (Shift+Enter makes a new line). */
 function Composer({
@@ -250,7 +251,7 @@ function Thread({ id }: { id: string }) {
                 <time
                   className="bubble-time"
                   dateTime={m.createdAt}
-                  title={new Date(m.createdAt).toLocaleString()}
+                  title={formatDateTime(m.createdAt)}
                 >
                   {pending ? "Sending…" : <RelativeTime value={m.createdAt} />}
                 </time>

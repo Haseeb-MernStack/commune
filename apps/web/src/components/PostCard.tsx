@@ -29,7 +29,7 @@ import Icon from "./Icon";
 import PlusBadge from "./PlusBadge";
 import ImageViewer from "./ImageViewer";
 import PostImage from "./PostImage";
-import { formatCount, formatExactCount } from "../lib/format";
+import { formatCount, formatDateTime, formatExactCount } from "../lib/format";
 import { hueFor } from "../lib/hue";
 import RelativeTime from "./RelativeTime";
 import { previewText } from "../lib/preview";
@@ -236,16 +236,13 @@ export default function PostCard({
             <Link
               to={`/posts/${post.id}`}
               className="post-time muted"
-              title={new Date(post.createdAt).toLocaleString()}
+              title={formatDateTime(post.createdAt)}
             >
               <span aria-hidden="true">· </span>
               <RelativeTime value={post.createdAt} />
             </Link>
             {post.editedAt && (
-              <span
-                className="post-edited muted"
-                title={`Edited ${new Date(post.editedAt).toLocaleString()}`}
-              >
+              <span className="post-edited muted" title={`Edited ${formatDateTime(post.editedAt)}`}>
                 · edited
               </span>
             )}

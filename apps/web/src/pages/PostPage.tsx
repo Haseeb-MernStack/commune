@@ -19,6 +19,7 @@ import {
 } from "../hooks/usePosts";
 import { usePageTitle } from "../lib/pageTitle";
 import { useAuth } from "../store/auth";
+import { formatDateTime } from "../lib/format";
 
 export default function PostPage() {
   const { id = "" } = useParams();
@@ -157,7 +158,7 @@ export default function PostPage() {
                 {!isPendingComment(c) && c.editedAt && (
                   <span
                     className="post-edited muted"
-                    title={`Edited ${new Date(c.editedAt).toLocaleString()}`}
+                    title={`Edited ${formatDateTime(c.editedAt)}`}
                   >
                     · edited
                   </span>

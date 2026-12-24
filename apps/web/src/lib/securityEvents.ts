@@ -1,4 +1,5 @@
 import type { SecurityEventType } from "@commune/shared";
+import { formatDateTime } from "./format";
 
 const LABELS: Record<SecurityEventType, string> = {
   account_created: "Account created",
@@ -17,14 +18,16 @@ export function describeSecurityEvent(type: SecurityEventType): string {
   return LABELS[type] ?? "Account activity";
 }
 
+const EVENT_TIME: Intl.DateTimeFormatOptions = {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+};
+
 /** "Wed, 2 Dec 2026, 14:05": exact, because the person is trying to recognise a moment. */
 export function formatEventTime(iso: string, locale?: string): string {
-  return new Date(iso).toLocaleString(locale, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return formatDateTime(iso, locale, EVENT_TIME);
 }
