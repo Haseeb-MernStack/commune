@@ -20,6 +20,7 @@ import { useHiddenPosts } from "../lib/pendingDeletes";
 import { confirm } from "../lib/confirm";
 import { useToggleBookmark } from "../hooks/useBookmarks";
 import { useDoubleTap } from "../hooks/useDoubleTap";
+import { useAutosize } from "../hooks/useAutosize";
 import { formatPrice, useCheckout } from "../hooks/usePayments";
 import { useSetBlock } from "../hooks/useBlocks";
 import { assetUrl } from "../lib/api";
@@ -61,6 +62,9 @@ export default function PostCard({
   const bookmark = useToggleBookmark();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(post.content);
+  const editRef = useRef<HTMLTextAreaElement>(null);
+  // "" while closed, so opening the editor re-runs the sizing on the filled text.
+  useAutosize(editRef, editing ? draft : "");
   const [altDraft, setAltDraft] = useState(post.imageAlt ?? "");
   const cardRef = useRef<HTMLElement>(null);
   const restoreEditFocus = useRef(false);
@@ -276,7 +280,8 @@ export default function PostCard({
         <div className="post-edit">
           {/* eslint-disable jsx-a11y-x/no-autofocus -- Editing starts only after the user selects Edit post, so focusing the editor is intentional. */}
           <textarea
-            className="input"
+            ref={editRef}
+            className="input autosize"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -284,7 +289,6 @@ export default function PostCard({
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save();
             }}
             maxLength={max}
-            rows={Math.min(10, Math.max(3, draft.split("\n").length + 1))}
             aria-label="Edit your post"
             autoFocus
           />

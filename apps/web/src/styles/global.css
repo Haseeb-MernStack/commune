@@ -237,6 +237,16 @@
     outline-offset: -1px;
   }
 
+  /* Grow with the text up to 40% of the screen, then scroll inside the box.
+     useAutosize covers browsers without field-sizing. */
+  textarea.autosize {
+    field-sizing: content;
+    min-height: calc(3em + 22px);
+    max-height: 40dvh;
+    overflow-y: auto;
+    resize: none;
+  }
+
   .composer-footer {
     display: flex;
     align-items: center;
