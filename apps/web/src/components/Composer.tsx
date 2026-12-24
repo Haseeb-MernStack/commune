@@ -18,15 +18,7 @@ import Avatar from "./Avatar";
 import EmojiButton from "./EmojiButton";
 import Icon from "./Icon";
 
-/**
- * What a field should hold once a post has been sent. The fields stay editable while the post
- * is sending, so only the text that was sent is removed: anything typed after it is kept.
- */
-export function afterSent(current: string, sent: string): string {
-  if (current === sent) return "";
-  if (sent && current.startsWith(sent)) return current.slice(sent.length).replace(/^\s+/, "");
-  return current;
-}
+type ImageUploadStatus = "idle" | "uploading" | "uploaded" | "failed";
 
 export default function Composer({ communitySlug }: { communitySlug?: string }) {
   const { user } = useAuth();
@@ -53,6 +45,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       : countState === "near"
         ? `${remaining} characters remaining.`
         : "";
+  const [imageStatus, setImageStatus] = useState<ImageUploadStatus>("idle");
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [imageError, setImageError] = useState<string | null>(null);
   const [preview, setPreview] = useState<string | null>(null); // local copy, shown instantly
@@ -103,6 +96,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       setImageError(problem);
       return;
     }
+    setImageStatus("uploading");
     setImageError(null);
     setImageUrl(null);
     setLastFile(file);
@@ -117,11 +111,14 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
     upload.mutate(file, {
       onSuccess: ({ url }) => {
         if (mine !== attempt.current) return;
+        setImageStatus("uploaded");
         setImageUrl(url);
         setLastFile(null);
       },
       onError: (err) => {
-        if (mine === attempt.current) setImageError(err.message);
+        if (mine !== attempt.current) return;
+        setImageStatus("failed");
+        setImageError(err.message);
       },
     });
   };
@@ -154,8 +151,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
 
   const removeImage = () => {
     attempt.current++;
-    // Drop the upload in flight too, or its pending state keeps Post and Photo disabled.
-    upload.reset();
+    setImageStatus("idle");
     setImageUrl(null);
     setImageSize(null);
     setImageAlt("");
@@ -167,7 +163,9 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
   const priceCents = Math.round(Number(price) * 100);
   const priceOk = priceCents >= MIN_PRICE_CENTS && priceCents <= MAX_PRICE_CENTS;
   const paidOk = !paid || (priceOk && premium.trim().length > 0);
-  const canPost = (content.trim().length > 0 || imageUrl !== null) && !upload.isPending && paidOk;
+  const imageReady =
+    imageStatus === "uploaded" || (imageStatus === "idle" && content.trim().length > 0);
+  const canPost = imageReady && paidOk;
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -190,19 +188,16 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       },
       {
         onSuccess: () => {
-          const now = latest.current;
-          setContent(afterSent(now.content, sent.content));
-          setRestored(false);
-          setImageAlt(afterSent(now.imageAlt, sent.imageAlt));
-          const premiumLeft = afterSent(now.premium, sent.premium);
-          setPremium(premiumLeft);
-          if (sent.paid && premiumLeft === "") setPaid(false);
-          // Keep an image that was attached or replaced while the post was sending.
-          if (now.imageUrl === sent.imageUrl && now.preview === sent.preview) {
-            setImageUrl(null);
-            setImageSize(null);
-            setPreview(null);
-          }
+          setContent("");
+          setImageStatus("idle");
+          setImageUrl(null);
+          setImageSize(null);
+          setImageAlt("");
+          setPreview(null);
+          setLastFile(null);
+          setImageError(null);
+          setPaid(false);
+          setPremium("");
         },
       },
     );
@@ -271,7 +266,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       {(preview || imageUrl) && (
         <div className="image-preview">
           <img src={preview ?? assetUrl(imageUrl)} alt="Attached preview" />
-          {upload.isPending && (
+          {imageStatus === "uploading" && (
             <div
               className="upload-progress"
               role="progressbar"
@@ -305,7 +300,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
           />
         </label>
       )}
-      {upload.isPending && (
+      {imageStatus === "uploading" && (
         <p className="muted small" role="status">
           {upload.progress ? `Uploading… ${upload.progress}%` : "Preparing photo…"}
         </p>
@@ -313,10 +308,18 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
       {imageError && (
         <p className="error" role="alert">
           {imageError}{" "}
-          {lastFile && !upload.isPending && (
+          {lastFile && imageStatus !== "uploading" && (
             <button type="button" className="link-btn" onClick={() => handleFile(lastFile)}>
               Try again
             </button>
+          )}
+          {imageStatus === "failed" && (
+            <>
+              {" "}
+              <button type="button" className="link-btn" onClick={removeImage}>
+                Remove
+              </button>
+            </>
           )}
         </p>
       )}
@@ -333,7 +336,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
             type="button"
             className="btn btn-ghost"
             onClick={() => fileRef.current?.click()}
-            disabled={upload.isPending}
+            disabled={imageStatus === "uploading"}
             aria-label="Attach an image"
           >
             <Icon name="image" size={20} /> Photo
