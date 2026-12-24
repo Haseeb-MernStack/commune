@@ -21,7 +21,7 @@ function useRefreshAfterBlock() {
       "comments",
       "search",
       "notifications",
-      "unread-count",
+      "badge-counts",
       "conversations",
       "follows",
     ]) {

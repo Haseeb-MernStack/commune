@@ -91,7 +91,7 @@ describe("polling backoff in useThread and useUnreadCount", () => {
   });
 
   it("pauses polling while offline and refetches once when back online", async () => {
-    h.api.mockResolvedValue({ count: 2 });
+    h.api.mockResolvedValue({ notifications: 2, messages: 1 });
 
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: 30_000 } },

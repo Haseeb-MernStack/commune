@@ -73,7 +73,8 @@ boundary.
 | GET    | /api/users/:username/posts | yes | A user's posts (paginated) |
 | POST   | /api/users/:username/follow | yes | Toggle follow            |
 | GET    | /api/notifications        | yes  | Latest 30 notifications   |
-| GET    | /api/notifications/unread-count | yes | Unread badge count   |
+| GET    | /api/me/counts            | yes  | Unread notification and conversation badge counts |
+| GET    | /api/notifications/unread-count | yes | Deprecated single unread count (older tabs) |
 | POST   | /api/notifications/read   | yes  | Mark all as read          |
 | GET    | /api/posts?cursor&limit   | yes  | Cursor-paginated feed     |
 | POST   | /api/posts                | yes  | Create post               |
@@ -109,9 +110,7 @@ plus your own, using the same cursor pagination as the main feed.
 
 ## Notifications
 
-The web app polls `/api/notifications/unread-count` every 30 seconds for the header badge.
-Opening the notifications page marks everything as read. Replacing polling with SSE or
-WebSockets is on the roadmap.
+The web app polls `/api/me/counts` for both the notifications and messages badges: every 30 seconds while realtime is disconnected, backing off when the counts are unchanged, and every 180 seconds while live updates are connected. The older single-count routes (`/api/notifications/unread-count` and `/api/messages/unread-count`) still work for tabs opened before the combined route existed. Opening the notifications page marks everything as read. Replacing polling with SSE or WebSockets is on the roadmap.
 
 ## Deployment notes
 

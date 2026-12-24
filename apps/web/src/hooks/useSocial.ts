@@ -20,15 +20,8 @@ import type {
 import { queryKeys, queryPolicy } from "../lib/queryKeys";
 import { plainPageQuery, postWindow, type PostPageParam } from "../lib/postWindow";
 import { api, ApiError, withQuery } from "../lib/api";
-import { createPollingBackoff } from "../lib/pollingBackoff";
 import { useAuth } from "../store/auth";
-
-const unreadCountBackoff = createPollingBackoff<{ count: number }>({
-  baseMs: 30_000,
-  maxMs: 180_000,
-  connectedMs: 180_000,
-  fingerprint: (data) => data?.count,
-});
+import { resetBadgeCountsBackoff, useBadgeCounts } from "./useBadgeCounts";
 
 export function useProfile(username: string) {
   return useQuery({
@@ -160,16 +153,10 @@ export function useNotifications() {
   });
 }
 
-/** Polls starting at 30 seconds while the tab is open, backing off when idle and rarely while live updates are connected. */
+/** The notification badge, read from the shared badge-counts query. */
 export function useUnreadCount(enabled: boolean) {
-  return useQuery({
-    queryKey: ["unread-count"],
-    queryFn: ({ signal }) => api<{ count: number }>("/notifications/unread-count", { signal }),
-    enabled,
-    ...queryPolicy.realtime,
-    refetchInterval: unreadCountBackoff.interval,
-    refetchOnReconnect: "always",
-  });
+  const query = useBadgeCounts(enabled);
+  return { ...query, data: query.data ? { count: query.data.notifications } : undefined };
 }
 
 export function useMarkAllRead() {
@@ -178,8 +165,8 @@ export function useMarkAllRead() {
     mutationFn: () => api<void>("/notifications/read", { method: "POST" }),
     // Only the badge is refreshed, so the page keeps showing which items were new.
     onSuccess: () => {
-      unreadCountBackoff.reset();
-      return qc.invalidateQueries({ queryKey: ["unread-count"] });
+      resetBadgeCountsBackoff();
+      return qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
     },
   });
 }

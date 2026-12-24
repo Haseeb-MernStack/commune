@@ -2453,6 +2453,31 @@ paths:
                 error: User not found
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /me/counts:
+    get:
+      tags: [Users]
+      operationId: getBadgeCounts
+      summary: Count your unread notifications and conversations
+      description: |
+        Returns both header badge counts in one request: how many notifications you have not read (muted and blocked people are not counted), and how many conversations have at least one message you have not read. The counts are of conversations, not of messages. The web app polls this route instead of calling the two single-count routes separately.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Both unread counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadgeCounts"
+              example:
+                notifications: 2
+                messages: 1
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /messages:
     get:
       tags: [Messages]
@@ -2480,8 +2505,11 @@ paths:
       tags: [Messages]
       operationId: getUnreadConversationCount
       summary: Count conversations with unread messages
+      deprecated: true
       description: |
         Returns how many of your conversations have at least one message you have not read. The count is of conversations, not of messages. The web app uses it for the badge on the Messages link.
+
+        **Deprecated:** older open tabs still poll this route. New clients should use `GET /me/counts`, which returns both badge counts in one request.
 
         **Rate limit:** site-wide limit only.
       security:
@@ -2734,8 +2762,11 @@ paths:
       tags: [Notifications]
       operationId: getUnreadNotificationCount
       summary: Count your unread notifications
+      deprecated: true
       description: |
         Returns how many notifications the signed-in person has not read yet. Muted and blocked people are not counted.
+
+        **Deprecated:** older open tabs still poll this route. New clients should use `GET /me/counts`, which returns both badge counts in one request.
 
         **Rate limit:** site-wide limit only.
       security:
@@ -4344,6 +4375,16 @@ components:
       properties:
         count:
           type: integer
+    BadgeCounts:
+      type: object
+      required: [notifications, messages]
+      properties:
+        notifications:
+          type: integer
+          description: Notifications you have not read yet.
+        messages:
+          type: integer
+          description: Conversations with at least one message you have not read.
     UpdateProfileRequest:
       type: object
       description: Send only the fields you want to change.

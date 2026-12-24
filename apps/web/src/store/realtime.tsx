@@ -62,7 +62,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         });
         void qc.invalidateQueries({ queryKey: ["conversations"] });
         if (message.senderId !== userId) {
-          void qc.invalidateQueries({ queryKey: ["unread-messages"] });
+          void qc.invalidateQueries({ queryKey: ["badge-counts"] });
           // A chime for someone else's message, unless you are already reading that conversation.
           if (!isViewingConversation(message.conversationId)) {
             playSound("message");
@@ -96,7 +96,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
           playSound("notification");
         }
         void qc.invalidateQueries({ queryKey: ["notifications"] });
-        void qc.invalidateQueries({ queryKey: ["unread-count"] });
+        void qc.invalidateQueries({ queryKey: ["badge-counts"] });
       },
       onResync: () => {
         // Recover missed messages precisely for each cached thread via ?after=<lastId>.
@@ -131,7 +131,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
               void qc.invalidateQueries({ queryKey: ["thread", convoId] });
             });
         }
-        for (const key of ["conversations", "unread-messages", "notifications", "unread-count"]) {
+        for (const key of ["conversations", "badge-counts", "notifications"]) {
           void qc.invalidateQueries({ queryKey: [key] });
         }
       },
