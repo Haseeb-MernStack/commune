@@ -71,7 +71,7 @@ function documentedOperations(yaml: string): string[] {
 function apiRoutes(): string[] {
   const app = createApp() as Express & { _router: { stack: Layer[] } };
   // The API router is mounted at /api; a few routes (the payment webhook) sit on the app itself.
-  return [...routesOf(router.stack as Layer[]), ...routesOf(app._router.stack, "/api")];
+  return [...routesOf(router.stack as unknown as Layer[]), ...routesOf(app._router.stack, "/api")];
 }
 
 describe("docs/openapi.yaml covers the API (#528)", () => {

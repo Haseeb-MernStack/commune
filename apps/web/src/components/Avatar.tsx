@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { assetUrl } from "../lib/api";
 import { hueFor } from "../lib/hue";
+import { storedImageUrl } from "../lib/imageHost";
 
 /** Profile photo, or a colored circle with the user's initial when there is none. */
 /** Smallest stored size that is still sharp on a 2x screen (the API offers these four). */
@@ -25,7 +26,7 @@ export default function Avatar({
   // Stored photos are asked for at the size they are shown, so lists and comments stay light.
   const src = url
     ? url.startsWith("/uploads/")
-      ? `${assetUrl(url)}?s=${variant(size)}`
+      ? storedImageUrl(url, { square: variant(size) })
       : assetUrl(url)
     : undefined;
   if (src && src !== failed) {
