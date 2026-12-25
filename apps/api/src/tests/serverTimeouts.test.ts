@@ -1,6 +1,8 @@
 import http from "node:http";
+import { Socket } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
+import * as db from "../config/db.js";
 import {
   applyServerTimeouts,
   SERVER_HEADERS_TIMEOUT_MS,
@@ -9,7 +11,6 @@ import {
   SERVER_TIMEOUTS,
 } from "../config/serverTimeouts.js";
 import { startServer } from "../server.js";
-import vercelHandler from "../vercelHandler.js";
 
 const createdServers: http.Server[] = [];
 
@@ -39,16 +40,16 @@ afterEach(async () => {
 });
 
 describe("long-lived API server HTTP timeouts", () => {
-  it("exports timeouts above typical 60s load-balancer idle limits with headersTimeout > keepAliveTimeout", () => {
+  it("exports timeouts above typical 60s load-balancer idle limits with headersTimeout <= requestTimeout", () => {
     expect(SERVER_KEEP_ALIVE_TIMEOUT_MS).toBe(65_000);
-    expect(SERVER_HEADERS_TIMEOUT_MS).toBe(66_000);
+    expect(SERVER_HEADERS_TIMEOUT_MS).toBe(20_000);
     expect(SERVER_REQUEST_TIMEOUT_MS).toBe(30_000);
     expect(SERVER_TIMEOUTS).toEqual({
       keepAliveTimeout: 65_000,
-      headersTimeout: 66_000,
+      headersTimeout: 20_000,
       requestTimeout: 30_000,
     });
-    expect(SERVER_HEADERS_TIMEOUT_MS).toBeGreaterThan(SERVER_KEEP_ALIVE_TIMEOUT_MS);
+    expect(SERVER_HEADERS_TIMEOUT_MS).toBeLessThanOrEqual(SERVER_REQUEST_TIMEOUT_MS);
   });
 
   it("applies configured timeouts onto a Node HTTP server", () => {
@@ -59,7 +60,7 @@ describe("long-lived API server HTTP timeouts", () => {
     applyServerTimeouts(server);
 
     expect(server.keepAliveTimeout).toBe(65_000);
-    expect(server.headersTimeout).toBe(66_000);
+    expect(server.headersTimeout).toBe(20_000);
     expect(server.requestTimeout).toBe(30_000);
   });
 
@@ -77,6 +78,9 @@ describe("long-lived API server HTTP timeouts", () => {
         return srv;
       },
     });
+    if (!server.listening) {
+      await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+    }
 
     // Remove signal listeners registered by startServer so the test leaves process clean.
     for (const listener of process.listeners("SIGTERM")) {
@@ -87,9 +91,9 @@ describe("long-lived API server HTTP timeouts", () => {
     }
 
     expect(server.keepAliveTimeout).toBe(65_000);
-    expect(server.headersTimeout).toBe(66_000);
+    expect(server.headersTimeout).toBe(20_000);
     expect(server.requestTimeout).toBe(30_000);
-    expect(server.headersTimeout).toBeGreaterThan(server.keepAliveTimeout);
+    expect(server.headersTimeout).toBeLessThanOrEqual(server.requestTimeout);
   });
 
   it("advertises Keep-Alive: timeout=65 on persistent connections instead of Node's default 5s", async () => {
@@ -118,9 +122,41 @@ describe("long-lived API server HTTP timeouts", () => {
     }
   });
 
-  it("leaves the Vercel serverless handler unchanged without listening on an HTTP server", () => {
+  it("leaves the Vercel serverless handler unchanged without listening on an HTTP server", async () => {
     const listenSpy = vi.spyOn(http.Server.prototype, "listen");
-    expect(typeof vercelHandler).toBe("function");
+    const connectSpy = vi.spyOn(db, "connectDb").mockResolvedValue(undefined as never);
+    const { default: vercelHandler } = await import("../vercelHandler.js");
+
+    const socket = new Socket();
+    const req = new http.IncomingMessage(socket);
+    req.method = "GET";
+    req.url = "/api/health";
+    const res = new http.ServerResponse(req);
+    let body = "";
+    res.write = ((chunk: string | Uint8Array) => {
+      body += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+      return true;
+    }) as typeof res.write;
+    const ended = new Promise<void>((resolve) => {
+      const origEnd = res.end.bind(res);
+      res.end = ((chunk?: unknown, ...rest: unknown[]) => {
+        if (chunk) {
+          body +=
+            typeof chunk === "string" ? chunk : Buffer.from(chunk as Uint8Array).toString("utf8");
+        }
+        origEnd(chunk as never, ...(rest as []));
+        resolve();
+        return res;
+      }) as typeof res.end;
+    });
+
+    await vercelHandler(req, res);
+    await ended;
+    socket.destroy();
+
+    expect(connectSpy).toHaveBeenCalledOnce();
+    expect(res.statusCode).toBe(200);
+    expect(body).toContain("ok");
     expect(listenSpy).not.toHaveBeenCalled();
   });
 });

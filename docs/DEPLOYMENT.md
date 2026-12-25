@@ -91,7 +91,7 @@ When running `@commune/api` as a standalone Node process (`npm run start -w @com
 | Setting | Value | Why |
 | --- | --- | --- |
 | `keepAliveTimeout` | `65000` (65 s) | Stays above typical 60 s balancer idle timeouts so the proxy closes idle upstream connections before Node does, avoiding 502 errors caused by Node's 5 s default. |
-| `headersTimeout` | `66000` (66 s) | Stays strictly greater than `keepAliveTimeout` as required by Node's HTTP server (Node's default 60 s would otherwise be lower than `keepAliveTimeout`). |
+| `headersTimeout` | `20000` (20 s) | Limits slow header reads while staying at or below `requestTimeout` (30 s) so Node enforces both deadlines directly without swapping them; idle keep-alive waits still use the 65 s `keepAliveTimeout`. |
 | `requestTimeout` | `30000` (30 s) | Bounds how long Node waits for slow or stalled client requests instead of waiting the 300 s default, matching Vercel's `maxDuration: 30` and leaving room above `LONG_REQUEST_BUDGET_MS` (25 s). |
 
 Vercel serverless deployments (`apps/api/src/vercelHandler.ts`) do not call `.listen()` and are

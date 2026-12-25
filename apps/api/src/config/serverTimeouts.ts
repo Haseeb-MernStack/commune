@@ -15,10 +15,11 @@ import type { Server } from "node:http";
 export const SERVER_KEEP_ALIVE_TIMEOUT_MS = 65_000;
 
 /**
- * Must exceed `SERVER_KEEP_ALIVE_TIMEOUT_MS` (and Node's default 60 s `headersTimeout`) so Node
- * does not time out request headers on an idle keep-alive socket before reuse.
+ * Limits time spent receiving complete request headers. Must remain at or below
+ * `SERVER_REQUEST_TIMEOUT_MS` so Node's connection expiration check preserves both deadlines
+ * instead of swapping them; idle keep-alive sockets still use `SERVER_KEEP_ALIVE_TIMEOUT_MS`.
  */
-export const SERVER_HEADERS_TIMEOUT_MS = 66_000;
+export const SERVER_HEADERS_TIMEOUT_MS = 20_000;
 
 /**
  * Bounds how long Node waits to receive a complete request (headers + body), mitigating slow
