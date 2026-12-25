@@ -47,6 +47,7 @@ function readCachedBlockList(
     const ids = await query();
     if (invalidationSeq === seqBefore) {
       await cache.set(key, ids.map(String), BLOCK_CACHE_TTL_SECONDS);
+      if (invalidationSeq !== seqBefore) await cache.del(key);
     }
     return ids;
   }).catch((err) => {

@@ -28,12 +28,12 @@ export async function set(req: Request, res: Response) {
   const { kind } = req.body as SetBlockInput;
 
   await Block.updateOne({ blocker: me, blocked: target._id }, { $set: { kind } }, { upsert: true });
+  await invalidateBlocks(me, req);
   if (kind === "block") {
     // Blocking ends any following, in both directions.
     await endFollow(me, target._id);
     await endFollow(target._id, me);
   }
-  await invalidateBlocks(me, req);
   await forgetSuggestions(me);
   res.status(204).end();
 }

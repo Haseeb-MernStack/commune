@@ -295,4 +295,45 @@ describe("blockService request deduplication and short cache", () => {
     expect(await inflight).toEqual([]);
     expect(shared.setCalls).toEqual([]);
   });
+
+  it("re-deletes the shared cache key if invalidation occurs while cache.set is in flight", async () => {
+    let releaseSet!: () => void;
+    const setGate = new Promise<void>((resolve) => {
+      releaseSet = resolve;
+    });
+    const origSet = vi.spyOn((await import("../services/cache.js")).cache, "set");
+    origSet.mockImplementationOnce(async (key, value, ttl) => {
+      shared.setCalls.push({ key, ttlSeconds: ttl });
+      shared.store.set(key, {
+        value: JSON.parse(JSON.stringify(value)),
+        expiresAt: shared.nowMs + ttl * 1000,
+      });
+      await setGate;
+    });
+    vi.spyOn(Block, "find").mockImplementation((() => chain([])) as never);
+
+    const req = hiddenAuthorIds(ME);
+    await vi.waitFor(() => expect(shared.setCalls).toHaveLength(1));
+    await invalidateBlocks(ME);
+    releaseSet();
+    await req;
+
+    expect(shared.store.has(`blocks:hidden:${ME}`)).toBe(false);
+    expect(
+      shared.delCalls.filter((k) => k === `blocks:hidden:${ME}`).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it("still invalidates caches after Block.updateOne even if endFollow fails", async () => {
+    vi.spyOn(User, "findOne").mockReturnValue({
+      collation: () => chain({ _id: SAM, username: "sam", banned: false }),
+    } as never);
+    vi.spyOn(Block, "updateOne").mockResolvedValue({} as never);
+    vi.spyOn(Follow, "deleteMany").mockRejectedValue(new Error("follow cleanup failed"));
+    shared.store.set(`blocks:hidden:${ME}`, { value: [], expiresAt: shared.nowMs + 30_000 });
+
+    const res = await request(app).put("/api/users/sam/block").set(auth).send({ kind: "block" });
+    expect(res.status).toBe(500);
+    expect(shared.store.has(`blocks:hidden:${ME}`)).toBe(false);
+  });
 });
