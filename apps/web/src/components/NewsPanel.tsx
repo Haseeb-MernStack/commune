@@ -4,8 +4,14 @@ import RelativeTime from "./RelativeTime";
 import { NewsPanelSkeleton } from "./Skeleton";
 
 /** "What's happening": live headlines. Every item opens the publisher's own page. */
-export default function NewsPanel({ limit = 3 }: { limit?: number }) {
-  const news = useNews("top");
+export default function NewsPanel({
+  limit = 3,
+  enabled = true,
+}: {
+  limit?: number;
+  enabled?: boolean;
+}) {
+  const news = useNews("top", enabled);
 
   return (
     <section className="card news-panel" aria-label="Latest news">

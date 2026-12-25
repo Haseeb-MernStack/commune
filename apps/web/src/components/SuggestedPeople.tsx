@@ -40,9 +40,15 @@ function Row({ person }: { person: SuggestedPersonDTO }) {
  * state, and renders nothing when there is nobody to suggest or the request fails (a missing
  * suggestion box must never get in the way of the page).
  */
-export default function SuggestedPeople({ className = "" }: { className?: string }) {
+export default function SuggestedPeople({
+  className = "",
+  enabled = true,
+}: {
+  className?: string;
+  enabled?: boolean;
+}) {
   const { user } = useAuth();
-  const query = useSuggestions(Boolean(user));
+  const query = useSuggestions(Boolean(user) && enabled);
 
   if (!user || query.isError) return null;
   if (query.isLoading) {
