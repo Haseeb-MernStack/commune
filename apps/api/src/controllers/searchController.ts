@@ -39,7 +39,7 @@ const readQuery = (res: Response) => (res.locals as { query: SearchQuery }).quer
 export async function users(req: Request, res: Response) {
   const { q, cursor } = readQuery(res);
   const after = cursor ? decodeUserCursor(cursor) : null;
-  const hidden = await hiddenAuthorIds(req.userId!);
+  const hidden = await hiddenAuthorIds(req.userId!, req);
   const rows = await User.find({
     username: {
       $regex: `^${escapeRegex(q)}`,
@@ -86,7 +86,7 @@ export async function users(req: Request, res: Response) {
 export async function posts(req: Request, res: Response) {
   const { q, cursor, hasImage, following, since } = readQuery(res);
   const after = cursor ? decodePostCursor(cursor) : null;
-  const hidden = await hiddenAuthorIds(req.userId!);
+  const hidden = await hiddenAuthorIds(req.userId!, req);
 
   // One rule for the author: not hidden, and (when asked) someone the viewer follows.
   const author: { $nin?: unknown[]; $in?: unknown[] } = {};

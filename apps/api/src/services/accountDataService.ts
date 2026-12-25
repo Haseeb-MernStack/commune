@@ -21,6 +21,7 @@ import { SecurityEvent } from "../models/SecurityEvent.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
 import { invalidateAccount } from "./accountCache.js";
+import { invalidateBlocks } from "./blockService.js";
 import { AppError, badRequest, forbidden, notFound } from "../utils/errors.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
 import { settleOwnedCommunities } from "./communityOwnership.js";
@@ -295,6 +296,7 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
   await settleFollowCounts(uid);
   await Follow.deleteMany({ $or: [{ follower: uid }, { following: uid }] });
   await Block.deleteMany({ $or: [{ blocker: uid }, { blocked: uid }] });
+  await invalidateBlocks(String(uid));
   await Notification.deleteMany({ $or: [{ user: uid }, { actor: uid }] });
   await PostView.deleteMany({ viewer: uid });
 

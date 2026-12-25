@@ -158,14 +158,14 @@ async function saveMessage(convoId: string, me: string, otherId: string, text: s
 }
 
 /** Filters conversations to those whose other participant exists, is not banned, and is not blocked by `me`. */
-async function visibleConversations(convos: LeanConversation[], me: string) {
+async function visibleConversations(convos: LeanConversation[], me: string, req?: Request) {
   if (convos.length === 0) return [];
   const otherIds = convos.map((c) => c.participants.map(str).find((p) => p !== me) ?? me);
   const [users, blockedIds] = await Promise.all([
     User.find({ _id: { $in: otherIds } })
       .select(USER_FIELDS)
       .lean() as unknown as Promise<(LeanUser & { banned?: boolean })[]>,
-    blockedByMeIds(me),
+    blockedByMeIds(me, req),
   ]);
   const byId = new Map(users.map((u) => [str(u._id), u]));
   const blocked = new Set(blockedIds.map(String));
@@ -188,7 +188,7 @@ export async function listConversations(req: Request, res: Response) {
     .limit(50)
     .lean()) as unknown as LeanConversation[];
 
-  const visible = await visibleConversations(convos, me);
+  const visible = await visibleConversations(convos, me, req);
   res.json(visible.map(({ convo, other }) => toConversationDTO(convo, me, other)));
 }
 

@@ -1,3 +1,4 @@
+import type { Types } from "mongoose";
 import type { AccountSnapshot } from "../services/accountCache.js";
 
 declare global {
@@ -11,6 +12,8 @@ declare global {
       userRole?: "user" | "admin";
       /** Set by requireActive / requirePlus: the signed-in account, loaded once per request. */
       account?: AccountSnapshot;
+      /** Per-request cached hidden/blocked author IDs populated by `blockService`. */
+      blockCache?: Map<string, Promise<Types.ObjectId[]>>;
     }
   }
 }

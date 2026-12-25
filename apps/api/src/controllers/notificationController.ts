@@ -5,7 +5,7 @@ import { hiddenAuthorIds } from "../services/blockService.js";
 import { cachedUnread, invalidateUnread } from "../services/unreadCounts.js";
 
 export async function list(req: Request, res: Response) {
-  const hidden = await hiddenAuthorIds(req.userId!);
+  const hidden = await hiddenAuthorIds(req.userId!, req);
   const rows = (await Notification.find({ user: req.userId, actor: { $nin: hidden } })
     .sort({ createdAt: -1 })
     .limit(30)
@@ -15,15 +15,15 @@ export async function list(req: Request, res: Response) {
 }
 
 /** The unread notification count for the badge, shared with GET /me/counts. */
-export async function countUnreadNotifications(me: string) {
+export async function countUnreadNotifications(me: string, req?: Request) {
   return cachedUnread("notifications", me, async () => {
-    const hidden = await hiddenAuthorIds(me);
+    const hidden = await hiddenAuthorIds(me, req);
     return Notification.countDocuments({ user: me, read: false, actor: { $nin: hidden } });
   });
 }
 
 export async function unreadCount(req: Request, res: Response) {
-  const count = await countUnreadNotifications(req.userId!);
+  const count = await countUnreadNotifications(req.userId!, req);
   res.json({ count });
 }
 
