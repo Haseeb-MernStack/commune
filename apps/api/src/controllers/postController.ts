@@ -183,7 +183,7 @@ export async function sendPostPage(
 
 export async function listPosts(req: Request, res: Response) {
   const { feed } = (res.locals as { query: { feed: "all" | "following" } }).query;
-  const hidden = await hiddenAuthorIds(req.userId!);
+  const hidden = await hiddenAuthorIds(req.userId!, req);
 
   const baseFilter: Record<string, unknown> = {};
   if (feed === "following") {
@@ -380,7 +380,7 @@ export async function toggleBookmark(req: Request, res: Response) {
 export async function listSaved(req: Request, res: Response) {
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
-  const hidden = new Set((await hiddenAuthorIds(req.userId!)).map(String));
+  const hidden = new Set((await hiddenAuthorIds(req.userId!, req)).map(String));
 
   const rows = await Bookmark.find({
     user: req.userId,
@@ -417,7 +417,7 @@ export async function listComments(req: Request, res: Response) {
   const id = param(req, "id");
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
-  const hidden = await hiddenAuthorIds(req.userId!);
+  const hidden = await hiddenAuthorIds(req.userId!, req);
 
   const rows = (await Comment.find({
     post: id,

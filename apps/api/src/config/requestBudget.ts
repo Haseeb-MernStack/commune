@@ -32,6 +32,7 @@ type Budget = {
   /** When each query started, to say afterwards which one used the budget. */
   stages: { name: string; at: number }[];
   now: () => number;
+  memo?: Map<string, Promise<unknown>>;
 };
 
 const storage = new AsyncLocalStorage<Budget>();
@@ -47,6 +48,30 @@ export function runWithBudget<T>(
     { startedAt, deadline: startedAt + budgetMs, aborted: false, label, stages: [], now },
     fn,
   );
+}
+
+/**
+ * Shares one async lookup across callers within the current request budget, evicting
+ * rejected promises so transient failures can be retried. Runs `fn` directly outside a
+ * request budget.
+ */
+export function memoInRequest<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const budget = storage.getStore();
+  if (!budget) return fn();
+  budget.memo ??= new Map();
+  const existing = budget.memo.get(key);
+  if (existing) return existing as Promise<T>;
+  const promise = fn().catch((err) => {
+    if (budget.memo?.get(key) === promise) budget.memo.delete(key);
+    throw err;
+  });
+  budget.memo.set(key, promise);
+  return promise;
+}
+
+/** Clears a memoized entry for the current request so subsequent reads reload. */
+export function clearRequestMemoKey(key: string): void {
+  storage.getStore()?.memo?.delete(key);
 }
 
 /** Runs `fn` detached from the caller's request budget so shared work cannot be aborted by one caller disconnecting. */

@@ -6,7 +6,7 @@ import { countUnreadNotifications } from "./notificationController.js";
 export async function counts(req: Request, res: Response) {
   const me = req.userId!;
   const [notifications, messages] = await Promise.all([
-    countUnreadNotifications(me),
+    countUnreadNotifications(me, req),
     countUnreadMessages(me),
   ]);
   res.json({ notifications, messages });

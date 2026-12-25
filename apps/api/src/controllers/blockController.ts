@@ -7,6 +7,7 @@ import { Follow } from "../models/Follow.js";
 import { badRequest } from "../utils/errors.js";
 import { handle } from "../utils/serializers.js";
 import { forgetSuggestions } from "../services/suggestions.js";
+import { invalidateBlocks } from "../services/blockService.js";
 import { findByUsername } from "./userController.js";
 
 /** Removes one follow, if there is one, and keeps both people's counters right. */
@@ -27,6 +28,7 @@ export async function set(req: Request, res: Response) {
   const { kind } = req.body as SetBlockInput;
 
   await Block.updateOne({ blocker: me, blocked: target._id }, { $set: { kind } }, { upsert: true });
+  await invalidateBlocks(me, req);
   if (kind === "block") {
     // Blocking ends any following, in both directions.
     await endFollow(me, target._id);
@@ -40,6 +42,7 @@ export async function set(req: Request, res: Response) {
 export async function remove(req: Request, res: Response) {
   const target = await findByUsername(req.params.username);
   await Block.deleteOne({ blocker: req.userId, blocked: target._id });
+  await invalidateBlocks(req.userId!, req);
   await forgetSuggestions(req.userId!);
   res.status(204).end();
 }
