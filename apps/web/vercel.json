@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "release-please--branches--main--components--commune": false
+    }
+  },
   "installCommand": "cd ../.. && npm install --include=dev",
   "headers": [
     {

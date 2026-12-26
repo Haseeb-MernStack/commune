@@ -100,6 +100,12 @@ The same listener accepts at most 16 KB of request headers and 1,000 requests pe
 Vercel serverless deployments (`apps/api/src/vercelHandler.ts`) do not call `.listen()` and are
 unaffected.
 
+## Which branches Vercel builds
+
+Both `vercel.json` files switch off deployments of the release branch (`release-please--branches--main--components--commune`). The release pull request only changes the changelog and version numbers, and each push to it would start one build per project. On a plan that runs one build at a time those builds queue in front of the builds of `main`, and a queued build can end as "Canceled from the Vercel Dashboard". Vercel also skips a project on its own when a commit does not touch it ("Skipped - Not affected").
+
+If a deployment of `main` shows as canceled, open it in the Vercel dashboard (the reason is at the top) and redeploy it from there. Merging several pull requests within a few minutes also cancels the older builds, because a newer commit replaces them.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
