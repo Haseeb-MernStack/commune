@@ -1,11 +1,12 @@
 import { Link } from "react-router-dom";
+import { CONTACT_MESSAGE_RETENTION_DAYS } from "@commune/shared";
 import LegalPage, { Section } from "../components/LegalPage";
 
 export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
-      updated="21 November 2026"
+      updated="26 December 2026"
       intro="Commune is an open source community platform. This page explains what we collect, why, who helps us run the site, and the choices you have. The source code is public, so you can check how your data is handled."
     >
       <Section title="What we collect">
@@ -86,6 +87,10 @@ export default function PrivacyPage() {
         <p>
           We keep your data while your account is open. When you delete your account, personal data
           is erased as described above. Backups are encrypted and replaced on a rolling schedule.
+        </p>
+        <p>
+          Messages you send through the <Link to="/contact">contact form</Link> are deleted from our
+          database after {CONTACT_MESSAGE_RETENTION_DAYS} days, whether or not you have an account.
         </p>
       </Section>
 

@@ -35,6 +35,9 @@ Limits that protect the money, the inboxes and the storage behind Commune from b
 - Registration never fails because of the email limit: the account is created and the person can
   ask for a new link later.
 - Rows expire after 26 hours, so the collection stays tiny.
+- Messages stored by the contact form are deleted after 180 days
+  (`CONTACT_MESSAGE_RETENTION_DAYS` in `packages/shared`, which the privacy page shows too). The
+  copy emailed to `CONTACT_EMAIL` is not affected.
 
 ## Changing them
 
