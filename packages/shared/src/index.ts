@@ -302,6 +302,9 @@ export const newsQuerySchema = z.object({
   topic: z.enum(NEWS_TOPICS).default("top"),
 });
 
+/** Days a contact form message is kept. The database removes it afterwards; the privacy page says so. */
+export const CONTACT_MESSAGE_RETENTION_DAYS = 180;
+
 export const contactSchema = z.object({
   name: z.string().trim().min(2, "Enter your name").max(60),
   email: z.string().trim().toLowerCase().email("Enter a valid email address").max(120),

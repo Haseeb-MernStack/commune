@@ -23,7 +23,7 @@ editing a model: see [Database migrations](MIGRATIONS.md).
 | Bookmark | `models/Bookmark.ts` | Saved posts | No TTL; removed with the account |
 | Comment | `models/Comment.ts` | Comments on posts | No TTL; removed with the post or account |
 | Community | `models/Community.ts` | Communities | No TTL |
-| ContactMessage | `models/ContactMessage.ts` | Contact form messages | No TTL |
+| ContactMessage | `models/ContactMessage.ts` | Contact form messages | 180 days |
 | Conversation | `models/Conversation.ts` | One-to-one chats | No TTL; removed with the account |
 | ErrorEvent | `models/ErrorEvent.ts` | Grouped errors | 30 days after `lastSeen` |
 | Follow | `models/Follow.ts` | Follows | No TTL; removed with the account |
@@ -124,7 +124,7 @@ add it only if losing it would never be noticed. `tests/lightWrite.test.ts` fail
 
 ## Retention
 
-Seven collections expire on their own, through a TTL index. MongoDB removes
+These collections expire on their own, through a TTL index. MongoDB removes
 the row once the date in the index has passed; the API never deletes these
 rows itself.
 
@@ -132,6 +132,7 @@ rows itself.
 | ---------- | --------- | ----------- |
 | AuthToken | `expiresAt`, `expireAfterSeconds: 0` | When `expiresAt` passes |
 | RefreshToken | `expiresAt`, `expireAfterSeconds: 0` | When `expiresAt` passes |
+| ContactMessage | `createdAt`, 180 days | 180 days after it was sent |
 | ErrorEvent | `lastSeen`, 30 days | 30 days after the error last occurred |
 | Notification | `createdAt`, `expireAfterSeconds: 180 days` | 180 days after it was created |
 | PostView | `createdAt`, 90 days | 90 days after it was created |
@@ -292,9 +293,9 @@ One row per message sent through the contact form.
 
 - **Fields:** `name` (max 60 characters); `email` (max 120 characters);
   `message` (max 2000 characters); `createdAt` (default now).
-- **Indexes:** None.
+- **Indexes:** `{ createdAt }`, TTL (`expireAfterSeconds: 180 days`).
 - **Growth:** One row per message sent.
-- **Retention:** No TTL.
+- **Retention:** 180 days.
 
 ## Conversation
 
