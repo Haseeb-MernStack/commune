@@ -1197,6 +1197,10 @@
     width: 100%;
   }
 
+  .load-more-error .btn {
+    min-height: 44px;
+  }
+
   @media (max-width: 900px) {
     .nav-desktop,
     .header-search {
