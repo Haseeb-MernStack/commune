@@ -16,7 +16,7 @@ Emails, uploads and checkouts are limited per address, per account and for the w
 | Brute force | IP rate limits on auth and email routes, plus a database-backed lock: 8 wrong passwords lock the account for 15 minutes (works across serverless instances) |
 | Sessions | 15-minute access token (HS256 pinned, kept in memory only); refresh token is an opaque random value, stored hashed, rotated on every use (a replayed one ends its whole session family), httpOnly + Secure + SameSite=Lax cookie scoped to `/api/auth` |
 | CSRF | SameSite cookies, Bearer tokens for writes, and two checks on every write: Fetch Metadata (`Sec-Fetch-Site: cross-site` is refused in all environments) and an Origin check that refuses cross-origin writes in production. See [Layers against cross-site requests](#layers-against-cross-site-requests) |
-| Input | Zod validation on every body and query; objects such as `{"$ne": ""}` are rejected, so NoSQL operator injection is not possible through validated routes; 10 kB JSON limit |
+| Input | Zod validation on every body and query; objects such as `{"$ne": ""}` are rejected, so NoSQL operator injection is not possible through validated routes; 32 KB JSON limit (see [Request size limits](#request-size-limits)) |
 | Output | React escapes all text; no raw HTML is rendered; uploaded image URLs must match a strict pattern; external links use `rel="noopener noreferrer"` |
 | Uploads | Random file names, server-checked image type, size limits, signed direct upload tickets, deletion only when unreferenced |
 | Payments | Webhook signature verified over the raw body; amounts and ownership come from the database, not the client |
@@ -72,6 +72,24 @@ A write (any method other than GET, HEAD or OPTIONS) goes through `originGuard` 
 The payment webhook is mounted outside this guard. It is called by the provider's servers, so it has no browser headers, and it is protected by its signature over the raw body.
 
 The web app calls the API through the same-origin `/api` rewrite, so its requests arrive as `same-origin`. If you ever point the web app straight at an API on another site, those writes would be refused by layer 1 and the API address would need to be added to the plan first.
+
+## Request size limits
+
+A request past one of these limits is refused with a 4xx before it reaches a route. The values are in `apps/api/src/config/requestLimits.ts` and the checks in `apps/api/src/middleware/requestLimits.ts`.
+
+| What | Limit | Answer |
+| --- | --- | --- |
+| Path and query string | 2,000 characters | 414 `URI_TOO_LONG` |
+| All request headers together | 16 KB | 431 `HEADERS_TOO_LARGE` |
+| Query parameters, a repeated name counted each time | 20 | 400 `BAD_REQUEST` |
+| Nested or list parameters (`a[b]=1`, `a[]=1`) | not accepted | 400 `BAD_REQUEST` |
+| JSON body | 32 KB | 413 `PAYLOAD_TOO_LARGE` |
+| Keys and list items in a JSON body, at every level | 100 | 400 `BAD_REQUEST` |
+| Requests on one keep-alive connection | 1,000 | the connection is closed and the client opens a new one |
+
+- On the long-lived server (`server.ts`), Node counts the address and the headers together. It answers 431 itself, without a JSON body, when they pass the two limits added up (18,384 bytes), so a very long address gets that 431 and not a 414. The limit per connection exists only there. On Vercel the platform owns the server, so the check in the app applies, and only to requests that the platform lets through.
+- The payment webhook and `/api/csp-report` read their own bodies (200 KB and 10 KB), so the limit on fields does not apply to them.
+- A route that needs more than this should raise the value there on purpose, with a test.
 
 ## Security activity
 

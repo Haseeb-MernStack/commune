@@ -15,6 +15,7 @@ import { errorHandler, notFoundHandler } from "./middleware/error.js";
 import { blockAiBots, noStore, originGuard } from "./middleware/security.js";
 import { globalLimiter } from "./middleware/rateLimit.js";
 import { requestBudget } from "./middleware/requestBudget.js";
+import { bodyFieldLimit, requestLimits } from "./middleware/requestLimits.js";
 import { lemonSqueezyWebhook, rawBody } from "./controllers/paymentController.js";
 import { router } from "./routes/index.js";
 import { cloudImageUrl, uploadDir, usesCloudStorage } from "./services/uploadService.js";
@@ -29,6 +30,8 @@ export function createApp() {
   // Needed for correct client IPs (rate limiting) behind reverse proxies. Set TRUST_PROXY to
   // the number of proxies in front of the API (2 for a Vercel rewrite in front of Render).
   app.set("trust proxy", env.TRUST_PROXY);
+  // Queries are flat (`a=1&b=2`), so the parser that builds nested objects is not needed.
+  app.set("query parser", "simple");
 
   // Only method, path (no query string) and status are logged. The default serializers would
   // write every request header (cookies, tokens, client IPs) to the log on every call.
@@ -72,6 +75,7 @@ export function createApp() {
     next();
   });
   app.use(blockAiBots);
+  app.use(requestLimits);
   app.use(globalLimiter);
 
   // Uploaded images. File names are random, so they can be cached for a long time.
@@ -107,6 +111,7 @@ export function createApp() {
 
   // 32 KB covers max-length posts (2000 + 5000 chars) in 3-byte UTF-8 scripts plus metadata.
   app.use(express.json({ limit: "32kb" }));
+  app.use(bodyFieldLimit);
   app.use(cookieParser());
 
   // API answers carry personal data and tokens: never let a browser or proxy cache them. Handlers

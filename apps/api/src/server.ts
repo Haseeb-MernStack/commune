@@ -4,6 +4,7 @@ import { connectDb, disconnectDb } from "./config/db.js";
 import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { installProcessHandlers } from "./config/processHandlers.js";
+import { createLimitedServer } from "./config/requestLimits.js";
 import { applyServerTimeouts } from "./config/serverTimeouts.js";
 
 export type StartServerOptions = {
@@ -19,7 +20,7 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
     disconnect = disconnectDb,
     registerProcessHandlers = installProcessHandlers,
     listenApp = () =>
-      createApp().listen(env.PORT, () => {
+      createLimitedServer(createApp()).listen(env.PORT, () => {
         logger.info(`API listening on http://localhost:${env.PORT}`);
       }),
   } = options;

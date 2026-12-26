@@ -94,6 +94,9 @@ When running `@commune/api` as a standalone Node process (`npm run start -w @com
 | `headersTimeout` | `20000` (20 s) | Limits slow header reads while staying at or below `requestTimeout` (30 s) so Node enforces both deadlines directly without swapping them; idle keep-alive waits still use the 65 s `keepAliveTimeout`. |
 | `requestTimeout` | `30000` (30 s) | Bounds how long Node waits for slow or stalled client requests instead of waiting the 300 s default, matching Vercel's `maxDuration: 30` and leaving room above `LONG_REQUEST_BUDGET_MS` (25 s). |
 
+The same listener accepts at most 16 KB of request headers and 1,000 requests per connection; see
+[Request size limits](SECURITY.md#request-size-limits).
+
 Vercel serverless deployments (`apps/api/src/vercelHandler.ts`) do not call `.listen()` and are
 unaffected.
 
