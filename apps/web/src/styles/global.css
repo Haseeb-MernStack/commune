@@ -244,6 +244,7 @@
     min-height: calc(3em + 22px);
     max-height: 40dvh;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     resize: none;
   }
 
@@ -787,6 +788,9 @@
   html {
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
+    /* Reserve the scrollbar's space even before the page is tall enough to
+    scroll, so the feed loading does not shove everything sideways. */
+    scrollbar-gutter: stable;
   }
 
   body {
@@ -1351,6 +1355,7 @@
     gap: 8px;
     padding: 12px 0 16px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   .left-nav nav {
@@ -1522,6 +1527,7 @@
     padding-top: 12px;
     max-height: calc(100dvh - 73px);
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   .rail-links {
@@ -1694,6 +1700,7 @@
 
   .chat-list {
     overflow-y: auto;
+    scrollbar-gutter: stable;
   }
 
   .chat-title {
@@ -1778,6 +1785,7 @@
     gap: 6px;
     padding: 12px 16px;
     overflow-y: auto;
+    scrollbar-gutter: stable;
     overscroll-behavior: contain;
   }
 
