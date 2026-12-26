@@ -87,7 +87,7 @@ A request past one of these limits is refused with a 4xx before it reaches a rou
 | Keys and list items in a JSON body, at every level | 100 | 400 `BAD_REQUEST` |
 | Requests on one keep-alive connection | 1,000 | the connection is closed and the client opens a new one |
 
-- The long-lived server (`server.ts`) also gives the header limit to Node, which then answers 431 itself, without a JSON body, before the app sees the request. The limit per connection exists only there. On Vercel the platform owns the server, so the check in the app applies, and only to requests that the platform lets through.
+- On the long-lived server (`server.ts`), Node counts the address and the headers together. It answers 431 itself, without a JSON body, when they pass the two limits added up (18,384 bytes), so a very long address gets that 431 and not a 414. The limit per connection exists only there. On Vercel the platform owns the server, so the check in the app applies, and only to requests that the platform lets through.
 - The payment webhook and `/api/csp-report` read their own bodies (200 KB and 10 KB), so the limit on fields does not apply to them.
 - A route that needs more than this should raise the value there on purpose, with a test.
 

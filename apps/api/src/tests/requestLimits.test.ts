@@ -212,6 +212,15 @@ describe("request limits (#1021)", () => {
       expect(res.status).toBe(431);
     });
 
+    it("counts the address and the headers separately, as documented", async () => {
+      const port = await listen(createLimitedServer(app));
+      const path = `/api/health?a=${"b".repeat(MAX_URL_LENGTH - 14)}`;
+      expect(path).toHaveLength(MAX_URL_LENGTH);
+      const headers = { "x-fill": "a".repeat(MAX_HEADER_BYTES - 500) };
+      expect((await get(port, path, headers)).status).toBe(200);
+      expect((await get(port, `${path}b`, headers)).status).toBe(414);
+    });
+
     it("is the server that startServer listens on", async () => {
       const before = {
         SIGTERM: process.listeners("SIGTERM"),

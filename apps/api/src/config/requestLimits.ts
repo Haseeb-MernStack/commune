@@ -11,8 +11,7 @@ export const MAX_URL_LENGTH = 2_000;
 
 /**
  * All request headers together. Leaves room for the cookies of the site's origin and for what
- * proxies add. This is also Node's own default, set here so that it is a decision and cannot
- * move with a Node upgrade or a command-line flag.
+ * proxies add.
  */
 export const MAX_HEADER_BYTES = 16 * 1024;
 
@@ -26,12 +25,13 @@ export const MAX_BODY_FIELDS = 100;
 export const MAX_REQUESTS_PER_SOCKET = 1_000;
 
 /**
- * The HTTP server of the long-lived process (`server.ts`). Node itself answers oversized headers
- * with 431 while it reads them. On Vercel the platform owns the server, so there only the checks
- * in `middleware/requestLimits.ts` apply.
+ * The HTTP server of the long-lived process (`server.ts`). Node counts the address and the headers
+ * together and answers 431 itself, without a body, when they pass `maxHeaderSize`. It gets room for
+ * both limits, so a request within them always reaches the checks in `middleware/requestLimits.ts`.
+ * On Vercel the platform owns the server, so there only those checks apply.
  */
 export function createLimitedServer(app: RequestListener): Server {
-  const server = createServer({ maxHeaderSize: MAX_HEADER_BYTES }, app);
+  const server = createServer({ maxHeaderSize: MAX_URL_LENGTH + MAX_HEADER_BYTES }, app);
   server.maxRequestsPerSocket = MAX_REQUESTS_PER_SOCKET;
   return server;
 }
