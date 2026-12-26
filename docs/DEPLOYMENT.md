@@ -82,6 +82,21 @@ npm run migrate -w @commune/api -- --apply
 The first migration (`0001-lowercase-usernames`) lowers any older mixed-case usernames in place.
 It cannot create a duplicate, because usernames were already unique ignoring case.
 
+## Long-lived Node server (Docker, Render, VPS)
+
+When running `@commune/api` as a standalone Node process (`npm run start -w @commune/api` via
+`apps/api/src/server.ts`) behind a reverse proxy or load balancer, `applyServerTimeouts`
+(`apps/api/src/config/serverTimeouts.ts`) sets these HTTP server timeouts on the created listener:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `keepAliveTimeout` | `65000` (65 s) | Stays above typical 60 s balancer idle timeouts so the proxy closes idle upstream connections before Node does, avoiding 502 errors caused by Node's 5 s default. |
+| `headersTimeout` | `20000` (20 s) | Limits slow header reads while staying at or below `requestTimeout` (30 s) so Node enforces both deadlines directly without swapping them; idle keep-alive waits still use the 65 s `keepAliveTimeout`. |
+| `requestTimeout` | `30000` (30 s) | Bounds how long Node waits for slow or stalled client requests instead of waiting the 300 s default, matching Vercel's `maxDuration: 30` and leaving room above `LONG_REQUEST_BUDGET_MS` (25 s). |
+
+Vercel serverless deployments (`apps/api/src/vercelHandler.ts`) do not call `.listen()` and are
+unaffected.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
