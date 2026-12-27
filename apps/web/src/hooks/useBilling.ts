@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { BillingDTO, CheckoutResponse, InsightsDTO, SelfUser } from "@commune/shared";
 import { api } from "../lib/api";
+import { goToBillingPage } from "../lib/billingUrl";
 import { useAuth } from "../store/auth";
 
 /**
@@ -37,22 +38,17 @@ export function useBilling(waitForActivation = false) {
   return query;
 }
 
-/** Sends the browser to a hosted page (checkout or customer portal) returned by the API. */
-const goTo = ({ url }: CheckoutResponse) => {
-  window.location.assign(url);
-};
-
 export function useUpgrade() {
   return useMutation({
     mutationFn: () => api<CheckoutResponse>("/billing/checkout", { method: "POST" }),
-    onSuccess: goTo,
+    onSuccess: goToBillingPage,
   });
 }
 
 export function useBillingPortal() {
   return useMutation({
     mutationFn: () => api<CheckoutResponse>("/billing/portal", { method: "POST" }),
-    onSuccess: goTo,
+    onSuccess: goToBillingPage,
   });
 }
 

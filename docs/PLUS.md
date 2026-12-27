@@ -29,6 +29,9 @@ tax/VAT, sends receipts and hosts the customer portal. We never see card details
    `subscription_expired`, `subscription_paused`, `subscription_unpaused`.
 3. Settings → API → create an API key. A key made in **test mode** only works in test mode, and a **live**
    key only in live mode.
+4. Only if the store has a **custom domain**: add it to `BILLING_HOSTS` in `apps/web/src/lib/billingUrl.ts`.
+   The web app opens checkout and portal pages on `lemonsqueezy.com` only, and Lemon Squeezy puts the custom
+   domain in those addresses.
 
 ## 2. Environment (API project on Vercel / apps/api/.env)
 | Variable | Meaning |
