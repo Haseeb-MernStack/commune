@@ -21,8 +21,12 @@ const ALLOWED: { report: string; reason: string }[] = [
   },
 ];
 
+/** The options without the name: a second name does not make it another index. */
+const optionsOf = ([, options]: Index) => ({ ...options, name: undefined });
+
 const identical = (a: Index, b: Index) =>
-  isDeepStrictEqual(Object.entries(a[0]), Object.entries(b[0])) && isDeepStrictEqual(a[1], b[1]);
+  isDeepStrictEqual(Object.entries(a[0]), Object.entries(b[0])) &&
+  isDeepStrictEqual(optionsOf(a), optionsOf(b));
 
 /** True when `b` answers every query that `a` answers, and `a` does nothing else. */
 function covers(b: Index, a: Index): boolean {
@@ -32,6 +36,8 @@ function covers(b: Index, a: Index): boolean {
   if (![...Object.values(a[0]), ...Object.values(b[0])].every((v) => v === 1 || v === -1)) {
     return false;
   }
+  // MongoDB does not use a hidden index for queries.
+  if (b[1].hidden && !a[1].hidden) return false;
   // `b` has to hold the same documents, in the same order for text.
   if (b[1].sparse && !a[1].sparse) return false;
   if (!isDeepStrictEqual(a[1].partialFilterExpression, b[1].partialFilterExpression)) return false;
@@ -106,6 +112,15 @@ describe("redundantIndexes", () => {
     expect(check(unique, unique)).toEqual(report);
   });
 
+  it("reports the same index under two names", () => {
+    const report = ['Sample: {"at":1} is declared twice'];
+    for (const options of [{ unique: true }, { expireAfterSeconds: 60 }]) {
+      expect(
+        check([{ at: 1 }, { ...options, name: "x" }], [{ at: 1 }, { ...options, name: "y" }]),
+      ).toEqual(report);
+    }
+  });
+
   it("leaves other fields, another order and other directions alone", () => {
     expect(check([{ b: 1 }], [{ a: 1, b: 1 }])).toEqual([]);
     expect(check([{ a: 1, b: 1 }], [{ b: 1, a: 1, c: 1 }])).toEqual([]);
@@ -119,6 +134,7 @@ describe("redundantIndexes", () => {
 
   it("leaves an index alone when the longer one cannot answer the same queries", () => {
     expect(check([{ a: 1 }], [{ a: 1, b: 1 }, { sparse: true }])).toEqual([]);
+    expect(check([{ a: 1 }], [{ a: 1, b: 1 }, { hidden: true }])).toEqual([]);
     expect(check([{ a: 1 }], [{ a: 1, b: 1 }, { partialFilterExpression: { b: "x" } }])).toEqual(
       [],
     );
