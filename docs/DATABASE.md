@@ -515,7 +515,10 @@ guide links here.
 1. Add the model in `apps/api/src/models/<Name>.ts`. Keep only the fields the
    feature needs, and say in the model which ones are optional.
 2. Add an index for every query the feature runs, including the sort order.
-   Add a unique index for every rule like "one per user per post".
+   Add a unique index for every rule like "one per user per post". Do not add
+   an index on the first fields of a longer one: the longer one answers the
+   same queries. `modelIndexes.test.ts` fails on a duplicate or covered index,
+   and has a list for the few that are kept on purpose, each with a reason.
 3. If rows should expire, add a TTL index on the date field and write the
    retention down in this guide.
 4. If a row belongs to an account, remove it in `deleteAccount` and include
