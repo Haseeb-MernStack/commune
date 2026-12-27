@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MIN_SEARCH_LENGTH } from "@commune/shared";
 import Avatar from "../components/Avatar";
+import LoadMoreError from "../components/LoadMoreError";
 import PlusBadge from "../components/PlusBadge";
 import SearchBox, { recordRecentSearch } from "../components/SearchBox";
 import PostList from "../components/PostList";
@@ -136,7 +137,9 @@ const SearchView = memo(function SearchView({
       {tab === "people" && (
         <>
           {users.isLoading && <p className="muted center">Searching…</p>}
-          {users.isError && <p className="error center">{users.error.message}</p>}
+          {users.isError && !users.isFetchNextPageError && (
+            <p className="error center">{users.error.message}</p>
+          )}
           {users.isSuccess && people.length === 0 && (
             <p className="muted center">No people found. Search matches the start of a username.</p>
           )}
@@ -149,7 +152,10 @@ const SearchView = memo(function SearchView({
               </div>
             </Link>
           ))}
-          {users.hasNextPage && (
+          {users.isFetchNextPageError && !users.isFetchingNextPage && (
+            <LoadMoreError what="people" onRetry={() => void users.fetchNextPage()} />
+          )}
+          {users.hasNextPage && (users.isFetchingNextPage || !users.isFetchNextPageError) && (
             <button
               className="btn btn-ghost block"
               onClick={() => void users.fetchNextPage()}

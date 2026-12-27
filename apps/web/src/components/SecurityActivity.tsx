@@ -1,3 +1,4 @@
+import LoadMoreError from "./LoadMoreError";
 import { useSecurityEvents } from "../hooks/useSecurityEvents";
 import { describeSecurityEvent, formatEventTime } from "../lib/securityEvents";
 
@@ -20,7 +21,7 @@ export default function SecurityActivity() {
         and only the browser and system are kept, so it is a hint, not an exact place.
       </p>
       {list.isLoading && <p className="muted small">Loading…</p>}
-      {list.isError && (
+      {list.isError && !list.isFetchNextPageError && (
         <p className="error" role="alert">
           Could not load your security activity.
         </p>
@@ -43,7 +44,10 @@ export default function SecurityActivity() {
           ))}
         </ul>
       )}
-      {list.hasNextPage && (
+      {list.isFetchNextPageError && !list.isFetchingNextPage && (
+        <LoadMoreError what="activity" onRetry={() => void list.fetchNextPage()} />
+      )}
+      {list.hasNextPage && (list.isFetchingNextPage || !list.isFetchNextPageError) && (
         <button
           type="button"
           className="btn btn-outline"

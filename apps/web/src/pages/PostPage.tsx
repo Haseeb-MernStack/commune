@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import Avatar from "../components/Avatar";
 import BackLink from "../components/BackLink";
+import LoadMoreError from "../components/LoadMoreError";
 import PostCard from "../components/PostCard";
 import RelativeTime from "../components/RelativeTime";
 import PlusBadge from "../components/PlusBadge";
@@ -271,7 +272,10 @@ export default function PostPage() {
           </div>
         );
       })}
-      {comments.hasNextPage && (
+      {comments.isFetchNextPageError && !comments.isFetchingNextPage && (
+        <LoadMoreError what="comments" onRetry={() => void comments.fetchNextPage()} />
+      )}
+      {comments.hasNextPage && (comments.isFetchingNextPage || !comments.isFetchNextPageError) && (
         <button
           className="btn btn-outline load-more"
           onClick={() => void comments.fetchNextPage()}

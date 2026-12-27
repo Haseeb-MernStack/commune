@@ -2,6 +2,7 @@ import { memo } from "react";
 import { Navigate } from "react-router-dom";
 import type { ReportDTO, ReportStatus } from "@commune/shared";
 import Avatar from "../components/Avatar";
+import LoadMoreError from "../components/LoadMoreError";
 import RelativeTime from "../components/RelativeTime";
 import { REASON_LABELS } from "../components/ReportForm";
 import { useErrorEvents, useResolveError, useSlowInteractions } from "../hooks/useErrors";
@@ -274,7 +275,9 @@ const AdminView = memo(function AdminView({
           </div>
 
           {reports.isLoading && <p className="muted center">Loading…</p>}
-          {reports.isError && <p className="error center">{reports.error.message}</p>}
+          {reports.isError && !reports.isFetchNextPageError && (
+            <p className="error center">{reports.error.message}</p>
+          )}
           {reports.isSuccess && items.length === 0 && (
             <p className="muted center">
               {status === "open" ? "No open reports. Nice and quiet." : "Nothing here yet."}
@@ -283,7 +286,10 @@ const AdminView = memo(function AdminView({
           {items.map((r) => (
             <ReportItem key={r.id} report={r} actionable={status === "open"} />
           ))}
-          {reports.hasNextPage && (
+          {reports.isFetchNextPageError && !reports.isFetchingNextPage && (
+            <LoadMoreError what="reports" onRetry={() => void reports.fetchNextPage()} />
+          )}
+          {reports.hasNextPage && (reports.isFetchingNextPage || !reports.isFetchNextPageError) && (
             <button
               className="btn btn-ghost block"
               onClick={() => void reports.fetchNextPage()}
