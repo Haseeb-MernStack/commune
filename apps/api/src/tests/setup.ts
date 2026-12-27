@@ -70,8 +70,9 @@ beforeEach(async () => {
 
   // The follower, following and post counters on the user are adjusted with an update next to
   // each write. With no database those updates are accepted and dropped; profileCounts.test.ts
-  // looks at what they contain.
+  // looks at what they contain. Also default to no suspended accounts unless a test stubs User.find.
   const { User } = await import("../models/User.js");
+  vi.spyOn(User, "find").mockImplementation((() => none()) as never);
   vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
   vi.spyOn(User, "updateMany").mockResolvedValue({} as never);
 });

@@ -112,6 +112,10 @@ export async function getProfile(req: Request, res: Response) {
 
 export async function userPosts(req: Request, res: Response) {
   const user = await findByUsername(req.params.username);
+  if (user.banned) {
+    res.json({ items: [], nextCursor: null, previousCursor: null });
+    return;
+  }
   const pin = user.pinnedPost ? { postId: user.pinnedPost, author: user } : null;
   await sendPostPage(req, res, { author: user._id }, pin);
 }

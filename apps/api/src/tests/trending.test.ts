@@ -3,6 +3,7 @@ import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { Post } from "../models/Post.js";
+import { User } from "../models/User.js";
 import { TRENDING_WINDOW_MS, sortTrending, trendingScore } from "../utils/trending.js";
 
 const app = createApp();
@@ -49,46 +50,37 @@ describe("sortTrending", () => {
 
 function queryChain(result: unknown) {
   const chain: Record<string, unknown> = {};
-  for (const step of ["sort", "limit", "populate"]) chain[step] = vi.fn(() => chain);
+  for (const step of ["select", "sort", "limit", "populate"]) chain[step] = vi.fn(() => chain);
   chain.lean = () => Promise.resolve(result);
   return chain;
 }
 
 describe("GET /api/public/posts/trending", () => {
   const author = { _id: new mongoose.Types.ObjectId(), username: "sam", avatarUrl: null };
-  const row = (
-    content: string,
-    likeCount: number,
-    commentCount: number,
-    ageHours: number,
-    banned = false,
-  ) => ({
+  const bannedId = new mongoose.Types.ObjectId();
+  const row = (content: string, likeCount: number, commentCount: number, ageHours: number) => ({
     _id: new mongoose.Types.ObjectId(),
     content,
     imageUrl: null,
-    author: { ...author, banned },
+    author,
     likeCount,
     commentCount,
     createdAt: hoursAgo(ageHours),
   });
 
-  it("orders the last day's free posts by score and hides suspended authors", async () => {
+  it("orders the last day's free posts by score and excludes suspended authors in the query", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
+    vi.spyOn(User, "find").mockReturnValue(queryChain([{ _id: bannedId }]) as never);
     const find = vi
       .spyOn(Post, "find")
-      .mockReturnValue(
-        queryChain([
-          row("Old hit", 10, 0, 9),
-          row("Fresh", 0, 1, 0),
-          row("Banned hit", 20, 0, 1, true),
-        ]) as never,
-      );
+      .mockReturnValue(queryChain([row("Old hit", 10, 0, 9), row("Fresh", 0, 1, 0)]) as never);
     const res = await request(app).get("/api/public/posts/trending");
     expect(res.status).toBe(200);
     expect(find).toHaveBeenCalledWith({
       priceCents: null,
       createdAt: { $gte: new Date(now.getTime() - TRENDING_WINDOW_MS) },
+      author: { $nin: [bannedId] },
     });
     expect(res.body.items.map((p: { content: string }) => p.content)).toEqual(["Fresh", "Old hit"]);
     expect(res.body.nextCursor).toBeNull();

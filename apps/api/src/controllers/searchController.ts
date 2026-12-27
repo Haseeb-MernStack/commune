@@ -15,7 +15,7 @@ import {
 } from "../utils/searchCursor.js";
 import type { PopulatedPost } from "../utils/serializers.js";
 import { presentPosts } from "./postController.js";
-import { hiddenAuthorIds } from "../services/blockService.js";
+import { excludedAuthorIds, hiddenAuthorIds } from "../services/blockService.js";
 
 interface SearchQuery {
   q: string;
@@ -86,7 +86,7 @@ export async function users(req: Request, res: Response) {
 export async function posts(req: Request, res: Response) {
   const { q, cursor, hasImage, following, since } = readQuery(res);
   const after = cursor ? decodePostCursor(cursor) : null;
-  const hidden = await hiddenAuthorIds(req.userId!, req);
+  const hidden = await excludedAuthorIds(req.userId!, req);
 
   // One rule for the author: not hidden, and (when asked) someone the viewer follows.
   const author: { $nin?: unknown[]; $in?: unknown[] } = {};

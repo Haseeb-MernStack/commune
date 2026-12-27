@@ -215,10 +215,19 @@ One row per account. This is the collection everything else points at.
 - **Indexes:** `username`, unique, with a case-insensitive collation (`en`,
   strength 2), so `Sam` and `sam` are the same account. `email` and
   `googleId` are unique; `avatarUrl` and `googleId` use sparse indexes, so
-  rows without them are not indexed.
+  rows without them are not indexed. `banned` has a partial index (`banned:
+  true`) so suspended-author lookups scan only suspended accounts.
 - **Growth:** One row per account.
 - **Retention:** No TTL. Deleting an account turns the row into an empty
   shell instead of removing it; see [Account deletion](#account-deletion).
+- **Suspended accounts in lists:** Every list excludes suspended accounts in
+  the query: user lists (`search`, `members`, `followers`, `following`,
+  `suggestions`) filter `banned: { $ne: true }` on `User`, while post and
+  comment lists (`public/posts`, `public/posts/trending`, `posts`,
+  `communities/:slug/posts`, `search/posts`, `posts/saved`, `posts/:id/comments`)
+  exclude the cached `bannedAuthorIds()` list in MongoDB before limiting.
+  `banUser`, `unbanUser`, and `deleteAccount` clear both `banned:authors` and
+  the public feed cache at once so bans take effect immediately.
 
 ## AuthToken
 

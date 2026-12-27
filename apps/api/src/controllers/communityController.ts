@@ -11,7 +11,7 @@ import { badRequest, conflict, forbidden, notFound } from "../utils/errors.js";
 import { escapeRegex } from "../utils/regex.js";
 import { toCommunityDTO } from "../utils/serializers.js";
 import { sendPostPage } from "./postController.js";
-import { blockedByMeIds, hiddenAuthorIds } from "../services/blockService.js";
+import { blockedByMeIds, excludedAuthorIds } from "../services/blockService.js";
 
 const MAX_COMMUNITIES_FREE = 5;
 const MAX_COMMUNITIES_PLUS = 20;
@@ -122,7 +122,7 @@ export async function leave(req: Request, res: Response) {
 
 export async function posts(req: Request, res: Response) {
   const community = await findBySlug(req.params.slug);
-  const hidden = await hiddenAuthorIds(req.userId!, req);
+  const hidden = await excludedAuthorIds(req.userId!, req);
   await sendPostPage(req, res, {
     community: community._id,
     ...(hidden.length > 0 ? { author: { $nin: hidden } } : {}),

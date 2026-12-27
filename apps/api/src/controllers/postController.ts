@@ -26,7 +26,7 @@ import {
   type PopulatedComment,
   type PopulatedPost,
 } from "../utils/serializers.js";
-import { assertNotBlockedBy, hiddenAuthorIds } from "../services/blockService.js";
+import { assertNotBlockedBy, excludedAuthorIds } from "../services/blockService.js";
 
 const AUTHOR_FIELDS = "username avatarUrl plusUntil";
 const COMMUNITY_FIELDS = "slug name";
@@ -194,7 +194,7 @@ export async function sendPostPage(
 
 export async function listPosts(req: Request, res: Response) {
   const { feed } = (res.locals as { query: { feed: "all" | "following" } }).query;
-  const hidden = await hiddenAuthorIds(req.userId!, req);
+  const hidden = await excludedAuthorIds(req.userId!, req);
 
   const baseFilter: Record<string, unknown> = {};
   if (feed === "following") {
@@ -391,7 +391,7 @@ export async function toggleBookmark(req: Request, res: Response) {
 export async function listSaved(req: Request, res: Response) {
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
-  const hidden = new Set((await hiddenAuthorIds(req.userId!, req)).map(String));
+  const hidden = new Set((await excludedAuthorIds(req.userId!, req)).map(String));
 
   const rows = await Bookmark.find({
     user: req.userId,
@@ -428,7 +428,7 @@ export async function listComments(req: Request, res: Response) {
   const id = param(req, "id");
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
-  const hidden = await hiddenAuthorIds(req.userId!, req);
+  const hidden = await excludedAuthorIds(req.userId!, req);
 
   const rows = (await Comment.find({
     post: id,
