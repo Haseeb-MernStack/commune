@@ -22,6 +22,7 @@ import { badRequest, forbidden, notFound } from "../utils/errors.js";
 import {
   toCommentDTO,
   toPostDTO,
+  type PopulatedAuthor,
   type PopulatedComment,
   type PopulatedPost,
 } from "../utils/serializers.js";
@@ -107,14 +108,15 @@ export async function presentPosts(userId: string, posts: PopulatedPost[]): Prom
 }
 
 /**
- * Sends one cursor-paginated page of posts matching `baseFilter`.
+ * Sends one cursor-paginated page of posts matching `baseFilter`. On a profile, `pin` is the pinned
+ * post and its author, who the caller has already loaded.
  * Expects validated pagination params in res.locals.query (see the validate middleware).
  */
 export async function sendPostPage(
   req: Request,
   res: Response,
   baseFilter: Record<string, unknown>,
-  pinnedId: mongoose.Types.ObjectId | null = null,
+  pin: { postId: mongoose.Types.ObjectId; author: PopulatedAuthor } | null = null,
 ) {
   const { cursor, after, limit } = (
     res.locals as { query: { cursor?: string; after?: string; limit: number } }
@@ -127,30 +129,39 @@ export async function sendPostPage(
   const idFilter = {
     ...(cursor ? { $lt: cursor } : {}),
     ...(after ? { $gt: after } : {}),
-    ...(pinnedId ? { $ne: pinnedId } : {}),
+    ...(pin ? { $ne: pin.postId } : {}),
   };
   const filter = Object.keys(idFilter).length > 0 ? { ...baseFilter, _id: idFilter } : baseFilter;
-  // The top of the list is the page with neither cursor, or an `after` page with nothing newer.
-  const pinnedLoad = (pinnedId: mongoose.Types.ObjectId) =>
-    Post.findOne({ ...baseFilter, _id: pinnedId })
+  const loadPinned = async (): Promise<PopulatedPost | null> => {
+    if (!pin) return null;
+    const post = (await Post.findOne({ ...baseFilter, _id: pin.postId })
       .select(WITHOUT_PREMIUM)
+      .populate("community", COMMUNITY_FIELDS)
+      .lean()) as unknown as PopulatedPost | null;
+    return post && { ...post, author: pin.author };
+  };
+  // `after` reads the nearest newer posts (oldest first), then puts them back in newest-first order.
+  const loadPage = () =>
+    Post.find(filter)
+      .select(WITHOUT_PREMIUM)
+      .sort({ _id: after ? 1 : -1 })
+      .limit(limit + 1)
       .populate("author", AUTHOR_FIELDS)
       .populate("community", COMMUNITY_FIELDS)
-      .lean() as unknown as Promise<PopulatedPost | null>;
-  // `after` reads the nearest newer posts (oldest first), then puts them back in newest-first order.
-  const found = (await Post.find(filter)
-    .select(WITHOUT_PREMIUM)
-    .sort({ _id: after ? 1 : -1 })
-    .limit(limit + 1)
-    .populate("author", AUTHOR_FIELDS)
-    .populate("community", COMMUNITY_FIELDS)
-    .lean()) as unknown as PopulatedPost[];
+      .lean() as unknown as Promise<PopulatedPost[]>;
+  // The first page always shows the pinned post, so both are read at the same time.
+  const [found, pinnedOnFirstPage] = await Promise.all([
+    loadPage(),
+    cursor || after ? null : loadPinned(),
+  ]);
   const rows = after ? [...found].reverse() : found;
   // With `after`, the extra row is the newest one: it means there is still more above this page.
   const hasMore = found.length > limit;
   const posts = hasMore ? (after ? rows.slice(1) : rows.slice(0, limit)) : rows;
+  // The top of the list is the page with neither cursor, or an `after` page with nothing newer.
   const atTop = after ? !hasMore : !cursor;
-  const pinned = pinnedId && atTop ? await pinnedLoad(pinnedId) : null;
+  // Whether an `after` page reaches the top is only known once it is read.
+  const pinned = after && atTop ? await loadPinned() : pinnedOnFirstPage;
   const shown = pinned ? [pinned, ...posts] : posts;
   const ids = shown.map((p) => p._id);
   const [liked, saved, unlocked] = await Promise.all([

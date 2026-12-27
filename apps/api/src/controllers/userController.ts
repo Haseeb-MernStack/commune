@@ -112,7 +112,8 @@ export async function getProfile(req: Request, res: Response) {
 
 export async function userPosts(req: Request, res: Response) {
   const user = await findByUsername(req.params.username);
-  await sendPostPage(req, res, { author: user._id }, user.pinnedPost ?? null);
+  const pin = user.pinnedPost ? { postId: user.pinnedPost, author: user } : null;
+  await sendPostPage(req, res, { author: user._id }, pin);
 }
 
 /** Up to five people the viewer may want to follow. See services/suggestions.ts for the rules. */
