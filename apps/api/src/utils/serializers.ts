@@ -31,7 +31,7 @@ interface UserLike {
   createdAt: Date;
 }
 
-interface PopulatedAuthor {
+export interface PopulatedAuthor {
   _id: Types.ObjectId;
   username: string;
   avatarUrl?: string | null;

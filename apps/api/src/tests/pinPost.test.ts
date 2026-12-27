@@ -127,4 +127,88 @@ describe("GET /api/users/:username/posts with a pinned post", () => {
       _id: { $ne: new mongoose.Types.ObjectId(PINNED) },
     });
   });
+
+  type Stored = Omit<ReturnType<typeof stored>, "author"> & { author: unknown };
+
+  /** A profile with a pinned post, answering slowly enough to see which queries overlap. */
+  const profile = (newer: Stored[], pinned: Stored | null) => {
+    const log: string[] = [];
+    const query = (name: string, value: Stored | Stored[] | null) => () => {
+      const chain = rows(value);
+      let answer = value;
+      chain.populate = (path: string) => {
+        log.push(`${name}: populate ${path}`);
+        if (path === "author" && answer && !Array.isArray(answer)) answer = { ...answer, author };
+        return chain;
+      };
+      chain.lean = async () => {
+        log.push(`${name}: sent`);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        log.push(`${name}: answered`);
+        return answer;
+      };
+      return chain;
+    };
+    mockUser({ role: "user", banned: false });
+    vi.spyOn(User, "findOne").mockReturnValue(
+      rows({
+        _id: author._id,
+        username: "sam",
+        avatarUrl: "https://example.com/sam.png",
+        passwordHash: "secret",
+        pinnedPost: new mongoose.Types.ObjectId(PINNED),
+      }) as never,
+    );
+    vi.spyOn(Post, "find").mockImplementation(query("page", newer) as never);
+    vi.spyOn(Post, "findOne").mockImplementation(query("pinned", pinned) as never);
+    vi.spyOn(Like, "find").mockReturnValue(rows([]) as never);
+    vi.spyOn(Bookmark, "find").mockReturnValue(rows([]) as never);
+    return log;
+  };
+  // What the database holds: the author is only an id until it is populated.
+  const storedPin = { ...stored(PINNED, "pinned"), author: author._id };
+
+  it("reads the pinned post at the same time as the first page", async () => {
+    const log = profile([stored(NEWER, "newer")], storedPin);
+    const res = await call(app, "get", "/api/users/sam/posts", token);
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((p: { content: string }) => p.content)).toEqual(["pinned", "newer"]);
+
+    expect(Post.find).toHaveBeenCalledTimes(1);
+    expect(Post.findOne).toHaveBeenCalledTimes(1);
+    // Both are sent before either answers.
+    expect(log.filter((entry) => !entry.includes("populate")).slice(0, 2)).toEqual([
+      "page: sent",
+      "pinned: sent",
+    ]);
+  });
+
+  it("uses the profile that is already loaded as the author of the pinned post", async () => {
+    const log = profile([], storedPin);
+    const res = await call(app, "get", "/api/users/sam/posts", token);
+    expect(res.body.items).toHaveLength(1);
+    expect(res.body.items[0].author).toEqual({
+      id: OTHER,
+      username: "sam",
+      avatarUrl: "https://example.com/sam.png",
+      plus: false,
+    });
+    expect(log.filter((entry) => entry.includes("populate author"))).toEqual([
+      "page: populate author",
+    ]);
+  });
+
+  it("does not read the pinned post for a later page", async () => {
+    profile([stored(NEWER, "older")], storedPin);
+    const res = await call(app, "get", `/api/users/sam/posts?cursor=${PINNED}`, token);
+    expect(res.body.items.map((p: { content: string }) => p.content)).toEqual(["older"]);
+    expect(Post.findOne).not.toHaveBeenCalled();
+  });
+
+  it("shows the page without a pinned post that no longer exists", async () => {
+    profile([stored(NEWER, "newer")], null);
+    const res = await call(app, "get", "/api/users/sam/posts", token);
+    expect(res.status).toBe(200);
+    expect(res.body.items.map((p: { content: string }) => p.content)).toEqual(["newer"]);
+  });
 });

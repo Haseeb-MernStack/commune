@@ -164,9 +164,7 @@ describe("a pinned post stays first, once", () => {
       }),
     } as never);
     vi.spyOn(Post, "findOne").mockReturnValue({
-      select: () => ({
-        populate: () => ({ populate: () => ({ lean: () => Promise.resolve(pinned) }) }),
-      }),
+      select: () => ({ populate: () => ({ lean: () => Promise.resolve(pinned) }) }),
     } as never);
 
     const top = await call(app, "get", `/api/users/sam/posts?limit=10&after=${idOf(25)}`, token);
