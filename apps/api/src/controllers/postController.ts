@@ -14,9 +14,11 @@ import { notify } from "../services/notificationService.js";
 import { unlockedPostIds } from "../services/purchaseService.js";
 import { removePost } from "../services/moderationService.js";
 import { lightWrite } from "../config/lightWrite.js";
+import { runOutsideBudget } from "../config/requestBudget.js";
 import { PostView } from "../models/PostView.js";
 import { cache } from "../services/cache.js";
 import { User } from "../models/User.js";
+import { runInBackground } from "../utils/background.js";
 import { isPlusActive } from "../utils/plan.js";
 import { badRequest, forbidden, notFound } from "../utils/errors.js";
 import {
@@ -333,32 +335,54 @@ export async function unpinPost(req: Request, res: Response) {
   res.json({ pinned: false });
 }
 
+/** Changes a post's like count and returns the post with the new count, in one call. */
+async function changeLikeCount(id: string, delta: 1 | -1): Promise<PopulatedPost> {
+  const post = (await Post.findOneAndUpdate(
+    { _id: id },
+    { $inc: { likeCount: delta } },
+    { returnDocument: "after" },
+  )
+    .populate("author", AUTHOR_FIELDS)
+    .populate("community", COMMUNITY_FIELDS)
+    .lean()) as unknown as PopulatedPost | null;
+  if (!post) throw notFound("Post not found");
+  return post;
+}
+
+/** Saves a new like and returns the post as it is afterwards. */
+async function addLike(id: string, userId: string): Promise<PopulatedPost> {
+  const target = await Post.findById(id).select("author").lean();
+  if (!target) throw notFound("Post not found");
+  await assertNotBlockedBy(userId, target.author);
+  try {
+    await Like.create({ post: id, user: userId });
+  } catch (err) {
+    // A concurrent request already created the like and counts it; treat as success.
+    if ((err as { code?: number }).code === 11000) return loadPost(id);
+    throw err;
+  }
+  const post = await changeLikeCount(id, 1);
+  // The answer does not depend on it. Outside the request's budget, so that it is still created
+  // when the person leaves right after the click.
+  runInBackground(
+    () =>
+      runOutsideBudget(() =>
+        notify({ user: target.author, actor: userId, type: "like", post: id }),
+      ),
+    "like notification",
+  );
+  return post;
+}
+
 /**
  * Toggles the current user's like. The unique index makes this safe under concurrent clicks.
  * Only a new like is refused when the author has blocked the viewer: taking one back never is.
  */
 export async function toggleLike(req: Request, res: Response) {
   const id = param(req, "id");
-  const target = await Post.findById(id).select("author").lean();
-  if (!target) throw notFound("Post not found");
-
   const removed = await Like.findOneAndDelete({ post: id, user: req.userId });
-  if (removed) {
-    await Post.updateOne({ _id: id }, { $inc: { likeCount: -1 } });
-  } else {
-    await assertNotBlockedBy(req.userId!, target.author);
-    try {
-      await Like.create({ post: id, user: req.userId });
-      await Post.updateOne({ _id: id }, { $inc: { likeCount: 1 } });
-      await notify({ user: target.author, actor: req.userId!, type: "like", post: id });
-    } catch (err) {
-      // A concurrent request already created the like; treat as success.
-      if ((err as { code?: number }).code !== 11000) throw err;
-    }
-  }
-
-  const post = await loadPost(id);
-  const liked = await likedSet(req.userId!, [post._id]);
+  const post = removed ? await changeLikeCount(id, -1) : await addLike(id, req.userId!);
+  const liked = new Set(removed ? [] : [post._id.toString()]);
   res.json(await withViewer(req.userId!, post, liked));
 }
 

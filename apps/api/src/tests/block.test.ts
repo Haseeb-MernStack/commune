@@ -286,30 +286,30 @@ describe("a blocked person cannot act, and cannot tell why", () => {
 
 describe("a blocked person can still take back what they did before", () => {
   /** The post as the toggle reads it back for the response. */
-  const readBack = () =>
-    vi.spyOn(Post, "findById").mockReturnValue(
-      chain({
-        _id: POST,
-        author: { _id: OTHER, username: "sam", avatarUrl: null, plusUntil: null },
-        content: "hi",
-        likeCount: 0,
-        commentCount: 0,
-        createdAt: new Date("2026-01-01T00:00:00Z"),
-      }),
-    );
+  const stored = {
+    _id: POST,
+    author: { _id: OTHER, username: "sam", avatarUrl: null, plusUntil: null },
+    content: "hi",
+    likeCount: 0,
+    commentCount: 0,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+  };
+  const readBack = () => vi.spyOn(Post, "findById").mockReturnValue(chain(stored));
 
   it("unlike, and the counter goes down", async () => {
-    readBack();
     const blocked = theyBlockedMe();
     vi.spyOn(Like, "findOneAndDelete").mockResolvedValue({ _id: oid() } as never);
-    vi.spyOn(Like, "find").mockReturnValue(chain([]));
     vi.spyOn(Bookmark, "find").mockReturnValue(chain([]));
-    const update = vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
+    const update = vi.spyOn(Post, "findOneAndUpdate").mockReturnValue(chain(stored));
     const create = vi.spyOn(Like, "create");
     const res = await call(app, "post", `/api/posts/${POST}/like`, token);
     expect(res.status).toBe(200);
     expect(res.body.likedByMe).toBe(false);
-    expect(update).toHaveBeenCalledWith({ _id: POST }, { $inc: { likeCount: -1 } });
+    expect(update).toHaveBeenCalledWith(
+      { _id: POST },
+      { $inc: { likeCount: -1 } },
+      { returnDocument: "after" },
+    );
     expect(create).not.toHaveBeenCalled();
     expect(blocked).not.toHaveBeenCalled();
   });
