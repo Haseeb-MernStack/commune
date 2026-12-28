@@ -295,4 +295,43 @@ describe("singleFlight", () => {
     expect(await first).toBe("stale");
     expect(await cache.get("suggestions:u1")).toBe("fresh");
   });
+
+  it("re-deletes the key when del runs while remember's cache.set is pending", async () => {
+    let releaseSet!: () => void;
+    const setGate = new Promise<void>((resolve) => {
+      releaseSet = resolve;
+    });
+    const data = new Map<string, string>();
+    const fetchImpl = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      const args = JSON.parse(String(init?.body)) as string[];
+      const [cmd, key] = args as [string, string];
+      if (cmd === "GET") return new Response(JSON.stringify({ result: data.get(key) ?? null }));
+      if (cmd === "SET") {
+        await setGate;
+        data.set(key, args[2]!);
+        return new Response(JSON.stringify({ result: "OK" }));
+      }
+      if (cmd === "DEL") {
+        const deleted = data.delete(key) ? 1 : 0;
+        return new Response(JSON.stringify({ result: deleted }));
+      }
+      return new Response(JSON.stringify({ result: 1 }));
+    });
+    const cache = createCache({
+      url: URL,
+      token: "t",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const flight = cache.remember("public:posts:trending", 60, async () => ["pre-ban-post"]);
+    await vi.waitFor(() =>
+      expect(fetchImpl.mock.calls.some((c) => String(c[1]?.body).includes('"SET"'))).toBe(true),
+    );
+
+    await cache.del("public:posts:trending");
+    releaseSet();
+    await flight;
+
+    expect(await cache.get("public:posts:trending")).toBeNull();
+  });
 });

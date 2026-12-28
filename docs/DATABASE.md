@@ -226,8 +226,11 @@ One row per account. This is the collection everything else points at.
   comment lists (`public/posts`, `public/posts/trending`, `posts`,
   `communities/:slug/posts`, `search/posts`, `posts/saved`, `posts/:id/comments`)
   exclude the cached `bannedAuthorIds()` list in MongoDB before limiting.
-  `banUser`, `unbanUser`, and `deleteAccount` clear both `banned:authors` and
-  the public feed cache at once so bans take effect immediately.
+  `banUser`, `unbanUser`, and `deleteAccount` invalidate `banned:authors` before
+  clearing the public feed cache so server-side feeds reflect bans immediately;
+  public endpoints permit short-lived browser/CDN caching (`max-age`/`s-maxage`,
+  `stale-while-revalidate`), and cached suggestions (`SUGGESTION_TTL_SECONDS =
+  60`) may retain a banned user until their 60-second TTL expires.
 
 ## AuthToken
 

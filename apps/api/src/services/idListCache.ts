@@ -17,8 +17,10 @@ export function toObjectIds(ids: string[]): Types.ObjectId[] {
  * across requests on instance-local memory alone so moderation changes apply immediately across
  * instances.
  */
-export function createIdListCache(ttlSeconds: number) {
+export function createIdListCache(ttlSeconds: number, options: { versioned?: boolean } = {}) {
   let invalidationSeq = 0;
+  const genKey = (key: string) => `${key}:gen`;
+  const genTtlSeconds = Math.max(ttlSeconds * 10, 86_400);
 
   return {
     read(
@@ -32,12 +34,20 @@ export function createIdListCache(ttlSeconds: number) {
       const promise = memoInRequest(key, async () => {
         if (!cache.shared) return query();
         const seqBefore = invalidationSeq;
-        const cached = await cache.get<string[]>(key);
+        const genBefore = options.versioned ? ((await cache.get<number>(genKey(key))) ?? 0) : 0;
+        const cacheKey = options.versioned ? `${key}:v${genBefore}` : key;
+        const cached = await cache.get<string[]>(cacheKey);
         if (cached !== null) return toObjectIds(cached);
         const ids = await query();
-        if (invalidationSeq === seqBefore) {
-          await cache.set(key, ids.map(String), ttlSeconds);
-          if (invalidationSeq !== seqBefore) await cache.del(key);
+        const genAfter = options.versioned ? ((await cache.get<number>(genKey(key))) ?? 0) : 0;
+        if (invalidationSeq === seqBefore && genAfter === genBefore) {
+          await cache.set(cacheKey, ids.map(String), ttlSeconds);
+          const genCommitted = options.versioned
+            ? ((await cache.get<number>(genKey(key))) ?? 0)
+            : 0;
+          if (invalidationSeq !== seqBefore || genCommitted !== genBefore) {
+            await cache.del(cacheKey);
+          }
         }
         return ids;
       }).catch((err) => {
@@ -56,6 +66,9 @@ export function createIdListCache(ttlSeconds: number) {
       invalidationSeq += 1;
       req?.blockCache?.delete(key);
       clearRequestMemoKey(key);
+      if (options.versioned && cache.shared) {
+        await cache.incr(genKey(key), genTtlSeconds);
+      }
       await cache.del(key);
     },
   };

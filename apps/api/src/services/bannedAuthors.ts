@@ -7,7 +7,7 @@ import { createIdListCache } from "./idListCache.js";
 export const BANNED_AUTHORS_CACHE_TTL_SECONDS = 30;
 const BANNED_AUTHORS_KEY = "banned:authors";
 
-const bannedListCache = createIdListCache(BANNED_AUTHORS_CACHE_TTL_SECONDS);
+const bannedListCache = createIdListCache(BANNED_AUTHORS_CACHE_TTL_SECONDS, { versioned: true });
 
 /** Suspended accounts whose posts are excluded directly in post queries across all feeds. */
 export function bannedAuthorIds(req?: Request): Promise<Types.ObjectId[]> {

@@ -38,8 +38,17 @@ vi.mock("../services/cache.js", async (importOriginal) => {
         shared.delCalls.push(key);
         shared.store.delete(key);
       },
-      async incr(): Promise<number> {
-        return 1;
+      async incr(key: string, ttlSeconds: number): Promise<number> {
+        const current = shared.store.get(key);
+        const next = (current && current.expiresAt > shared.nowMs ? Number(current.value) : 0) + 1;
+        shared.store.set(key, {
+          value: next,
+          expiresAt:
+            current && current.expiresAt > shared.nowMs
+              ? current.expiresAt
+              : shared.nowMs + ttlSeconds * 1000,
+        });
+        return next;
       },
       async remember<T>(key: string, ttlSeconds: number, loader: () => Promise<T>): Promise<T> {
         const existing = await this.get<T>(key);
@@ -171,22 +180,13 @@ describe("banned author query exclusion (#1143)", () => {
     await request(app).get(`/api/posts/${oid()}/comments`).set(auth);
     expect(commentFind.mock.calls[0]?.[0]).toMatchObject({ author: { $nin: [BANNED] } });
 
-    const savedId = oid();
     const activeSavedId = oid();
-    vi.spyOn(Bookmark, "find").mockReturnValue(
-      chain([{ post: savedId }, { post: activeSavedId }]) as never,
-    );
+    const bookmarkRowId = oid();
+    const bookmarkAggregate = vi
+      .spyOn(Bookmark, "aggregate")
+      .mockResolvedValue([{ _id: bookmarkRowId, post: activeSavedId }] as never);
     postFind.mockReturnValueOnce(
       chain([
-        {
-          _id: savedId,
-          content: "Banned saved",
-          imageUrl: null,
-          author: { _id: BANNED, username: "bad", avatarUrl: null },
-          likeCount: 0,
-          commentCount: 0,
-          createdAt: new Date(),
-        },
         {
           _id: activeSavedId,
           content: "Active saved",
@@ -203,6 +203,18 @@ describe("banned author query exclusion (#1143)", () => {
     expect(savedRes.body.items.map((p: { content: string }) => p.content)).toEqual([
       "Active saved",
     ]);
+    const savedPipeline = bookmarkAggregate.mock.calls[0]?.[0] as unknown as Array<
+      Record<string, unknown>
+    >;
+    const authorFilterIndex = savedPipeline.findIndex(
+      (stage) => (stage.$match as { "postDoc.author"?: unknown } | undefined)?.["postDoc.author"],
+    );
+    const limitIndex = savedPipeline.findIndex((stage) => "$limit" in stage);
+    expect(authorFilterIndex).toBeGreaterThan(-1);
+    expect(limitIndex).toBeGreaterThan(authorFilterIndex);
+    expect(savedPipeline[authorFilterIndex]).toEqual({
+      $match: { "postDoc.author": { $nin: [BANNED] } },
+    });
 
     vi.spyOn(User, "findOne").mockReturnValue(
       chain({
@@ -260,5 +272,58 @@ describe("banned author query exclusion (#1143)", () => {
     const afterUnban = await request(app).get("/api/public/posts/trending?limit=10");
     expect(afterUnban.body.items.map((p: { content: string }) => p.content)).toEqual(["Bad post"]);
     expect(postFind).toHaveBeenCalledTimes(3);
+  });
+
+  it("ignores stale banned-author writes from concurrent readers across instances via shared generation", async () => {
+    shared.on = true;
+    const { bannedAuthorIds, invalidateBannedAuthors } =
+      await import("../services/bannedAuthors.js");
+
+    let releaseFirstQuery!: () => void;
+    const firstQueryGate = new Promise<void>((resolve) => {
+      releaseFirstQuery = resolve;
+    });
+
+    vi.spyOn(User, "find")
+      .mockImplementationOnce((() => ({
+        select: () => ({
+          lean: async () => {
+            await firstQueryGate;
+            return [];
+          },
+        }),
+      })) as never)
+      .mockImplementation((() => chain([{ _id: BANNED }])) as never);
+
+    // Instance B starts loading pre-ban state.
+    const staleReader = bannedAuthorIds();
+    await vi.waitFor(() => expect(User.find).toHaveBeenCalledTimes(1));
+
+    // Instance A (or another worker) commits a ban and bumps the shared generation.
+    await invalidateBannedAuthors();
+    releaseFirstQuery();
+
+    // Instance B finishes its slow query; it must not pollute the new generation.
+    expect(await staleReader).toEqual([]);
+
+    const freshReader = await bannedAuthorIds();
+    expect(freshReader.map(String)).toEqual([BANNED.toString()]);
+  });
+
+  it("invalidates banned-author IDs before advancing public feed generation in banUser", async () => {
+    shared.on = true;
+    vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    vi.spyOn(RefreshToken, "deleteMany").mockResolvedValue({} as never);
+
+    const cacheMod = await import("../services/cache.js");
+    const incrOrder: string[] = [];
+    const origIncr = cacheMod.cache.incr.bind(cacheMod.cache);
+    vi.spyOn(cacheMod.cache, "incr").mockImplementation(async (key, ttl) => {
+      incrOrder.push(key);
+      return origIncr(key, ttl);
+    });
+
+    await banUser(BANNED.toString(), { removePosts: false });
+    expect(incrOrder).toEqual(["banned:authors:gen", "public:posts:gen"]);
   });
 });

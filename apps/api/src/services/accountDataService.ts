@@ -347,8 +347,7 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
   );
   invalidateAccount(userId);
   await Promise.all([
-    invalidateBannedAuthors(),
-    clearPublicFeedCache(true),
+    invalidateBannedAuthors().then(() => clearPublicFeedCache(true)),
     disconnectUser(userId),
   ]);
 }

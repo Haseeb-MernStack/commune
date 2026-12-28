@@ -92,8 +92,7 @@ export async function banUser(
   await User.updateOne({ _id: userId }, { $set: { banned: true } });
   invalidateAccount(userId);
   await Promise.all([
-    invalidateBannedAuthors(),
-    clearPublicFeedCache(true),
+    invalidateBannedAuthors().then(() => clearPublicFeedCache(true)),
     RefreshToken.deleteMany({ user: userId }),
     disconnectUser(userId), // end live connections now
   ]);
@@ -109,5 +108,6 @@ export async function banUser(
 export async function unbanUser(userId: string): Promise<void> {
   await User.updateOne({ _id: userId }, { $set: { banned: false } });
   invalidateAccount(userId);
-  await Promise.all([invalidateBannedAuthors(), clearPublicFeedCache(true)]);
+  await invalidateBannedAuthors();
+  await clearPublicFeedCache(true);
 }

@@ -12,8 +12,15 @@ import { TRENDING_MAX_CANDIDATES, TRENDING_WINDOW_MS, sortTrending } from "../ut
 /** Seconds the shared cache keeps the public Explore feeds between database reads. */
 const PUBLIC_FEED_CACHE_TTL_SECONDS = 60;
 const TRENDING_CACHE_KEY = "public:posts:trending";
+const PUBLIC_FEED_GEN_KEY = "public:posts:gen";
 const MAX_PUBLIC_LIMIT = 50;
 const cachedKeys = new Set<string>();
+
+async function feedCacheKey(base: string): Promise<string> {
+  if (!cache.shared) return base;
+  const gen = (await cache.get<number>(PUBLIC_FEED_GEN_KEY)) ?? 0;
+  return `${base}:v${gen}`;
+}
 
 /** Drops cached Explore responses so moderation updates and test runs do not serve stale feeds. */
 export async function clearPublicFeedCache(includeShared = false): Promise<void> {
@@ -21,6 +28,9 @@ export async function clearPublicFeedCache(includeShared = false): Promise<void>
   if (includeShared) {
     keys.add(TRENDING_CACHE_KEY);
     if (cache.shared) {
+      if (typeof cache.incr === "function") {
+        await cache.incr(PUBLIC_FEED_GEN_KEY, Math.max(PUBLIC_FEED_CACHE_TTL_SECONDS * 10, 86_400));
+      }
       for (let limit = 1; limit <= MAX_PUBLIC_LIMIT; limit += 1) {
         keys.add(`public:posts:latest:head:${limit}`);
       }
@@ -69,7 +79,7 @@ export async function listPosts(_req: Request, res: Response) {
   if (cursor) {
     body = await singleFlight(`public:posts:latest:${cursor}:${limit}`, load);
   } else {
-    const key = `public:posts:latest:head:${limit}`;
+    const key = await feedCacheKey(`public:posts:latest:head:${limit}`);
     cachedKeys.add(key);
     body = await cache.remember<Page<PostDTO>>(key, PUBLIC_FEED_CACHE_TTL_SECONDS, load);
   }
@@ -84,27 +94,24 @@ export async function listPosts(_req: Request, res: Response) {
  */
 export async function listTrendingPosts(_req: Request, res: Response) {
   const { limit } = (res.locals as { query: { limit: number } }).query;
-  cachedKeys.add(TRENDING_CACHE_KEY);
-  const ranked = await cache.remember<PostDTO[]>(
-    TRENDING_CACHE_KEY,
-    PUBLIC_FEED_CACHE_TTL_SECONDS,
-    async () => {
-      const now = new Date();
-      const since = new Date(now.getTime() - TRENDING_WINDOW_MS);
-      const banned = await bannedAuthorIds();
-      const rows = (await Post.find({
-        priceCents: null,
-        createdAt: { $gte: since },
-        ...(banned.length > 0 ? { author: { $nin: banned } } : {}),
-      })
-        .sort({ createdAt: -1 })
-        .limit(TRENDING_MAX_CANDIDATES)
-        .populate("author", "username avatarUrl plusUntil")
-        .populate("community", "slug name")
-        .lean()) as unknown as PopulatedPost[];
-      return sortTrending(rows, now).map((p) => toPostDTO(p, false, true));
-    },
-  );
+  const key = await feedCacheKey(TRENDING_CACHE_KEY);
+  cachedKeys.add(key);
+  const ranked = await cache.remember<PostDTO[]>(key, PUBLIC_FEED_CACHE_TTL_SECONDS, async () => {
+    const now = new Date();
+    const since = new Date(now.getTime() - TRENDING_WINDOW_MS);
+    const banned = await bannedAuthorIds();
+    const rows = (await Post.find({
+      priceCents: null,
+      createdAt: { $gte: since },
+      ...(banned.length > 0 ? { author: { $nin: banned } } : {}),
+    })
+      .sort({ createdAt: -1 })
+      .limit(TRENDING_MAX_CANDIDATES)
+      .populate("author", "username avatarUrl plusUntil")
+      .populate("community", "slug name")
+      .lean()) as unknown as PopulatedPost[];
+    return sortTrending(rows, now).map((p) => toPostDTO(p, false, true));
+  });
   const body: Page<PostDTO> = {
     items: ranked.slice(0, limit),
     nextCursor: null,

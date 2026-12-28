@@ -257,7 +257,10 @@ export function createCache(options: Options = {}): Cache {
           const again = await cache.get<T>(key);
           if (again !== null && !token.stale) return again;
           const value = await load();
-          if (!token.stale) await cache.set(key, value, ttlSeconds);
+          if (!token.stale) {
+            await cache.set(key, value, ttlSeconds);
+            if (token.stale) await cache.del(key);
+          }
           return value;
         } finally {
           set.delete(token);
