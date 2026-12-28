@@ -226,9 +226,10 @@ describe("blockService request deduplication and short cache", () => {
     vi.spyOn(Conversation, "find").mockReturnValue(
       chain([{ _id: oid(), participants: [new mongoose.Types.ObjectId(ME), SAM], unread: {} }]),
     );
-    vi.spyOn(User, "find").mockReturnValue(
-      chain([{ _id: SAM, username: "sam", bio: "", avatarUrl: null }]),
-    );
+    vi.spyOn(User, "find").mockImplementation(((filter: Record<string, unknown>) =>
+      chain(
+        filter.banned === true ? [] : [{ _id: SAM, username: "sam", bio: "", avatarUrl: null }],
+      )) as never);
 
     // Warm both caches while empty.
     await request(app).get("/api/posts").set(auth);

@@ -1,5 +1,7 @@
 import type { Types } from "mongoose";
+import { clearPublicFeedCache } from "../controllers/publicController.js";
 import { Comment } from "../models/Comment.js";
+import { invalidateBannedAuthors } from "./bannedAuthors.js";
 import { Bookmark } from "../models/Bookmark.js";
 import { Like } from "../models/Like.js";
 import { Notification } from "../models/Notification.js";
@@ -89,8 +91,11 @@ export async function banUser(
 ): Promise<void> {
   await User.updateOne({ _id: userId }, { $set: { banned: true } });
   invalidateAccount(userId);
-  await RefreshToken.deleteMany({ user: userId });
-  await disconnectUser(userId); // end live connections now
+  await Promise.all([
+    invalidateBannedAuthors().then(() => clearPublicFeedCache(true)),
+    RefreshToken.deleteMany({ user: userId }),
+    disconnectUser(userId), // end live connections now
+  ]);
 
   if (options.removePosts) {
     const posts = await Post.find({ author: userId }).select("_id").lean();
@@ -103,4 +108,6 @@ export async function banUser(
 export async function unbanUser(userId: string): Promise<void> {
   await User.updateOne({ _id: userId }, { $set: { banned: false } });
   invalidateAccount(userId);
+  await invalidateBannedAuthors();
+  await clearPublicFeedCache(true);
 }

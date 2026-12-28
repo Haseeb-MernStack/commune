@@ -20,7 +20,9 @@ import { ApiToken } from "../models/ApiToken.js";
 import { SecurityEvent } from "../models/SecurityEvent.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
+import { clearPublicFeedCache } from "../controllers/publicController.js";
 import { invalidateAccount } from "./accountCache.js";
+import { invalidateBannedAuthors } from "./bannedAuthors.js";
 import { invalidateBlocks } from "./blockService.js";
 import { AppError, badRequest, forbidden, notFound } from "../utils/errors.js";
 import { hashPassword, verifyPassword } from "../utils/password.js";
@@ -344,5 +346,8 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
     },
   );
   invalidateAccount(userId);
-  await disconnectUser(userId);
+  await Promise.all([
+    invalidateBannedAuthors().then(() => clearPublicFeedCache(true)),
+    disconnectUser(userId),
+  ]);
 }

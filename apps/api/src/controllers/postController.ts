@@ -26,7 +26,7 @@ import {
   type PopulatedComment,
   type PopulatedPost,
 } from "../utils/serializers.js";
-import { assertNotBlockedBy, hiddenAuthorIds } from "../services/blockService.js";
+import { assertNotBlockedBy, excludedAuthorIds } from "../services/blockService.js";
 
 const AUTHOR_FIELDS = "username avatarUrl plusUntil";
 const COMMUNITY_FIELDS = "slug name";
@@ -194,7 +194,7 @@ export async function sendPostPage(
 
 export async function listPosts(req: Request, res: Response) {
   const { feed } = (res.locals as { query: { feed: "all" | "following" } }).query;
-  const hidden = await hiddenAuthorIds(req.userId!, req);
+  const hidden = await excludedAuthorIds(req.userId!, req);
 
   const baseFilter: Record<string, unknown> = {};
   if (feed === "following") {
@@ -391,17 +391,44 @@ export async function toggleBookmark(req: Request, res: Response) {
 export async function listSaved(req: Request, res: Response) {
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
-  const hidden = new Set((await hiddenAuthorIds(req.userId!, req)).map(String));
+  const hidden = await excludedAuthorIds(req.userId!, req);
 
-  const rows = await Bookmark.find({
-    user: req.userId,
-    ...(cursor ? { _id: { $lt: cursor } } : {}),
-  })
-    .sort({ _id: -1 })
-    .limit(limit + 1)
-    .lean();
+  let rows: Array<{ _id: mongoose.Types.ObjectId; post: mongoose.Types.ObjectId }>;
+  if (hidden.length > 0) {
+    rows = (await Bookmark.aggregate([
+      {
+        $match: {
+          user: new mongoose.Types.ObjectId(req.userId!),
+          ...(cursor ? { _id: { $lt: new mongoose.Types.ObjectId(cursor) } } : {}),
+        },
+      },
+      { $sort: { _id: -1 } },
+      {
+        $lookup: {
+          from: Post.collection.name,
+          localField: "post",
+          foreignField: "_id",
+          as: "postDoc",
+        },
+      },
+      { $unwind: "$postDoc" },
+      { $match: { "postDoc.author": { $nin: hidden } } },
+      { $limit: limit + 1 },
+      { $project: { _id: 1, post: 1 } },
+    ])) as Array<{ _id: mongoose.Types.ObjectId; post: mongoose.Types.ObjectId }>;
+  } else {
+    rows = (await Bookmark.find({
+      user: req.userId,
+      ...(cursor ? { _id: { $lt: cursor } } : {}),
+    })
+      .sort({ _id: -1 })
+      .limit(limit + 1)
+      .lean()) as Array<{ _id: mongoose.Types.ObjectId; post: mongoose.Types.ObjectId }>;
+  }
+
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
+  const hiddenSet = new Set(hidden.map(String));
 
   const found = (await Post.find({ _id: { $in: page.map((b) => b.post) } })
     .select(WITHOUT_PREMIUM)
@@ -411,7 +438,7 @@ export async function listSaved(req: Request, res: Response) {
   const byId = new Map(found.map((p) => [p._id.toString(), p]));
   const posts = page
     .map((b) => byId.get(b.post.toString()))
-    .filter((p): p is PopulatedPost => !!p && !hidden.has(String(p.author._id)));
+    .filter((p): p is PopulatedPost => !!p && !hiddenSet.has(String(p.author._id)));
 
   const body: Page<PostDTO> = {
     items: await presentPosts(req.userId!, posts),
@@ -428,7 +455,7 @@ export async function listComments(req: Request, res: Response) {
   const id = param(req, "id");
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
-  const hidden = await hiddenAuthorIds(req.userId!, req);
+  const hidden = await excludedAuthorIds(req.userId!, req);
 
   const rows = (await Comment.find({
     post: id,

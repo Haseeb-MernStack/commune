@@ -44,5 +44,7 @@ const userSchema = new Schema(
 // Usernames are stored lowercase. The case-insensitive collation stays as a safety net, so an
 // account that has not been migrated yet ("Sam") can never be duplicated by "sam".
 userSchema.index({ username: 1 }, { unique: true, collation: { locale: "en", strength: 2 } });
+// Only suspended accounts are indexed, keeping banned-author lookups a small index-only scan.
+userSchema.index({ banned: 1 }, { partialFilterExpression: { banned: true } });
 
 export const User = model("User", userSchema);
