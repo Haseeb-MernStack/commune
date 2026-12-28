@@ -19,8 +19,8 @@ export function toObjectIds(ids: string[]): Types.ObjectId[] {
  */
 export function createIdListCache(ttlSeconds: number, options: { versioned?: boolean } = {}) {
   let invalidationSeq = 0;
+  const lastGens = new Map<string, number>();
   const genKey = (key: string) => `${key}:gen`;
-  const genTtlSeconds = Math.max(ttlSeconds * 10, 86_400);
 
   return {
     read(
@@ -35,6 +35,7 @@ export function createIdListCache(ttlSeconds: number, options: { versioned?: boo
         if (!cache.shared) return query();
         const seqBefore = invalidationSeq;
         const genBefore = options.versioned ? ((await cache.get<number>(genKey(key))) ?? 0) : 0;
+        if (options.versioned) lastGens.set(key, genBefore);
         const cacheKey = options.versioned ? `${key}:v${genBefore}` : key;
         const cached = await cache.get<string[]>(cacheKey);
         if (cached !== null) return toObjectIds(cached);
@@ -67,7 +68,20 @@ export function createIdListCache(ttlSeconds: number, options: { versioned?: boo
       req?.blockCache?.delete(key);
       clearRequestMemoKey(key);
       if (options.versioned && cache.shared) {
-        await cache.incr(genKey(key), genTtlSeconds);
+        const prevKnown = lastGens.get(key) ?? 0;
+        const bumped =
+          typeof cache.incrShared === "function"
+            ? await cache.incrShared(genKey(key))
+            : await cache.incr(genKey(key));
+        if (bumped !== null) {
+          lastGens.set(key, bumped);
+          if (bumped > 0) await cache.del(`${key}:v${bumped - 1}`);
+        } else {
+          // Shared increment failed: purge active versioned payloads directly instead of relying on local state.
+          const activeGen = (await cache.get<number>(genKey(key))) ?? prevKnown;
+          await cache.del(`${key}:v${activeGen}`);
+          if (prevKnown !== activeGen) await cache.del(`${key}:v${prevKnown}`);
+        }
       }
       await cache.del(key);
     },

@@ -95,8 +95,10 @@ export interface Cache {
   get<T>(key: string): Promise<T | null>;
   set(key: string, value: unknown, ttlSeconds: number): Promise<void>;
   del(key: string): Promise<void>;
-  /** Adds one to a counter that expires `ttlSeconds` after it was first created; returns the count. */
-  incr(key: string, ttlSeconds: number): Promise<number>;
+  /** Adds one to a counter, optionally expiring `ttlSeconds` after creation; returns the count. */
+  incr(key: string, ttlSeconds?: number): Promise<number>;
+  /** Increments a shared Redis counter without falling back to local memory; returns `null` if shared write fails. */
+  incrShared?(key: string, ttlSeconds?: number): Promise<number | null>;
   /** The cached value, or the result of `load`, which is then cached. */
   remember<T>(key: string, ttlSeconds: number, load: () => Promise<T>): Promise<T>;
 }
@@ -122,6 +124,7 @@ export function createCache(options: Options = {}): Cache {
   const memory = new Map<string, Entry>();
   const inFlight = createSingleFlight();
   const activeRemember = new Map<string, Set<{ stale: boolean }>>();
+  const writeGen = new Map<string, number>();
   let warned = false;
 
   /** Keeps the memory copy small in a long-running process: expired entries first, then the oldest. */
@@ -193,6 +196,7 @@ export function createCache(options: Options = {}): Cache {
     async set(key, value, ttlSeconds) {
       const k = KEY_PREFIX + key;
       const text = JSON.stringify(value);
+      writeGen.set(key, (writeGen.get(key) ?? 0) + 1);
       memory.set(k, { value: text, expires: now() + ttlSeconds * 1000 });
       prune();
       if (shared) {
@@ -221,25 +225,27 @@ export function createCache(options: Options = {}): Cache {
       }
     },
 
-    async incr(key, ttlSeconds) {
+    async incrShared(key, ttlSeconds) {
       const k = KEY_PREFIX + key;
       if (shared) {
         try {
           const count = Number(await command(["INCR", k]));
-          if (count === 1) await command(["EXPIRE", k, Math.max(1, Math.ceil(ttlSeconds))]);
+          if (count === 1 && ttlSeconds !== undefined) {
+            await command(["EXPIRE", k, Math.max(1, Math.ceil(ttlSeconds))]);
+          }
           if (Number.isFinite(count)) return count;
         } catch (err) {
           fail(err);
         }
+        return null;
       }
-      const current = Number(readMemory(k) ?? 0) + 1;
-      const existing = memory.get(k);
-      memory.set(k, {
-        value: String(current),
-        expires:
-          existing && existing.expires > now() ? existing.expires : now() + ttlSeconds * 1000,
-      });
-      return current;
+      return incrMemory(k, ttlSeconds);
+    },
+
+    async incr(key, ttlSeconds) {
+      const sharedCount = await cache.incrShared!(key, ttlSeconds);
+      if (sharedCount !== null) return sharedCount;
+      return incrMemory(KEY_PREFIX + key, ttlSeconds);
     },
 
     async remember<T>(key: string, ttlSeconds: number, load: () => Promise<T>) {
@@ -258,8 +264,19 @@ export function createCache(options: Options = {}): Cache {
           if (again !== null && !token.stale) return again;
           const value = await load();
           if (!token.stale) {
+            const expectedGen = (writeGen.get(key) ?? 0) + 1;
             await cache.set(key, value, ttlSeconds);
-            if (token.stale) await cache.del(key);
+            if (token.stale && writeGen.get(key) === expectedGen) {
+              const k = KEY_PREFIX + key;
+              memory.delete(k);
+              if (shared) {
+                try {
+                  await command(["DEL", k]);
+                } catch (err) {
+                  fail(err);
+                }
+              }
+            }
           }
           return value;
         } finally {
@@ -269,6 +286,20 @@ export function createCache(options: Options = {}): Cache {
       });
     },
   };
+
+  function incrMemory(k: string, ttlSeconds?: number): number {
+    const current = Number(readMemory(k) ?? 0) + 1;
+    const existing = memory.get(k);
+    const expires =
+      ttlSeconds === undefined
+        ? Number.MAX_SAFE_INTEGER
+        : existing && existing.expires > now()
+          ? existing.expires
+          : now() + ttlSeconds * 1000;
+    memory.set(k, { value: String(current), expires });
+    return current;
+  }
+
   return cache;
 }
 

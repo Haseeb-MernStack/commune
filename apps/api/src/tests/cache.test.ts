@@ -334,4 +334,17 @@ describe("singleFlight", () => {
 
     expect(await cache.get("public:posts:trending")).toBeNull();
   });
+
+  it("omits EXPIRE when ttlSeconds is omitted and returns null from incrShared on Redis error", async () => {
+    const redis = fakeRedis();
+    const cache = createCache({ url: URL, token: "t", fetchImpl: redis.fetchImpl });
+    expect(await cache.incrShared!("banned:authors:gen")).toBe(1);
+    expect(redis.calls.filter((c) => c[0] === "EXPIRE")).toHaveLength(0);
+
+    const failingFetch = vi
+      .fn()
+      .mockRejectedValue(new Error("redis read-only")) as unknown as typeof fetch;
+    const degraded = createCache({ url: URL, token: "t", fetchImpl: failingFetch });
+    expect(await degraded.incrShared!("banned:authors:gen")).toBeNull();
+  });
 });

@@ -38,17 +38,22 @@ vi.mock("../services/cache.js", async (importOriginal) => {
         shared.delCalls.push(key);
         shared.store.delete(key);
       },
-      async incr(key: string, ttlSeconds: number): Promise<number> {
+      async incr(key: string, ttlSeconds?: number): Promise<number> {
         const current = shared.store.get(key);
         const next = (current && current.expiresAt > shared.nowMs ? Number(current.value) : 0) + 1;
         shared.store.set(key, {
           value: next,
           expiresAt:
-            current && current.expiresAt > shared.nowMs
-              ? current.expiresAt
-              : shared.nowMs + ttlSeconds * 1000,
+            ttlSeconds === undefined
+              ? Number.MAX_SAFE_INTEGER
+              : current && current.expiresAt > shared.nowMs
+                ? current.expiresAt
+                : shared.nowMs + ttlSeconds * 1000,
         });
         return next;
+      },
+      async incrShared(key: string, ttlSeconds?: number): Promise<number | null> {
+        return this.incr(key, ttlSeconds);
       },
       async remember<T>(key: string, ttlSeconds: number, loader: () => Promise<T>): Promise<T> {
         const existing = await this.get<T>(key);
@@ -317,13 +322,31 @@ describe("banned author query exclusion (#1143)", () => {
 
     const cacheMod = await import("../services/cache.js");
     const incrOrder: string[] = [];
-    const origIncr = cacheMod.cache.incr.bind(cacheMod.cache);
-    vi.spyOn(cacheMod.cache, "incr").mockImplementation(async (key, ttl) => {
+    const origIncrShared = cacheMod.cache.incrShared!.bind(cacheMod.cache);
+    vi.spyOn(cacheMod.cache, "incrShared").mockImplementation(async (key, ttl) => {
       incrOrder.push(key);
-      return origIncr(key, ttl);
+      return origIncrShared(key, ttl);
     });
 
     await banUser(BANNED.toString(), { removePosts: false });
     expect(incrOrder).toEqual(["banned:authors:gen", "public:posts:gen"]);
+  });
+
+  it("purges active versioned payload keys directly if shared generation INCR fails", async () => {
+    shared.on = true;
+    const cacheMod = await import("../services/cache.js");
+    const { invalidateBannedAuthors } = await import("../services/bannedAuthors.js");
+    await cacheMod.cache.set("banned:authors:gen", 3, 86_400);
+    await cacheMod.cache.set("banned:authors:v3", [BANNED.toString()], 300);
+    await cacheMod.cache.set("public:posts:gen", 4, 86_400);
+    await cacheMod.cache.set("public:posts:trending:v4", ["stale-post"], 60);
+
+    vi.spyOn(cacheMod.cache, "incrShared").mockResolvedValue(null);
+
+    await invalidateBannedAuthors();
+    await clearPublicFeedCache(true);
+
+    expect(shared.delCalls).toContain("banned:authors:v3");
+    expect(shared.delCalls).toContain("public:posts:trending:v4");
   });
 });

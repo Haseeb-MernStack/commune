@@ -15,10 +15,12 @@ const TRENDING_CACHE_KEY = "public:posts:trending";
 const PUBLIC_FEED_GEN_KEY = "public:posts:gen";
 const MAX_PUBLIC_LIMIT = 50;
 const cachedKeys = new Set<string>();
+let lastKnownFeedGen = 0;
 
 async function feedCacheKey(base: string): Promise<string> {
   if (!cache.shared) return base;
   const gen = (await cache.get<number>(PUBLIC_FEED_GEN_KEY)) ?? 0;
+  lastKnownFeedGen = gen;
   return `${base}:v${gen}`;
 }
 
@@ -28,8 +30,27 @@ export async function clearPublicFeedCache(includeShared = false): Promise<void>
   if (includeShared) {
     keys.add(TRENDING_CACHE_KEY);
     if (cache.shared) {
-      if (typeof cache.incr === "function") {
-        await cache.incr(PUBLIC_FEED_GEN_KEY, Math.max(PUBLIC_FEED_CACHE_TTL_SECONDS * 10, 86_400));
+      const prevGen = lastKnownFeedGen;
+      const bumped =
+        typeof cache.incrShared === "function"
+          ? await cache.incrShared(PUBLIC_FEED_GEN_KEY)
+          : typeof cache.incr === "function"
+            ? await cache.incr(PUBLIC_FEED_GEN_KEY)
+            : null;
+      if (bumped !== null) {
+        lastKnownFeedGen = bumped;
+      } else {
+        // Shared generation bump failed; delete active versioned payload keys so stale feeds do not linger.
+        const activeGen =
+          typeof cache.get === "function"
+            ? ((await cache.get<number>(PUBLIC_FEED_GEN_KEY)) ?? prevGen)
+            : prevGen;
+        for (const gen of new Set([activeGen, prevGen])) {
+          keys.add(`${TRENDING_CACHE_KEY}:v${gen}`);
+          for (let limit = 1; limit <= MAX_PUBLIC_LIMIT; limit += 1) {
+            keys.add(`public:posts:latest:head:${limit}:v${gen}`);
+          }
+        }
       }
       for (let limit = 1; limit <= MAX_PUBLIC_LIMIT; limit += 1) {
         keys.add(`public:posts:latest:head:${limit}`);
