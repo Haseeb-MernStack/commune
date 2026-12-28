@@ -54,6 +54,47 @@ Watch mode (re-runs on save) works from any workspace that uses Vitest:
 npx vitest
 ```
 
+## Render budgets
+
+A render budget says how many times each part of a page may render during one step, such as liking a post. It catches a change that makes the whole feed render again (a removed `memo`, a new object or function passed to every card), which nobody sees in review and which makes phones slow. The feed's budgets are in `apps/web/src/pages/FeedPage.renders.test.tsx` and run with `npm test`:
+
+```bash
+npm test -w @commune/web -- src/pages/FeedPage.renders.test.tsx
+```
+
+**Reading a failure.** The message names the step and every component that missed its budget:
+
+```text
+Render budget missed when typing 5 characters in the composer:
+  Composer: rendered 10x, budget 5
+See "Render budgets" in docs/TESTING.md.
+```
+
+A component that is not in the budget has a budget of 0. When many cards you did not touch are listed, such as `PostCard p1: rendered 1x, budget 0`, look for:
+
+- `memo` removed from the component.
+- A prop that is new on every render: `{{ ... }}`, `[...]` or `() => ...` written in the parent's JSX. Move it out of the component, or keep it with `useMemo` or `useCallback`.
+- A context or store the component reads that now changes more often.
+
+**Changing a budget.** Budgets are exact, so fewer renders fail too: lower the number to keep the improvement. Raise a number only when the extra render is needed, in the same pull request, and say why in its description.
+
+**Adding one.** The helper is `apps/web/src/test/renderBudget.ts`.
+
+1. Replace the component with a counted copy. The label function tells apart the copies in a list:
+
+   ```tsx
+   vi.mock("../components/PostCard", async (original) => {
+     const { countRenders } = await import("../test/renderBudget");
+     const { default: PostCard } = await original<typeof import("../components/PostCard")>();
+     return { default: countRenders(PostCard, ({ post }) => `PostCard ${post.id}`) };
+   });
+   ```
+
+2. Render the page, wait until it has finished loading, and call `resetRenderCounts()`.
+3. Do one step, check that it worked (the like shows, the text is in the box), and wait for late renders. Hold back the server's answer until the waiting state has rendered, as `holdNextAnswer` does in the feed tests, so that the counts do not depend on timing.
+4. Call `expectRenderBudget("liking one post", {})`. It fails and lists the current counts: copy the ones that are right into the budget.
+5. Break it on purpose once (remove the `memo`) and check that the test fails with a readable message.
+
 ## End-to-end tests
 
 Playwright drives a real browser against the real API and a separate

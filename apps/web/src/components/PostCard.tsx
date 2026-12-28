@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -38,7 +38,7 @@ import { tap } from "../lib/haptics";
 import PostMenu, { type MenuItem } from "./PostMenu";
 import ReportForm from "./ReportForm";
 
-export default function PostCard({
+function PostCard({
   post,
   fullText = false,
   highlight,
@@ -514,3 +514,6 @@ export default function PostCard({
     </article>
   );
 }
+
+/** Memoised so that a change to one post re-renders its card and not the whole list. */
+export default memo(PostCard);
