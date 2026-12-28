@@ -41,7 +41,7 @@ In the web project, `/assets/*` (hashed build files) are cached for a year and `
 - **Region.** `apps/api/vercel.json` does not set `regions`, so the function runs in the project's default region. Put it close to the MongoDB Atlas cluster: every request that touches the database pays the round trip, and the time counts towards function duration. See [configuring regions](https://vercel.com/docs/functions/configuring-functions/region).
 - **`maxDuration`.** The API function allows up to 30 seconds (`"maxDuration": 30` in `apps/api/vercel.json`). This is a ceiling, not a cost by itself, but a request that hangs until the limit is billed for the whole time. See [configuring maximum duration](https://vercel.com/docs/functions/configuring-functions/duration).
 - **`s-maxage` and `stale-while-revalidate`.** These decide how often the CDN goes back to the function for the routes in the table above. Raising them on a public route saves invocations; adding them to a route that reads the viewer is a data leak.
-- **Database connection reuse.** `apps/api/src/vercelHandler.ts` creates the Express app and the MongoDB connection once per warm instance. Cold starts pay for both, so do not add work to module load time without a reason.
+- **Database connection reuse.** `apps/api/src/vercelHandler.ts` creates the Express app and the MongoDB connection once per warm instance. Cold starts pay for both, so do not add work to module load time without a reason. The few paths in `NO_DATABASE_PATHS` (same file) answer without waiting for the connection; add a path there only if its answer never depends on the database.
 
 ## What makes the most requests
 

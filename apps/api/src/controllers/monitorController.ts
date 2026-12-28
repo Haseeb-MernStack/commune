@@ -10,6 +10,7 @@ import { lightWrite } from "../config/lightWrite.js";
 import { ErrorEvent } from "../models/ErrorEvent.js";
 import { SlowInteraction } from "../models/SlowInteraction.js";
 import { recordError } from "../services/errorTracker.js";
+import { runInBackground } from "../utils/background.js";
 import { notFound } from "../utils/errors.js";
 
 /** Liveness: the process is up. Cheap, no database. */
@@ -81,10 +82,18 @@ export function describeViolation(payload: unknown): { message: string; route: s
   return { message: `${directive} ${mode} ${blocked}`, route };
 }
 
-/** Receives Content-Security-Policy reports. Public (browsers send them), rate limited. */
+/**
+ * Receives Content-Security-Policy reports. Public (browsers send them), rate limited. The report
+ * is stored in the background: vercelHandler.ts lets this route answer before the database is up.
+ */
 export async function reportCsp(req: Request, res: Response) {
   const found = describeViolation(req.body);
-  if (found) await recordError({ source: "csp", message: found.message, route: found.route });
+  if (found) {
+    runInBackground(
+      () => recordError({ source: "csp", message: found.message, route: found.route }),
+      "csp report",
+    );
+  }
   res.status(204).end();
 }
 
