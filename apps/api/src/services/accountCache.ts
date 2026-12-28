@@ -9,7 +9,7 @@
  * copy immediately through invalidateAccount().
  */
 export type AccountSnapshot = {
-  /** Never changes while the account exists. */
+  /** Only deleting the account changes it. */
   username: string;
   role: "user" | "admin";
   banned: boolean;
@@ -56,7 +56,7 @@ export function cacheAccount(userId: string, account: AccountSnapshot, now = Dat
   entries.set(userId, { account, expires: now + ttlMs });
 }
 
-/** Call after anything that changes banned, role, emailVerified or plusUntil. */
+/** Call after anything that changes username, banned, role, emailVerified or plusUntil. */
 export function invalidateAccount(userId: unknown): void {
   entries.delete(String(userId));
 }

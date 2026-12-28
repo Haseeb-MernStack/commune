@@ -28,7 +28,8 @@ interface NotifyInput {
  * spam the recipient; each comment creates its own notification.
  *
  * The caller has already refused people the recipient blocked and knows the actor's name, so
- * neither is looked up here.
+ * neither is looked up here. A mute or block saved after the caller's check, while the like,
+ * comment or follow is being written, applies from the next one on.
  */
 export async function notify(input: NotifyInput): Promise<void> {
   const { user, actor, actorName, muted, type, post } = input;
