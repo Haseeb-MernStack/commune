@@ -72,11 +72,14 @@ export async function excludedAuthorIds(
   return combined;
 }
 
-/** Refuses with a neutral error when `targetId` has blocked `actorId`. */
-export async function assertNotBlockedBy(actorId: Id, targetId: Id): Promise<void> {
-  if (await Block.exists({ blocker: targetId, blocked: actorId, kind: "block" })) {
-    throw forbidden(BLOCKED_MESSAGE);
-  }
+/**
+ * Refuses with a neutral error when `targetId` has blocked `actorId`. Otherwise says whether they
+ * muted them, which is the same row, so that `notify()` does not have to look it up again.
+ */
+export async function assertNotBlockedBy(actorId: Id, targetId: Id): Promise<{ muted: boolean }> {
+  const row = await Block.findOne({ blocker: targetId, blocked: actorId }).select("kind").lean();
+  if (row?.kind === "block") throw forbidden(BLOCKED_MESSAGE);
+  return { muted: row !== null };
 }
 
 /** Messaging needs both directions: they blocked me (neutral error) or I blocked them (say how to fix it). */

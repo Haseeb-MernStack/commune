@@ -11,8 +11,9 @@ const blockSchema = new Schema(
   { timestamps: { createdAt: true, updatedAt: false } },
 );
 
+// Also answers "Did this person block or mute me?" on follow, like and comment.
 blockSchema.index({ blocker: 1, blocked: 1 }, { unique: true });
-// "Did this person block me?" checks on follow, like, comment and message.
+// "Did this person block me?" checks on message.
 blockSchema.index({ blocked: 1, kind: 1 });
 
 export const Block = model("Block", blockSchema);

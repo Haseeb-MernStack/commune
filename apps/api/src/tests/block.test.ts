@@ -41,7 +41,8 @@ const lookUp = (user: Record<string, unknown> = {}) =>
     collation: () => chain({ _id: OTHER, username: "sam", banned: false, ...user }),
   } as never);
 /** The other person has blocked me. */
-const theyBlockedMe = () => vi.spyOn(Block, "exists").mockResolvedValue({ _id: oid() } as never);
+const theyBlockedMe = () =>
+  vi.spyOn(Block, "findOne").mockReturnValue(chain({ _id: oid(), kind: "block" }));
 const hiding = (...ids: mongoose.Types.ObjectId[]) =>
   vi.spyOn(Block, "find").mockReturnValue(chain(ids.map((blocked) => ({ blocked }))));
 
@@ -192,12 +193,12 @@ describe("feeds, search and notifications hide muted and blocked people", () => 
     expect(find).toHaveBeenCalledWith({ user: ME, actor: { $nin: [OTHER] } });
   });
 
-  it("no new notification is created from someone I muted or blocked", async () => {
-    theyBlockedMe(); // Block.exists is also what notify() asks
+  it("no new notification is created from someone I muted", async () => {
     const upsert = vi.spyOn(Notification, "updateOne").mockResolvedValue({} as never);
     const create = vi.spyOn(Notification, "create").mockResolvedValue({} as never);
-    await notify({ user: oid(), actor: ME, type: "like", post: POST });
-    await notify({ user: oid(), actor: ME, type: "comment", post: POST });
+    const muted = { user: oid(), actor: ME, actorName: "me", muted: true, post: POST };
+    await notify({ ...muted, type: "like" });
+    await notify({ ...muted, type: "comment" });
     expect(upsert).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });

@@ -165,7 +165,6 @@ describe("non-blocking realtime pushes", () => {
     const fetchMock = vi.fn(() => new Promise<Response>(() => {}));
     vi.stubGlobal("fetch", fetchMock);
 
-    vi.spyOn(Block, "exists").mockResolvedValue(null as never);
     vi.spyOn(Notification, "updateOne").mockResolvedValue({} as never);
 
     const convoId = oid();
@@ -187,7 +186,16 @@ describe("non-blocking realtime pushes", () => {
       ]);
 
     await expect(
-      raceTimeout(notify({ user: OTHER, actor: ME, type: "like", post: oid() })),
+      raceTimeout(
+        notify({
+          user: OTHER,
+          actor: ME,
+          actorName: "me",
+          muted: false,
+          type: "like",
+          post: oid(),
+        }),
+      ),
     ).resolves.toBeUndefined();
 
     const res = await raceTimeout(request(app).post(`/api/messages/${convoId}/read`).set(auth));

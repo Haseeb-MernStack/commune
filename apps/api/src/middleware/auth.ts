@@ -82,9 +82,12 @@ async function loadAccount(req: Parameters<RequestHandler>[0]): Promise<AccountS
   const userId = String(req.userId);
   let account = getCachedAccount(userId);
   if (!account) {
-    const user = await User.findById(userId).select("role banned emailVerified plusUntil").lean();
+    const user = await User.findById(userId)
+      .select("username role banned emailVerified plusUntil")
+      .lean();
     if (!user) return null;
     account = {
+      username: user.username,
       role: user.role === "admin" ? "admin" : "user",
       banned: Boolean(user.banned),
       emailVerified: Boolean(user.emailVerified),
