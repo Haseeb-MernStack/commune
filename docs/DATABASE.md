@@ -419,6 +419,28 @@ The latest headlines per topic, shared by every server instance.
 - **Retention:** No TTL. Removing a post removes its comments, likes,
   bookmarks and notifications; see [Deleting a post](#deleting-a-post).
 
+### Wrong like and comment counts
+
+`likeCount` and `commentCount` are raised and lowered by a second write after
+the like or comment itself. If that write fails, the number stays wrong. This
+script finds such posts:
+
+```bash
+# Prints how many posts have a wrong count. Nothing is written.
+npm run counts:check -w @commune/api
+
+# Also writes the right numbers.
+npm run counts:check -w @commune/api -- --fix
+```
+
+It reads 500 posts at a time and pauses between the batches, so it can run
+while the site is in use. A post that looks wrong is read again after a second,
+so a like that is being saved at that moment is normally not reported. On a post
+that gets likes all the time the result can still be wrong by one; run the
+script again at a quiet moment. A post that gets a like or comment right before
+its repair is left for the next run. The output has only totals: no ids, names
+or text.
+
 ## PostView
 
 One row per viewer per post per day. Powers the view counts in Insights.

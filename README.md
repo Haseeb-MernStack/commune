@@ -271,6 +271,7 @@ The realtime service has its own small set (`JWT_ACCESS_SECRET`, `REALTIME_SECRE
 | `npm run doctor` | Checks your local setup (Node, `.env`, MongoDB, ports) and says how to fix problems |
 | `npm run make-admin -w @commune/api -- you@example.com` | Make an account an admin |
 | `npm run migrate -w @commune/api` | Dry run of pending database migrations; add `-- --apply` to apply them ([details](docs/DEPLOYMENT.md)) |
+| `npm run counts:check -w @commune/api` | Counts the posts whose like or comment count is wrong; add `-- --fix` to repair them ([details](docs/DATABASE.md#wrong-like-and-comment-counts)) |
 
 ## Testing and CI
 
