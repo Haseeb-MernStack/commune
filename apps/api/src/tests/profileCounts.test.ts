@@ -170,6 +170,7 @@ describe("PUT /api/users/:username/block", () => {
 
 function stubRelated() {
   for (const model of [Comment, Like, Bookmark, Notification, PostView]) {
+    vi.spyOn(model, "find").mockReturnValue(chain([]));
     vi.spyOn(model, "deleteMany").mockResolvedValue({} as never);
   }
   vi.spyOn(Report, "updateMany").mockResolvedValue({} as never);
