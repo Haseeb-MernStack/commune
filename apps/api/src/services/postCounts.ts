@@ -160,6 +160,16 @@ async function countByPost(db: Db, collection: "likes" | "comments", ids: mongo.
   return new Map(rows.map((r) => [String(r._id), r.n]));
 }
 
+/**
+ * What the script prints when it fails. The message of a database error can quote the command, and
+ * with it post ids, so only its name and code are used.
+ */
+export function describeError(err: unknown): string {
+  if (!(err instanceof Error)) return "The check failed.";
+  const { code } = err as { code?: unknown };
+  return `The check failed: ${err.name}${typeof code === "number" ? ` (code ${code})` : ""}`;
+}
+
 /** What the script prints. Totals only, so the output is safe to keep in a job's log. */
 export function describePostCounts(result: PostCountsResult, fix: boolean): string[] {
   const { checked, different, wrongLikes, wrongComments, fixed } = result;

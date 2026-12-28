@@ -1,7 +1,7 @@
 import mongoose from "mongoose";
 import { describe, expect, it, vi } from "vitest";
 import type { Db } from "../migrations/runner.js";
-import { checkPostCounts, describePostCounts } from "../services/postCounts.js";
+import { checkPostCounts, describeError, describePostCounts } from "../services/postCounts.js";
 
 type Id = mongoose.Types.ObjectId;
 interface PostRow {
@@ -214,5 +214,19 @@ describe("describePostCounts", () => {
       "Posts repaired: 2",
       "Changed during the run and left alone: 1. Run it again.",
     ]);
+  });
+});
+
+describe("describeError", () => {
+  it("names the error without its message, which can hold post ids", () => {
+    const id = String(oid());
+    const err = Object.assign(new Error(`not authorized to execute command { _id: ${id} }`), {
+      name: "MongoServerError",
+      code: 13,
+    });
+
+    expect(describeError(err)).toBe("The check failed: MongoServerError (code 13)");
+    expect(describeError(new Error(id))).toBe("The check failed: Error");
+    expect(describeError(id)).toBe("The check failed.");
   });
 });

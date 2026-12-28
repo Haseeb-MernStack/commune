@@ -6,7 +6,7 @@
  */
 import mongoose from "mongoose";
 import { env } from "../config/env.js";
-import { checkPostCounts, describePostCounts } from "../services/postCounts.js";
+import { checkPostCounts, describeError, describePostCounts } from "../services/postCounts.js";
 
 async function main() {
   const fix = process.argv.includes("--fix");
@@ -23,7 +23,7 @@ async function main() {
 
 main()
   .catch((err: unknown) => {
-    console.error(err instanceof Error ? err.message : err);
+    console.error(describeError(err));
     process.exitCode = 1;
   })
   .finally(() => mongoose.disconnect());
