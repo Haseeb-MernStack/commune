@@ -12,7 +12,8 @@
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "make-admin": "tsx src/scripts/makeAdmin.ts",
-    "migrate": "tsx src/scripts/migrate.ts"
+    "migrate": "tsx src/scripts/migrate.ts",
+    "counts:check": "tsx src/scripts/checkCounts.ts"
   },
   "dependencies": {
     "@commune/shared": "*",
