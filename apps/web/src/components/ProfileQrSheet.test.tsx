@@ -45,6 +45,8 @@ describe("ProfileQrSheet", () => {
     const user = userEvent.setup();
     render(<Harness />);
 
+    expect(screen.queryByRole("dialog", { hidden: true })).not.toBeInTheDocument();
+
     const opener = screen.getByRole("button", { name: "Open QR" });
     await user.click(opener);
 
