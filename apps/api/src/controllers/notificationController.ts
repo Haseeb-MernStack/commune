@@ -1,5 +1,6 @@
 import type { Request, Response } from "express";
 import { Notification } from "../models/Notification.js";
+import { Post } from "../models/Post.js";
 import { toNotificationDTO, type PopulatedNotification } from "../utils/serializers.js";
 import { hiddenAuthorIds } from "../services/blockService.js";
 import { cachedUnread, invalidateUnread } from "../services/unreadCounts.js";
@@ -11,7 +12,25 @@ export async function list(req: Request, res: Response) {
     .limit(30)
     .populate("actor", "username")
     .lean()) as unknown as PopulatedNotification[];
-  res.json(rows.map(toNotificationDTO));
+  const postIds = [
+    ...new Set(
+      rows
+        .map((r) => r.post)
+        .filter(Boolean)
+        .map(String),
+    ),
+  ];
+  if (postIds.length === 0) {
+    res.json(rows.map(toNotificationDTO));
+    return;
+  }
+  // Drop notifications pointing at a removed post while background cleanup finishes (or after
+  // a partial run) so no notification ever links to a missing post.
+  const existing = await Post.find({ _id: { $in: postIds } })
+    .select("_id")
+    .lean();
+  const kept = new Set(existing.map((p) => String(p._id)));
+  res.json(rows.filter((r) => !r.post || kept.has(String(r.post))).map(toNotificationDTO));
 }
 
 /** The unread notification count for the badge, shared with GET /me/counts. */

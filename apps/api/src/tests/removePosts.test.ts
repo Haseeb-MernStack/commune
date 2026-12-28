@@ -31,6 +31,12 @@ let related: Spy[];
 let deletePosts: Spy;
 
 beforeEach(() => {
+  const emptyFind = () => {
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "limit"]) q[m] = () => q;
+    q.lean = () => Promise.resolve([]);
+    return q as never;
+  };
   related = [
     vi.spyOn(Comment, "deleteMany").mockResolvedValue({} as never),
     vi.spyOn(Like, "deleteMany").mockResolvedValue({} as never),
@@ -39,12 +45,16 @@ beforeEach(() => {
     vi.spyOn(PostView, "deleteMany").mockResolvedValue({} as never),
     vi.spyOn(Report, "updateMany").mockResolvedValue({} as never),
   ] as unknown as Spy[];
+  for (const model of [Comment, Like, Bookmark, Notification, PostView]) {
+    vi.spyOn(model, "find").mockImplementation(emptyFind);
+  }
   deletePosts = vi.spyOn(Post, "deleteMany").mockResolvedValue({} as never) as unknown as Spy;
   vi.spyOn(Post, "distinct").mockResolvedValue([] as never);
   vi.spyOn(User, "distinct").mockResolvedValue([] as never);
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -124,15 +134,29 @@ describe("removePosts (#416)", () => {
 
 describe("removePost (#685)", () => {
   it("removes the post's views with it, so Insights stops counting them", async () => {
+    vi.useFakeTimers();
     const id = new mongoose.Types.ObjectId().toString();
+    const viewRowId = new mongoose.Types.ObjectId();
     const deleteOne = vi.fn().mockResolvedValue({});
     vi.spyOn(Post, "findById").mockReturnValue({
       select: () => Promise.resolve({ imageUrl: null, deleteOne }),
     } as never);
+    let viewRows = [{ _id: viewRowId }];
+    vi.spyOn(PostView, "find").mockImplementation((() => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "limit"]) q[m] = () => q;
+      q.lean = () => Promise.resolve(viewRows);
+      return q;
+    }) as never);
+    vi.spyOn(PostView, "deleteMany").mockImplementation((() => {
+      viewRows = [];
+      return Promise.resolve({ deletedCount: 1 });
+    }) as never);
 
     await removePost(id);
+    await vi.runAllTimersAsync();
 
     expect(deleteOne).toHaveBeenCalledOnce();
-    expect(PostView.deleteMany).toHaveBeenCalledWith({ post: id });
+    expect(PostView.deleteMany).toHaveBeenCalledWith({ _id: { $in: [viewRowId] } });
   });
 });
