@@ -169,8 +169,15 @@ export async function api<T>(
   if (boot && !accessToken && !options.anonymous && !path.startsWith("/auth/")) await boot;
   // A token that is about to expire is renewed first, instead of sending a request that comes
   // back 401 and has to be repeated. Parallel requests share the same refresh. If it fails, the
-  // request still goes out and the 401 path below decides what happens.
-  if (accessToken && accessTokenExpiresSoon() && !options.anonymous && !path.startsWith("/auth/")) {
+  // request still goes out and the 401 path below decides what happens. A `keepalive` request
+  // (sent while the page closes) must go out at once: the page may be gone after a refresh.
+  if (
+    accessToken &&
+    accessTokenExpiresSoon() &&
+    !options.anonymous &&
+    !options.keepalive &&
+    !path.startsWith("/auth/")
+  ) {
     await refreshSession();
   }
 

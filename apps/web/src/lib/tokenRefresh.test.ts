@@ -87,6 +87,17 @@ describe("refreshing the access token before it expires (#1278)", () => {
     expect(paths()).toEqual(["/posts"]);
   });
 
+  it("sends a keepalive request at once, without waiting for a refresh", async () => {
+    const { api, paths } = await loadApi(token("first", nowSeconds(), LIFETIME));
+    vi.setSystemTime(Date.now() + (LIFETIME - 10) * 1000);
+
+    const sent = api.api("/posts/1", { method: "DELETE", keepalive: true });
+
+    // fetch is called synchronously by the time api() first awaits.
+    expect(paths()).toEqual(["/posts/1"]);
+    await sent;
+  });
+
   it("leaves public reads alone", async () => {
     const { api, paths } = await loadApi(token("first", nowSeconds(), LIFETIME));
     vi.setSystemTime(Date.now() + (LIFETIME + 60) * 1000);
