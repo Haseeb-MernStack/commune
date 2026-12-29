@@ -119,13 +119,23 @@ export class ApiError extends Error {
 
 export async function api<T>(
   path: string,
-  options: { method?: string; body?: unknown; keepalive?: boolean; signal?: AbortSignal } = {},
+  options: {
+    method?: string;
+    body?: unknown;
+    keepalive?: boolean;
+    signal?: AbortSignal;
+    /**
+     * Send no `Authorization` header. For public reads that are the same for everyone: Vercel's CDN
+     * never answers a request that carries one, so with it each call would run the API function.
+     */
+    anonymous?: boolean;
+  } = {},
   retry = true,
 ): Promise<T> {
   const isForm = options.body instanceof FormData;
   // Requests that need a login wait for the session restore that is already in flight, instead
   // of going out without a token, failing with 401 and being repeated.
-  if (boot && !accessToken && !path.startsWith("/auth/")) await boot;
+  if (boot && !accessToken && !options.anonymous && !path.startsWith("/auth/")) await boot;
 
   const send = () =>
     fetch(`${BASE}${path}`, {
@@ -139,7 +149,7 @@ export async function api<T>(
       headers: {
         // For FormData the browser sets the multipart Content-Type (with boundary) itself.
         ...(options.body && !isForm ? { "Content-Type": "application/json" } : {}),
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...(accessToken && !options.anonymous ? { Authorization: `Bearer ${accessToken}` } : {}),
       },
       body: options.body
         ? isForm
@@ -153,7 +163,7 @@ export async function api<T>(
   const earlyRes = early ? await early.catch(() => undefined) : undefined;
   const res = earlyRes?.ok ? earlyRes : await send();
 
-  if (res.status === 401 && retry && !path.startsWith("/auth/")) {
+  if (res.status === 401 && retry && !options.anonymous && !path.startsWith("/auth/")) {
     const wasSignedIn = accessToken !== null;
     if (await refresh()) return api<T>(path, options, false);
     // The session ended elsewhere (expired, revoked, signed out in another browser): sign out here
