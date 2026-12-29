@@ -87,7 +87,8 @@ export function createApp() {
         res.status(404).json({ error: "Not found", code: "NOT_FOUND" });
         return;
       }
-      res.set("Cache-Control", "public, max-age=2592000, immutable");
+      // `s-maxage` lets the CDN answer repeat requests without running the function.
+      res.set("Cache-Control", "public, max-age=2592000, s-maxage=2592000, immutable");
       res.redirect(
         302,
         cloudImageUrl(file, Number(req.query.s) || undefined, Number(req.query.w) || undefined),

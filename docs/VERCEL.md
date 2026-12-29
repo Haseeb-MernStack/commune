@@ -30,7 +30,7 @@ Every `/api` response starts as `Cache-Control: no-store` (the `noStore` middlew
 | `GET /api/public/posts` | `public, max-age=30, s-maxage=60, stale-while-revalidate=300` | `controllers/publicController.ts` |
 | `GET /api/public/posts/trending` | `public, max-age=60, s-maxage=60, stale-while-revalidate=300` | `controllers/publicController.ts` |
 | `GET /api/share/post/:id`, `GET /api/share/user/:username` | `public, max-age=300, s-maxage=600, stale-while-revalidate=3600` | `controllers/shareController.ts` |
-| `GET /uploads/:file` (cloud storage) | `public, max-age=2592000, immutable` on a redirect to the image host | `app.ts` |
+| `GET /uploads/:file` (cloud storage) | `public, max-age=2592000, s-maxage=2592000, immutable` on a redirect to the image host | `app.ts` |
 
 The public routes use `setPublicCache` (`apps/api/src/utils/publicCache.ts`), which also adds `Vary: Authorization` so a shared cache never answers a signed-in request with someone else's copy. Only use it on a route whose answer is the same for every viewer.
 
@@ -52,7 +52,7 @@ These run on a timer in an open tab. React Query pauses them while the tab is in
 | Open chat thread | `GET /api/messages/:id` | every 4 s, or every 60 s while the realtime socket is connected | `apps/web/src/hooks/useMessages.ts` (`useThread`) |
 | Conversation list | `GET /api/messages` | every 15 s, or 120 s with the socket | `useMessages.ts` (`useConversations`) |
 | Unread badges | `GET /api/me/counts` | every 30 s, or 180 s with the socket | `apps/web/src/hooks/useBadgeCounts.ts` (`useBadgeCounts`) |
-| News panel | `GET /api/news` | every 5 minutes. Guests' polls are mostly answered by the CDN; a signed-in tab sends an `Authorization` header (`api()` in `apps/web/src/lib/api.ts`), which Vercel never serves from its cache, so each of its polls invokes the API | `apps/web/src/hooks/useNews.ts` |
+| News panel | `GET /api/news` | every 5 minutes. Answered by the CDN for guests and signed-in tabs alike: `useNews` calls `api()` with `anonymous: true`, so no `Authorization` header is sent (Vercel never serves a request that has one from its cache) | `apps/web/src/hooks/useNews.ts` |
 | Admin errors tab | `GET /api/admin/errors` | every 60 s, admins only | `apps/web/src/hooks/useErrors.ts` |
 | Locked post after paying | `GET /api/posts/:id` | every 2 s until it unlocks | `apps/web/src/hooks/usePosts.ts` (`usePost`) |
 | Plan after paying | `GET /api/billing` | every 2 s for up to a minute | `apps/web/src/hooks/useBilling.ts` |
