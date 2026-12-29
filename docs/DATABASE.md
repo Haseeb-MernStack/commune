@@ -39,6 +39,7 @@ editing a model: see [Database migrations](MIGRATIONS.md).
 | QuotaLog | `models/QuotaLog.ts` | Quota use | 26 hours |
 | Report | `models/Report.ts` | Reports on posts | No TTL |
 | Subscription | `models/Subscription.ts` | Commune Plus subscriptions | No TTL |
+| WebhookEvent | `models/WebhookEvent.ts` | Payment events received | 90 days |
 
 ## Relations
 
@@ -138,6 +139,7 @@ rows itself.
 | PostView | `createdAt`, 90 days | 90 days after it was created |
 | QuotaLog | `createdAt`, `expireAfterSeconds: 26 hours` | 26 hours after it was created |
 | SecurityEvent | `createdAt`, 90 days | 90 days after it was created |
+| WebhookEvent | `createdAt`, 90 days | 90 days after it was received |
 
 Everything else has no TTL. Rows that belong to an account are removed when
 the account is deleted, and rows that belong to a post are removed when the
@@ -540,6 +542,23 @@ One Commune Plus subscription per user, mirrored from Lemon Squeezy webhooks.
 - **Growth:** One row per user.
 - **Retention:** No TTL. A subscription that is still billing blocks account
   deletion; the row is not removed by `deleteAccount`.
+
+## WebhookEvent
+
+One payment event received from Lemon Squeezy, so that an event delivered twice is applied once.
+
+- **Fields:** `eventHash` (unique: the SHA-256 of the raw body, because the provider sends no event
+  id); `kind` (`paid`, `refunded` or `subscription`); `subjectId` (the provider's order or
+  subscription id); `fullRefund` (default `false`); `status` (`processing`, `processed` or
+  `failed`); `claimedAt`; `createdAt`. No payload and no buyer details are stored.
+- **How it is used:** the row is written before the event is applied and marked `processed` after.
+  A `failed` event, or one left in `processing` for 20 seconds by a crash, can be taken again by
+  the provider's next retry. A payment whose order has a `fullRefund` row is not recorded.
+- **Indexes:** `eventHash`, unique; `{ subjectId, fullRefund }` to find the refund of an order;
+  `createdAt` with a 90 day TTL.
+- **Growth:** One row per payment event, gone after 90 days.
+- **Retention:** 90 days. This must stay longer than the 30 days after which an event is refused
+  as too old, or an old event could be replayed once its row is gone.
 
 ## Adding a new model
 

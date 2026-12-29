@@ -52,8 +52,8 @@ export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<
     renewsAt: event.renewsAt,
     endsAt: event.endsAt,
   };
-  try {
-    await Subscription.findOneAndUpdate(
+  const store = () =>
+    Subscription.findOneAndUpdate(
       replaceFilter(event, userObjectId),
       {
         $set: {
@@ -68,18 +68,45 @@ export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<
       },
       { upsert: true },
     );
+  try {
+    // A duplicate key means no row matched the filter, so the upsert tried to insert a second one
+    // (the unique indexes on `user` and `providerSubscriptionId` refused it). Either the stored row
+    // is newer, or another event inserted the first row at the same moment and may be older. Now
+    // that the row exists, a second try lets the filter decide.
+    await store().catch((err: unknown) => {
+      if (!isDuplicateKey(err)) throw err;
+      return store();
+    });
   } catch (err) {
-    // No row matched the filter, so the upsert tried to insert a second row (the unique indexes on
-    // `user` and `providerSubscriptionId` refused it): the stored row is newer. Nothing to apply.
-    if ((err as { code?: number }).code === 11000) {
+    if (isDuplicateKey(err)) {
       logger.info({ subscriptionId: event.subscriptionId }, "Ignored a stale subscription event");
       return;
     }
     throw err;
   }
   await User.updateOne({ _id: userObjectId }, { $set: { plusUntil: plusUntilFor(snapshot) } });
+
+  // A newer snapshot may have been stored and applied between the two writes above. Then the line
+  // above put the older date back, so apply the newest stored snapshot until nothing has changed.
+  let appliedAt = event.updatedAt;
+  for (;;) {
+    const latest = await Subscription.findOne({ user: userObjectId })
+      .select("status cancelled renewsAt endsAt providerUpdatedAt")
+      .lean();
+    if (!latest?.providerUpdatedAt || latest.providerUpdatedAt <= appliedAt) break;
+    const plusUntil = plusUntilFor({
+      status: latest.status,
+      cancelled: latest.cancelled,
+      renewsAt: latest.renewsAt ?? null,
+      endsAt: latest.endsAt ?? null,
+    });
+    await User.updateOne({ _id: userObjectId }, { $set: { plusUntil } });
+    appliedAt = latest.providerUpdatedAt;
+  }
   invalidateAccount(userObjectId);
 }
+
+const isDuplicateKey = (err: unknown) => (err as { code?: number }).code === 11000;
 
 const ENDED_STATUSES = ["cancelled", "expired"];
 

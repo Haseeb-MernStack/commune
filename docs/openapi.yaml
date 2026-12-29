@@ -3451,6 +3451,8 @@ paths:
 
         Events that change things: a paid order unlocks a post for the buyer and records the sale for the creator (`order_created`), a refund removes the purchase and the sale (`order_refunded`), and every `subscription_*` event updates the person's Commune Plus status. Every other event is accepted and ignored, and so are test-mode events when the server does not accept test payments. These answer 200, so that the provider does not keep trying again.
 
+        Events can arrive twice or in the wrong order. Each event is remembered for 90 days by a hash of its body, and one that was already applied is ignored (`ignored: duplicate`). A payment that arrives after the full refund of the same order is not recorded, and an older subscription event never replaces a newer one. If an event could not be applied, the answer is an error, and the provider's next try applies it. An event whose `updated_at` is more than 30 days old is refused.
+
         The request body can be up to 200 KB. Only the fields shown in the example are read.
 
         **Rate limit:** site-wide limit only, counted by the sender's IP address.
@@ -3477,6 +3479,7 @@ paths:
                     subtotal: 500
                     discount_total: 0
                     currency: USD
+                    updated_at: "2026-01-17T12:26:23.000000Z"
       responses:
         "200":
           description: The event was received, and either handled or deliberately ignored.
@@ -3487,7 +3490,7 @@ paths:
               example:
                 received: true
         "400":
-          description: The body is not valid JSON.
+          description: The body is not valid JSON, or the event is more than 30 days old (code `EVENT_TOO_OLD`).
           content:
             application/json:
               schema:
@@ -3502,6 +3505,14 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: Invalid signature
+        "409":
+          description: The same event is being applied right now by another delivery. The provider tries again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This event is being processed
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -5367,8 +5378,8 @@ components:
           const: true
         ignored:
           type: string
-          enum: [test_mode]
-          description: Present when the event was a test-mode event and the server does not accept those.
+          enum: [test_mode, duplicate]
+          description: "Present when the event was not applied: `test_mode` for a test-mode event on a server that does not accept those, `duplicate` for an event that was already applied."
     ResolveReportRequest:
       type: object
       required: [action]

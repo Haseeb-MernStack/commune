@@ -53,6 +53,13 @@ beforeEach(async () => {
   const { SecurityEvent } = await import("../models/SecurityEvent.js");
   vi.spyOn(SecurityEvent, "insertMany").mockResolvedValue([] as never);
 
+  // Payment webhooks are written down in MongoDB before they are applied; with no database, every
+  // event is new and no order was refunded. webhookEvents.test.ts uses a working in-memory version.
+  const { WebhookEvent } = await import("../models/WebhookEvent.js");
+  vi.spyOn(WebhookEvent, "findOneAndUpdate").mockResolvedValue(null as never);
+  vi.spyOn(WebhookEvent, "updateOne").mockResolvedValue({} as never);
+  vi.spyOn(WebhookEvent, "exists").mockResolvedValue(null as never);
+
   // Nobody has muted or blocked anyone, unless a test says otherwise.
   const { Block } = await import("../models/Block.js");
   const none = () => {
