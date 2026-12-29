@@ -11,7 +11,29 @@ const BASE = import.meta.env.PROD
 const ORIGIN = BASE.replace(/\/api\/?$/, "");
 
 let accessToken: string | null = null;
+/** When the access token expires, by this browser's clock (null = unknown). */
+let accessTokenExpiresAt: number | null = null;
 let refreshing: Promise<AuthResponse | null> | null = null;
+
+/** Renew the session this long before the access token expires, so no request gets a 401. */
+const REFRESH_MARGIN_MS = 30_000;
+
+/**
+ * How long an access token stays valid, in milliseconds, read from its `iat` and `exp` claims.
+ * The signature is not checked: the server does that. Null when the token cannot be read.
+ */
+export function tokenLifetimeMs(token: string): number | null {
+  try {
+    const payload = token.split(".")[1];
+    if (!payload) return null;
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+    const { iat, exp } = JSON.parse(json) as { iat?: unknown; exp?: unknown };
+    if (typeof iat !== "number" || typeof exp !== "number" || exp <= iat) return null;
+    return (exp - iat) * 1000;
+  } catch {
+    return null;
+  }
+}
 
 export function getAccessToken(): string | null {
   return accessToken;
@@ -19,6 +41,15 @@ export function getAccessToken(): string | null {
 
 export function setAccessToken(token: string | null) {
   accessToken = token;
+  // Counted from now with the token's own lifetime, not from `exp`, so a device clock that is
+  // off does not make every request refresh first (or never).
+  const lifetime = token ? tokenLifetimeMs(token) : null;
+  accessTokenExpiresAt = lifetime === null ? null : Date.now() + lifetime;
+}
+
+/** True when the access token expires within the margin, so it is renewed before a request. */
+function accessTokenExpiresSoon(): boolean {
+  return accessTokenExpiresAt !== null && Date.now() >= accessTokenExpiresAt - REFRESH_MARGIN_MS;
 }
 
 // ---- Session hint: lets the app skip, or start earlier, the "am I logged in?" round trip ----
@@ -70,7 +101,7 @@ async function refreshSession(): Promise<AuthResponse | null> {
       lastRefreshEndedSession = res.status === 401 || res.status === 403;
       if (!res.ok) return null;
       const data = (await res.json()) as AuthResponse;
-      accessToken = data.accessToken;
+      setAccessToken(data.accessToken);
       return data;
     })
     .catch(() => {
@@ -136,6 +167,12 @@ export async function api<T>(
   // Requests that need a login wait for the session restore that is already in flight, instead
   // of going out without a token, failing with 401 and being repeated.
   if (boot && !accessToken && !options.anonymous && !path.startsWith("/auth/")) await boot;
+  // A token that is about to expire is renewed first, instead of sending a request that comes
+  // back 401 and has to be repeated. Parallel requests share the same refresh. If it fails, the
+  // request still goes out and the 401 path below decides what happens.
+  if (accessToken && accessTokenExpiresSoon() && !options.anonymous && !path.startsWith("/auth/")) {
+    await refreshSession();
+  }
 
   const send = () =>
     fetch(`${BASE}${path}`, {
@@ -170,7 +207,7 @@ export async function api<T>(
     // too, so this tab does not keep showing the account's data. Only when the server said so: an
     // unreachable server (offline, a deploy) is not a reason to drop a session that may be valid.
     if (wasSignedIn && lastRefreshEndedSession) {
-      accessToken = null;
+      setAccessToken(null);
       sessionExpiredListeners.forEach((l) => l());
     }
   }
