@@ -19,7 +19,6 @@ import Icon from "./components/Icon";
 import { PageSkeleton } from "./components/Skeleton";
 import LowercaseUsername from "./components/LowercaseUsername";
 import { prefetchLikelyRoutes } from "./lib/prefetch";
-import ShortcutsDialog from "./components/ShortcutsDialog";
 import ScrollRestorer from "./components/ScrollRestorer";
 import ConfirmDialog from "./components/ConfirmDialog";
 import { handleShortcutKey } from "./lib/shortcuts";
@@ -33,6 +32,7 @@ const FollowListPage = lazy(() => import("./pages/FollowListPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
+const ShortcutsDialog = lazy(() => import("./components/ShortcutsDialog"));
 const VerifyEmailPage = lazy(() => import("./pages/VerifyEmailPage"));
 const SearchPage = lazy(() => import("./pages/SearchPage"));
 const CommunitiesPage = lazy(() => import("./pages/CommunitiesPage"));
@@ -412,7 +412,11 @@ export default function App() {
         {!wide && <RightRail />}
       </div>
       <BottomNav />
-      <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+      {shortcutsOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        </Suspense>
+      )}
     </>
   );
 }

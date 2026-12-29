@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import Avatar from "../components/Avatar";
@@ -9,7 +9,6 @@ import Icon from "../components/Icon";
 import PlusBadge from "../components/PlusBadge";
 import PostList from "../components/PostList";
 import PostMenu from "../components/PostMenu";
-import ProfileQrSheet from "../components/ProfileQrSheet";
 import { ProfileSkeleton } from "../components/Skeleton";
 import { useBanUser, useUnbanUser } from "../hooks/useModeration";
 import { useAvatarAllowance, useProfilePhoto } from "../hooks/useProfilePhoto";
@@ -23,6 +22,7 @@ import { BIO_MAX_LENGTH } from "@commune/shared";
 import { confirm } from "../lib/confirm";
 
 const JOINED: Intl.DateTimeFormatOptions = { month: "long", year: "numeric" };
+const ProfileQrSheet = lazy(() => import("../components/ProfileQrSheet"));
 
 export default function ProfilePage() {
   const { username = "" } = useParams();
@@ -341,7 +341,11 @@ export default function ProfilePage() {
           />
         }
       />
-      <ProfileQrSheet username={p.username} open={qrOpen} onClose={() => setQrOpen(false)} />
+      {qrOpen && (
+        <Suspense fallback={null}>
+          <ProfileQrSheet username={p.username} open={qrOpen} onClose={() => setQrOpen(false)} />
+        </Suspense>
+      )}
     </>
   );
 }

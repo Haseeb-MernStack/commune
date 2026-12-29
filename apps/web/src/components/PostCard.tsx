@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -28,7 +28,6 @@ import { copyLink, shareContent } from "../lib/share";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import PlusBadge from "./PlusBadge";
-import ImageViewer from "./ImageViewer";
 import PostImage from "./PostImage";
 import { formatCount, formatDateTime, formatExactCount } from "../lib/format";
 import { hueFor } from "../lib/hue";
@@ -37,6 +36,8 @@ import { previewText } from "../lib/preview";
 import { tap } from "../lib/haptics";
 import PostMenu, { type MenuItem } from "./PostMenu";
 import ReportForm from "./ReportForm";
+
+const ImageViewer = lazy(() => import("./ImageViewer"));
 
 function PostCard({
   post,
@@ -379,12 +380,14 @@ function PostCard({
             openLabel={`View the picture by @${post.author.username} full screen`}
           />
           {viewing && (
-            <ImageViewer
-              src={assetUrl(post.imageUrl) ?? ""}
-              alt={post.imageAlt || `Post by @${post.author.username}`}
-              caption={`@${post.author.username}`}
-              onClose={() => setViewing(false)}
-            />
+            <Suspense fallback={null}>
+              <ImageViewer
+                src={assetUrl(post.imageUrl) ?? ""}
+                alt={post.imageAlt || `Post by @${post.author.username}`}
+                caption={`@${post.author.username}`}
+                onClose={() => setViewing(false)}
+              />
+            </Suspense>
           )}
         </>
       )}
