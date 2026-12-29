@@ -1,6 +1,7 @@
 /**
  * A very short, per-instance memory of the fields the authorization middleware needs, so that
- * repeated writes from the same person do not each cost a database round trip.
+ * repeated writes from the same person do not each cost a database round trip. The username is
+ * kept with them for the text of push notifications.
  *
  * Trade-off (documented in docs/SECURITY.md): another server instance can keep an old copy for at most
  * ACCOUNT_CACHE_TTL_MS. A suspension, role change or subscription change made on one instance
@@ -8,6 +9,8 @@
  * copy immediately through invalidateAccount().
  */
 export type AccountSnapshot = {
+  /** Only deleting the account changes it. */
+  username: string;
   role: "user" | "admin";
   banned: boolean;
   emailVerified: boolean;
@@ -53,7 +56,7 @@ export function cacheAccount(userId: string, account: AccountSnapshot, now = Dat
   entries.set(userId, { account, expires: now + ttlMs });
 }
 
-/** Call after anything that changes banned, role, emailVerified or plusUntil. */
+/** Call after anything that changes username, banned, role, emailVerified or plusUntil. */
 export function invalidateAccount(userId: unknown): void {
   entries.delete(String(userId));
 }

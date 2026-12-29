@@ -350,10 +350,10 @@ async function changeLikeCount(id: string, delta: 1 | -1): Promise<PopulatedPost
 }
 
 /** Saves a new like and returns the post as it is afterwards. */
-async function addLike(id: string, userId: string): Promise<PopulatedPost> {
+async function addLike(id: string, userId: string, username: string): Promise<PopulatedPost> {
   const target = await Post.findById(id).select("author").lean();
   if (!target) throw notFound("Post not found");
-  await assertNotBlockedBy(userId, target.author);
+  const { muted } = await assertNotBlockedBy(userId, target.author);
   try {
     await Like.create({ post: id, user: userId });
   } catch (err) {
@@ -367,7 +367,14 @@ async function addLike(id: string, userId: string): Promise<PopulatedPost> {
   runInBackground(
     () =>
       runOutsideBudget(() =>
-        notify({ user: target.author, actor: userId, type: "like", post: id }),
+        notify({
+          user: target.author,
+          actor: userId,
+          actorName: username,
+          muted,
+          type: "like",
+          post: id,
+        }),
       ),
     "like notification",
   );
@@ -381,7 +388,9 @@ async function addLike(id: string, userId: string): Promise<PopulatedPost> {
 export async function toggleLike(req: Request, res: Response) {
   const id = param(req, "id");
   const removed = await Like.findOneAndDelete({ post: id, user: req.userId });
-  const post = removed ? await changeLikeCount(id, -1) : await addLike(id, req.userId!);
+  const post = removed
+    ? await changeLikeCount(id, -1)
+    : await addLike(id, req.userId!, req.account!.username);
   const liked = new Set(removed ? [] : [post._id.toString()]);
   res.json(await withViewer(req.userId!, post, liked));
 }
@@ -504,11 +513,18 @@ export async function addComment(req: Request, res: Response) {
   const id = param(req, "id");
   const target = await Post.findById(id).select("author").lean();
   if (!target) throw notFound("Post not found");
-  await assertNotBlockedBy(req.userId!, target.author);
+  const { muted } = await assertNotBlockedBy(req.userId!, target.author);
 
   const created = await Comment.create({ post: id, author: req.userId, content: req.body.content });
   await Post.updateOne({ _id: id }, { $inc: { commentCount: 1 } });
-  await notify({ user: target.author, actor: req.userId!, type: "comment", post: id });
+  await notify({
+    user: target.author,
+    actor: req.userId!,
+    actorName: req.account!.username,
+    muted,
+    type: "comment",
+    post: id,
+  });
 
   const comment = (await Comment.findById(created._id)
     .populate("author", AUTHOR_FIELDS)

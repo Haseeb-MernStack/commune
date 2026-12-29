@@ -130,7 +130,7 @@ export async function toggleFollow(req: Request, res: Response) {
   const user = await findByUsername(req.params.username);
   if (user._id.toString() === req.userId) throw badRequest("You can't follow yourself");
 
-  await assertNotBlockedBy(req.userId!, user._id);
+  const { muted } = await assertNotBlockedBy(req.userId!, user._id);
 
   const removed = await Follow.findOneAndDelete({ follower: req.userId, following: user._id });
   let delta = 0;
@@ -140,7 +140,13 @@ export async function toggleFollow(req: Request, res: Response) {
     try {
       await Follow.create({ follower: req.userId, following: user._id });
       delta = 1;
-      await notify({ user: user._id, actor: req.userId!, type: "follow" });
+      await notify({
+        user: user._id,
+        actor: req.userId!,
+        actorName: req.account!.username,
+        muted,
+        type: "follow",
+      });
     } catch (err) {
       // A concurrent request already created the follow; treat as success.
       if ((err as { code?: number }).code !== 11000) throw err;

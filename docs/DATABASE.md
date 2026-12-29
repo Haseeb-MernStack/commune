@@ -264,9 +264,9 @@ A block or a mute of one person by another.
 
 - **Fields:** `blocker`; `blocked`; `kind` (one of `BLOCK_KINDS`);
   `createdAt` only (no `updatedAt`).
-- **Indexes:** `{ blocker, blocked }`, unique: one row per pair;
-  `{ blocked, kind }`: answers "Did this person block me?" when following,
-  liking, commenting or messaging.
+- **Indexes:** `{ blocker, blocked }`, unique: one row per pair; answers "Did
+  this person block or mute me?" when following, liking or commenting;
+  `{ blocked, kind }`: answers "Did this person block me?" when messaging.
 - **Growth:** One row per blocker/blocked pair.
 - **Retention:** No TTL; removed with the account, in both directions.
 

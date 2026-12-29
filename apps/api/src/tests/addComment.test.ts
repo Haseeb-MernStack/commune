@@ -34,8 +34,8 @@ function mockHappyPath() {
       author: new mongoose.Types.ObjectId(POST_AUTHOR),
     }),
   );
-  // Nobody has blocked anybody: covers both assertNotBlockedBy and notify's own check.
-  vi.spyOn(Block, "exists").mockResolvedValue(null as never);
+  // Nobody has muted or blocked anybody.
+  vi.spyOn(Block, "findOne").mockReturnValue(chain(null));
   vi.spyOn(Block, "find").mockReturnValue(chain([]));
   vi.spyOn(Notification, "create").mockResolvedValue({} as never);
   const increment = vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);

@@ -13,7 +13,13 @@ import {
 } from "../services/accountCache.js";
 import { banUser, unbanUser } from "../services/moderationService.js";
 
-const active = { role: "user", banned: false, emailVerified: true, plusUntil: null } as const;
+const active = {
+  username: "sam",
+  role: "user",
+  banned: false,
+  emailVerified: true,
+  plusUntil: null,
+} as const;
 
 function lookups(user: Record<string, unknown> | null) {
   return vi.spyOn(User, "findById").mockImplementation((() => ({
