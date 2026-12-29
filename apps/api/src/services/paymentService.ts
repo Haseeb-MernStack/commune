@@ -163,6 +163,8 @@ export type WebhookEvent =
       userId: string;
       amountCents: number;
       currency: string;
+      /** The order's own "updated_at", if sent. */
+      updatedAt?: Date;
     }
   | {
       kind: "refunded";
@@ -174,6 +176,8 @@ export type WebhookEvent =
       refundedCents: number | null;
       /** The order total in cents of the order currency (if sent). */
       totalCents: number | null;
+      /** The order's own "updated_at", if sent. */
+      updatedAt?: Date;
     }
   | {
       kind: "subscription";
@@ -218,6 +222,12 @@ interface OrderPayload {
   };
 }
 
+/** A date from the payload, or undefined when it is missing or not a date. */
+function parseDate(value: string | null | undefined): Date | undefined {
+  const date = value ? new Date(value) : undefined;
+  return date && !Number.isNaN(date.getTime()) ? date : undefined;
+}
+
 /** Reads the parts of a Lemon Squeezy order webhook we care about. */
 export function parseWebhook(payload: unknown): WebhookEvent {
   const p = payload as OrderPayload;
@@ -230,8 +240,8 @@ export function parseWebhook(payload: unknown): WebhookEvent {
   // renewal, cancellation, expiry and recovery. (Payment events carry invoices: ignored.)
   if (event?.startsWith("subscription_") && p.data?.type === "subscriptions") {
     const a = p.data.attributes;
-    const updatedAt = a?.updated_at ? new Date(a.updated_at) : null;
-    if (!a?.status || !updatedAt || Number.isNaN(updatedAt.getTime())) return { kind: "ignored" };
+    const updatedAt = parseDate(a?.updated_at);
+    if (!a?.status || !updatedAt) return { kind: "ignored" };
     const date = (v: string | null | undefined) => (v ? new Date(v) : null);
     return {
       kind: "subscription",
@@ -261,7 +271,15 @@ export function parseWebhook(payload: unknown): WebhookEvent {
       a?.status !== "refunded" &&
       (a?.status === "partial_refund" ||
         (refundedCents != null && totalCents != null && refundedCents < totalCents));
-    return { kind: "refunded", testMode, orderId, full: !partial, refundedCents, totalCents };
+    return {
+      kind: "refunded",
+      testMode,
+      orderId,
+      full: !partial,
+      refundedCents,
+      totalCents,
+      updatedAt: parseDate(a?.updated_at),
+    };
   }
 
   const a = p.data?.attributes;
@@ -279,6 +297,7 @@ export function parseWebhook(payload: unknown): WebhookEvent {
       userId,
       amountCents,
       currency: (a.currency ?? "USD").toUpperCase(),
+      updatedAt: parseDate(a.updated_at),
     };
   }
   return { kind: "ignored" };

@@ -19,7 +19,7 @@ Emails, uploads and checkouts are limited per address, per account and for the w
 | Input | Zod validation on every body and query; objects such as `{"$ne": ""}` are rejected, so NoSQL operator injection is not possible through validated routes; 32 KB JSON limit (see [Request size limits](#request-size-limits)) |
 | Output | React escapes all text; no raw HTML is rendered; uploaded image URLs must match a strict pattern; external links use `rel="noopener noreferrer"` |
 | Uploads | Random file names, server-checked image type, size limits, signed direct upload tickets, deletion only when unreferenced |
-| Payments | Webhook signature verified over the raw body; amounts and ownership come from the database, not the client |
+| Payments | Webhook signature verified over the raw body, events older than 30 days refused, each event applied once; amounts and ownership come from the database, not the client |
 | Responses | `Cache-Control: no-store` on API answers, Helmet headers, no `X-Powered-By`, generic 500 errors (details only in server logs) |
 | Logging | Request logs contain only method, path (no query string) and status. Headers, cookies, tokens and client IPs are never written; a redaction list covers hand-written logs |
 | Browser console | Production builds strip every `console.*` call and `debugger` statement; source maps are off |
