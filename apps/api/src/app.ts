@@ -68,9 +68,9 @@ export function createApp() {
     }),
   );
   // X-Request-Id is exposed so the web app can show it as a reference code on error screens.
-  // The preflight answer is cached for 10 minutes (Chromium's cap), so a cross-origin client
-  // does not send an OPTIONS request before every call. Preflights are answered here, before
-  // the rate limiters and the routes, so they never reach the database.
+  // Browsers may reuse a preflight answer for 10 minutes, so repeated cross-origin calls to the
+  // same URL do not each send an OPTIONS request first. Preflights are answered here, before the
+  // rate limiters and the routes, so they never reach the database.
   app.use(
     cors({
       origin: env.CLIENT_ORIGIN,
