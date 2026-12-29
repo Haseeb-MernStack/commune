@@ -3451,9 +3451,9 @@ paths:
 
         Events that change things: a paid order unlocks a post for the buyer and records the sale for the creator (`order_created`), a refund removes the purchase and the sale (`order_refunded`), and every `subscription_*` event updates the person's Commune Plus status. Every other event is accepted and ignored, and so are test-mode events when the server does not accept test payments. These answer 200, so that the provider does not keep trying again.
 
-        Events can arrive twice or in the wrong order. Each event is remembered for 90 days by a hash of its body, and one that was already applied is ignored (`ignored: duplicate`). A payment that arrives after the full refund of the same order is not recorded, and an older subscription event never replaces a newer one. If an event could not be applied, the answer is an error, and the provider's next try applies it. An event whose `updated_at` is more than 30 days old is refused.
+        Events can arrive twice or in the wrong order. Each event is remembered for 90 days by a hash of its body, and one that was already applied is ignored (`ignored: duplicate`). A payment that arrives after the full refund of the same order is not recorded, and an older subscription event never replaces a newer one. If an event could not be applied, the answer is an error, and the provider's next try applies it. A subscription event that matches no account is not applied either (`ignored: unknown_account`): it answers 200, and can be sent again once the account is corrected. An event whose `updated_at` is more than 30 days old is refused.
 
-        The request body can be up to 200 KB. Only the fields shown in the example are read.
+        The request body can be up to 200 KB. Only the fields shown in the example are read. To try the example, set `updated_at` to a recent time first, then sign the body.
 
         **Rate limit:** site-wide limit only, counted by the sender's IP address.
       security:
@@ -5378,8 +5378,8 @@ components:
           const: true
         ignored:
           type: string
-          enum: [test_mode, duplicate]
-          description: "Present when the event was not applied: `test_mode` for a test-mode event on a server that does not accept those, `duplicate` for an event that was already applied."
+          enum: [test_mode, duplicate, unknown_account]
+          description: "Present when the event was not applied: `test_mode` for a test-mode event on a server that does not accept those, `duplicate` for an event that was already handled, `unknown_account` for a subscription that matches no account."
     ResolveReportRequest:
       type: object
       required: [action]

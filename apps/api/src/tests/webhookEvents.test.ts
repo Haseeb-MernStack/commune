@@ -13,12 +13,14 @@ vi.hoisted(() => {
 });
 
 import { createApp } from "../app.js";
+import { env } from "../config/env.js";
 import { Post } from "../models/Post.js";
 import { Purchase } from "../models/Purchase.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
 import { WEBHOOK_EVENT_RETENTION_DAYS, WebhookEvent } from "../models/WebhookEvent.js";
 import { CLAIM_TIMEOUT_MS, WEBHOOK_MAX_AGE_MS } from "../services/webhookEventService.js";
+import { RENEWAL_GRACE_MS } from "../utils/plan.js";
 
 const app = createApp();
 const BUYER = new mongoose.Types.ObjectId().toString();
@@ -129,6 +131,39 @@ function fakePurchases() {
   return { orders, create, remove };
 }
 
+type Condition = Record<string, unknown>;
+
+/** Evaluates the few query operators that the subscription upsert uses. */
+function matches(row: Condition, filter: Condition): boolean {
+  return Object.entries(filter).every(([key, expected]) => {
+    if (key === "$or") return (expected as Condition[]).some((option) => matches(row, option));
+    const actual = row[key];
+    if (expected instanceof mongoose.Types.ObjectId) return expected.equals(actual as string);
+    if (expected === null || typeof expected !== "object") return actual === expected;
+    const operators = expected as { $ne?: unknown; $in?: unknown[]; $not?: { $gt: Date } };
+    if ("$ne" in operators) return actual !== operators.$ne;
+    if (operators.$in) return operators.$in.includes(actual);
+    if (operators.$not) return !((actual as Date) > operators.$not.$gt);
+    throw new Error(`Unexpected condition on ${key}`);
+  });
+}
+
+/** An in-memory subscriptions collection holding one user's row, with its unique index on `user`. */
+function fakeSubscription() {
+  const stored: { row: Condition | null } = { row: null };
+  vi.spyOn(Subscription, "findOne").mockImplementation(((filter: Condition) =>
+    chain(stored.row && matches(stored.row, filter) ? { ...stored.row } : null)) as never);
+  vi.spyOn(Subscription, "findOneAndUpdate").mockImplementation(((
+    filter: Condition,
+    update: { $set: Condition },
+  ) => {
+    if (stored.row && !matches(stored.row, filter)) return Promise.reject(duplicateKey());
+    stored.row = { ...stored.row, ...update.$set };
+    return Promise.resolve({});
+  }) as never);
+  return stored;
+}
+
 let ledger: EventRow[];
 let purchases: ReturnType<typeof fakePurchases>;
 
@@ -157,7 +192,10 @@ describe("an event delivered twice", () => {
     const event = order();
     await send(event);
     await send(refund());
-    expect((await send(event)).status).toBe(200);
+    expect((await send(event)).body.ignored).toBe("duplicate");
+    // The same order in a body that differs, so the ledger does not know it.
+    const changed = await send(order("order_created", { updated_at: ago(30_000) }));
+    expect(changed.body).toEqual({ received: true });
     expect(purchases.orders.size).toBe(0);
   });
 
@@ -214,15 +252,7 @@ describe("events in the wrong order", () => {
   });
 
   it("keeps the newer Plus date when an older subscription event finishes last", async () => {
-    let row: Record<string, unknown> | null = null;
-    vi.spyOn(Subscription, "findOne").mockImplementation((() => chain(row)) as never);
-    vi.spyOn(Subscription, "findOneAndUpdate").mockImplementation(((
-      _filter: unknown,
-      update: { $set: Record<string, unknown> },
-    ) => {
-      row = update.$set;
-      return Promise.resolve({});
-    }) as never);
+    const stored = fakeSubscription();
     let plusUntil: Date | undefined;
     const save = (update: { $set: { plusUntil: Date } }) => {
       plusUntil = update.$set.plusUntil;
@@ -248,6 +278,52 @@ describe("events in the wrong order", () => {
     });
     expect((await send(older)).status).toBe(200);
     expect(plusUntil).toEqual(new Date("2030-01-01T00:00:00.000Z"));
+    expect(stored.row?.endsAt).toEqual(new Date("2030-01-01T00:00:00.000Z"));
+  });
+
+  it("does not let an older event replace the stored subscription", async () => {
+    const stored = fakeSubscription();
+    vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    await send(subscription({ renews_at: "2031-01-01T00:00:00.000Z", updated_at: ago(1000) }));
+    // As if the older event had looked for a stored row just before the newer one was written.
+    vi.spyOn(Subscription, "findOne").mockReturnValueOnce(chain(null) as never);
+    const older = subscription({
+      renews_at: "2030-01-01T00:00:00.000Z",
+      updated_at: ago(60_000),
+    });
+    expect((await send(older)).status).toBe(200);
+    expect(stored.row?.renewsAt).toEqual(new Date("2031-01-01T00:00:00.000Z"));
+  });
+
+  it("keeps the date of a new subscription that replaced an ended one with a later timestamp", async () => {
+    const stored = fakeSubscription();
+    const ended = subscription({
+      status: "expired",
+      ends_at: "2026-01-01T00:00:00.000Z",
+      updated_at: ago(1000),
+    });
+    const replacement = subscription({
+      renews_at: "2031-01-01T00:00:00.000Z",
+      updated_at: ago(60_000),
+    });
+    replacement.data.id = "sub_78";
+    let plusUntil: Date | null | undefined;
+    const save = (update: { $set: { plusUntil: Date | null } }) => {
+      plusUntil = update.$set.plusUntil;
+      return Promise.resolve({});
+    };
+    vi.spyOn(User, "updateOne")
+      .mockImplementationOnce((async (_filter: unknown, update: never) => {
+        // The new subscription is stored and applied before the ended one writes its date.
+        expect((await send(replacement)).status).toBe(200);
+        return save(update);
+      }) as never)
+      .mockImplementation(((_filter: unknown, update: never) => save(update)) as never);
+
+    expect((await send(ended)).status).toBe(200);
+    expect(stored.row?.providerSubscriptionId).toBe("sub_78");
+    const renewsAt = new Date("2031-01-01T00:00:00.000Z").getTime();
+    expect(plusUntil).toEqual(new Date(renewsAt + RENEWAL_GRACE_MS));
   });
 
   it("applies a newer subscription event that lost the race to insert the first row", async () => {
@@ -289,7 +365,42 @@ describe("a failure in the middle", () => {
   });
 });
 
+describe("a subscription event that matches no account", () => {
+  it("can be sent again once the account can be found", async () => {
+    fakeSubscription();
+    const user = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    const findUser = vi.spyOn(User, "findOne").mockReturnValue(chain(null) as never);
+    const event = {
+      ...subscription({
+        user_email: "buyer@example.com",
+        renews_at: "2031-01-01T00:00:00.000Z",
+        updated_at: ago(1000),
+      }),
+      meta: { event_name: "subscription_updated" },
+    };
+    const first = await send(event);
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({ received: true, ignored: "unknown_account" });
+    expect(user).not.toHaveBeenCalled();
+
+    findUser.mockReturnValue(chain({ _id: new mongoose.Types.ObjectId(BUYER) }) as never);
+    expect((await send(event)).body).toEqual({ received: true });
+    expect(user).toHaveBeenCalled();
+    expect((await send(event)).body.ignored).toBe("duplicate");
+  });
+});
+
 describe("checks before any work", () => {
+  it("still answers 200 to an old test-mode event, so that it is not sent again", async () => {
+    env.LEMONSQUEEZY_ACCEPT_TEST_MODE = false;
+    const event = order("order_created", { updated_at: ago(WEBHOOK_MAX_AGE_MS + DAY_MS) });
+    const res = await send({ ...event, meta: { ...event.meta, test_mode: true } });
+    env.LEMONSQUEEZY_ACCEPT_TEST_MODE = true;
+    expect(res.status).toBe(200);
+    expect(res.body.ignored).toBe("test_mode");
+    expect(ledger).toHaveLength(0);
+  });
+
   it("writes nothing for a wrong signature", async () => {
     expect((await send(order(), "deadbeef")).status).toBe(401);
     expect(ledger).toHaveLength(0);
