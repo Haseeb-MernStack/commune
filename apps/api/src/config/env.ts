@@ -5,6 +5,9 @@ import { z } from "zod";
 // Load the repo-root .env during local development; real env vars win in production.
 dotenv.config({ path: path.resolve(process.cwd(), "../../.env") });
 
+/** Default for EMAIL_DAILY_LIMIT; docs/LIMITS.md lists this value. */
+export const EMAIL_DAILY_LIMIT_DEFAULT = 100;
+
 export const logSampleRateSchema = z.preprocess(
   (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
   z.coerce.number().min(0).max(1).default(0.1),
@@ -38,7 +41,7 @@ const schema = z.object({
   RESEND_API_KEY: z.string().optional(),
   // Most emails the whole site may send in 24 hours. Resend's free plan allows 100 a day, so
   // raise this only when your plan does. When it is reached, new emails wait until tomorrow.
-  EMAIL_DAILY_LIMIT: z.coerce.number().int().min(1).default(100),
+  EMAIL_DAILY_LIMIT: z.coerce.number().int().min(1).default(EMAIL_DAILY_LIMIT_DEFAULT),
   EMAIL_FROM: z
     .string()
     .default("")
