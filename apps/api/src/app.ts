@@ -68,7 +68,17 @@ export function createApp() {
     }),
   );
   // X-Request-Id is exposed so the web app can show it as a reference code on error screens.
-  app.use(cors({ origin: env.CLIENT_ORIGIN, credentials: true, exposedHeaders: ["X-Request-Id"] }));
+  // Browsers may reuse a preflight answer for 10 minutes, so repeated cross-origin calls to the
+  // same URL do not each send an OPTIONS request first. Preflights are answered here, before the
+  // rate limiters and the routes, so they never reach the database.
+  app.use(
+    cors({
+      origin: env.CLIENT_ORIGIN,
+      credentials: true,
+      exposedHeaders: ["X-Request-Id"],
+      maxAge: 600,
+    }),
+  );
   // API responses are data, not pages: keep them out of search indexes.
   app.use("/api", (_req, res, next) => {
     res.set("X-Robots-Tag", "noindex, nofollow");
