@@ -134,6 +134,15 @@ function Thread({ id }: { id: string }) {
       setOlder((o) => o.filter((m) => !gone.has(m.id)));
     }
   }, [deletedIds]);
+  const resyncs = useRealtime((s) => s.resyncs);
+  useEffect(() => {
+    if (!resyncs) return;
+    // Missed deletions cannot be replayed, so drop loaded older pages and
+    // let pagination refetch them from the server.
+    setOlder([]);
+    setOlderCursor(undefined);
+    setOlderError(null);
+  }, [resyncs]);
 
   // A different conversation: forget the older pages of the previous one.
   useEffect(() => {
@@ -261,7 +270,11 @@ function Thread({ id }: { id: string }) {
                     onError: () => {
                       setOlder((o) => {
                         const seen = new Set(o.map((m) => m.id));
-                        return [...previousOlder.filter((m) => !seen.has(m.id)), ...o];
+                        const gone = new Set(deletedRef.current);
+                        return [
+                          ...previousOlder.filter((m) => !seen.has(m.id) && !gone.has(m.id)),
+                          ...o,
+                        ];
                       });
                       setOlderCursor(previousCursor);
                       showToast({ title: "Could not clear chat", body: "Please try again." });

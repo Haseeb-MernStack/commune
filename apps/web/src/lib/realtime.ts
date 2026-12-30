@@ -39,6 +39,8 @@ interface State {
   reconnecting: boolean;
   /** conversation id -> message ids deleted live, kept so older pages cannot bring them back */
   deletedIds: Record<string, string[]>;
+  /** Bumps when the connection recovers without replaying missed packets. */
+  resyncs: number;
   /** conversation id -> the other person is typing */
   typing: Record<string, boolean>;
   /** user id -> online (only known for people in conversations that are open) */
@@ -48,6 +50,7 @@ let state: State = {
   connected: false,
   reconnecting: false,
   deletedIds: {},
+  resyncs: 0,
   typing: {},
   presence: {},
 };
@@ -69,6 +72,7 @@ export function useRealtime<T>(select: (s: State) => T): T {
 }
 /** For code that is not a component (for example a query's refetch interval). */
 export const isRealtimeConnected = () => state.connected;
+export const deletedMessageIds = (conversationId: string) => state.deletedIds[conversationId] ?? [];
 
 // ---- Connection ----
 export interface RealtimeHandlers {
@@ -178,6 +182,7 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
     for (const id of wanted) joinNow(id);
     sendVisibility();
     if (hasConnectedBefore) {
+      setState({ resyncs: state.resyncs + 1 });
       handlers.onResync();
     }
     hasConnectedBefore = true;
@@ -242,7 +247,14 @@ export function stopRealtime(): void {
   wanted.clear();
   typingTimers.forEach((t) => window.clearTimeout(t));
   typingTimers.clear();
-  state = { connected: false, reconnecting: false, deletedIds: {}, typing: {}, presence: {} };
+  state = {
+    connected: false,
+    reconnecting: false,
+    deletedIds: {},
+    resyncs: 0,
+    typing: {},
+    presence: {},
+  };
   listeners.forEach((l) => l());
 }
 

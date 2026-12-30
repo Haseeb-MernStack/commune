@@ -5,6 +5,7 @@ import { createPollingBackoff } from "../lib/pollingBackoff";
 import { queryKeys, queryPolicy } from "../lib/queryKeys";
 import { useAuth } from "../store/auth";
 import { resetBadgeCountsBackoff, useBadgeCounts } from "./useBadgeCounts";
+import { deletedMessageIds } from "../lib/realtime";
 
 export type ThreadPage = MessagePage & { conversation?: ConversationDTO };
 
@@ -260,7 +261,10 @@ export function useClearChat(id: string) {
         old
           ? {
               ...old,
-              items: mergeMessages(old.items, previous.items),
+              items: mergeMessages(
+                old.items,
+                previous.items.filter((m) => !deletedMessageIds(id).includes(m.id)),
+              ),
               nextCursor: previous.nextCursor,
               conversation:
                 old.conversation && previous.conversation

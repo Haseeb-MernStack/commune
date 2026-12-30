@@ -248,7 +248,12 @@ export async function getMessages(req: Request, res: Response) {
   const me = req.userId!;
   const { convo, otherId } = await loadConversation(req.params.id, me);
   // Retry leftover cleanup if an earlier clear could not finish it.
-  await cleanupClearedMessages(convo, me, otherId);
+  // A failure here must not fail the read; the next open retries again.
+  try {
+    await cleanupClearedMessages(convo, me, otherId);
+  } catch (err) {
+    console.error("leftover message cleanup failed", err);
+  }
   const { cursor, after, limit } = res.locals.query as {
     cursor?: string;
     after?: string;
@@ -428,7 +433,7 @@ export async function deleteMessage(req: Request, res: Response) {
   }
   await invalidateUnread("messages", otherId);
   await enqueueConversationEmit(str(convo._id), () =>
-    emitToUsers([otherId], "message:deleted", {
+    emitToUsers([me, otherId], "message:deleted", {
       conversationId: str(convo._id),
       messageId,
     }),
