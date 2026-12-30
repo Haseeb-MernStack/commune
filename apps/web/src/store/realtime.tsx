@@ -20,6 +20,11 @@ export function appendUnique(page: ThreadPage, message: MessageDTO): ThreadPage 
   return { ...page, items: [...page.items, message] };
 }
 
+/** Removes a deleted message from a loaded conversation. */
+export function removeMessage(page: ThreadPage, messageId: string): ThreadPage {
+  return { ...page, items: page.items.filter((m) => m.id !== messageId) };
+}
+
 /**
  * Connects the live service while someone is signed in and keeps the data on screen up to date:
  * new messages appear instantly, "seen" ticks over, badges refresh, notifications arrive.
@@ -88,6 +93,13 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
             : old,
         );
         void qc.invalidateQueries({ queryKey: ["conversations"] });
+      },
+      onDeleted: ({ conversationId, messageId }) => {
+        qc.setQueryData<ThreadPage>(["thread", conversationId], (old) =>
+          old ? removeMessage(old, messageId) : old,
+        );
+        void qc.invalidateQueries({ queryKey: ["conversations"] });
+        void qc.invalidateQueries({ queryKey: ["badge-counts"] });
       },
       onNotification: () => {
         if (

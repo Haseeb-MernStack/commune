@@ -51,6 +51,7 @@ interface LeanConversation {
   lastMessageSender?: unknown;
   lastMessageAt: Date;
   unread?: Record<string, number> | null;
+  clearedAt?: Record<string, Date | string> | null;
 }
 interface LeanMessage {
   _id: unknown;
@@ -62,6 +63,13 @@ interface LeanMessage {
 
 const str = (v: unknown) => String(v);
 const pairKey = (a: string, b: string) => [a, b].sort().join(":");
+
+function clearedAtFor(c: LeanConversation, userId: string): Date | null {
+  const value = c.clearedAt?.[userId];
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
 
 function toMessageDTO(m: LeanMessage): MessageDTO {
   return {
@@ -77,6 +85,8 @@ function toConversationDTO(c: LeanConversation, me: string, other: LeanUser): Co
   const counts = c.unread && typeof c.unread === "object" ? c.unread : {};
   const unread = Number(counts[me] ?? 0);
   const otherUnread = Number(counts[str(other._id)] ?? 0);
+  const clearedAt = clearedAtFor(c, me);
+  const showPreview = Boolean(c.lastMessageText) && (!clearedAt || c.lastMessageAt > clearedAt);
   return {
     id: str(c._id),
     other: {
@@ -86,13 +96,14 @@ function toConversationDTO(c: LeanConversation, me: string, other: LeanUser): Co
       avatarUrl: other.avatarUrl ?? null,
       plus: isPlusActive(other.plusUntil),
     },
-    lastMessage: c.lastMessageText
-      ? {
-          text: c.lastMessageText,
-          senderId: str(c.lastMessageSender),
-          createdAt: c.lastMessageAt.toISOString(),
-        }
-      : null,
+    lastMessage:
+      showPreview && c.lastMessageText
+        ? {
+            text: c.lastMessageText,
+            senderId: str(c.lastMessageSender),
+            createdAt: c.lastMessageAt.toISOString(),
+          }
+        : null,
     lastMessageAt: c.lastMessageAt.toISOString(),
     unread,
     seenByOther:
@@ -155,6 +166,24 @@ async function saveMessage(convoId: string, me: string, otherId: string, text: s
   );
   runInBackground(() => notifyByPush(convoId, me, otherId, text), "message push");
   return dto;
+}
+
+async function refreshConversationPreview(convoId: string) {
+  const latest = (await Message.findOne({ conversation: convoId })
+    .sort({ _id: -1 })
+    .lean()) as unknown as LeanMessage | null;
+  await Conversation.updateOne(
+    { _id: convoId },
+    {
+      $set: latest
+        ? {
+            lastMessageText: latest.text.slice(0, PREVIEW_LENGTH),
+            lastMessageSender: latest.sender,
+            lastMessageAt: latest.createdAt,
+          }
+        : { lastMessageText: "", lastMessageSender: null },
+    },
+  );
 }
 
 /** Filters conversations to those whose other participant exists, is not banned, and is not blocked by `me`. */
@@ -221,7 +250,11 @@ export async function getMessages(req: Request, res: Response) {
     limit?: number;
   };
 
-  const conversationFilter = { conversation: str(convo._id) };
+  const clearedAt = clearedAtFor(convo, me);
+  const conversationFilter = {
+    conversation: str(convo._id),
+    ...(clearedAt ? { createdAt: { $gt: clearedAt } } : {}),
+  };
 
   // Catch-up mode: return messages newer than `after` (oldest first, capped at 100) plus conversation metadata.
   if (after) {
@@ -259,7 +292,10 @@ export async function getMessages(req: Request, res: Response) {
         _id: { $lt: new mongoose.Types.ObjectId(idCursor) },
       }).sort({ _id: -1 })
     : before
-      ? Message.find({ ...conversationFilter, createdAt: { $lt: before } }).sort({ createdAt: -1 })
+      ? Message.find({
+          ...conversationFilter,
+          createdAt: { $lt: before, ...(clearedAt ? { $gt: clearedAt } : {}) },
+        }).sort({ createdAt: -1 })
       : Message.find(conversationFilter).sort({ _id: -1 });
 
   // The page of messages and the other person's profile do not depend on each other.
@@ -343,5 +379,71 @@ export async function markRead(req: Request, res: Response) {
       "realtime message:read",
     );
   }
+  res.status(204).end();
+}
+
+/** DELETE /messages/:id/:messageId: delete your own message for everyone. */
+export async function deleteMessage(req: Request, res: Response) {
+  const me = req.userId!;
+  const { convo, otherId } = await loadConversation(req.params.id, me);
+  const messageId = req.params.messageId;
+  if (!messageId || !mongoose.isValidObjectId(messageId)) throw notFound("Message not found");
+
+  const message = (await Message.findOne({
+    _id: messageId,
+    conversation: str(convo._id),
+    sender: me,
+  }).lean()) as unknown as LeanMessage | null;
+  // Same answer for missing and not yours, so ids can't be probed.
+  if (!message) throw notFound("Message not found");
+
+  const latest = (await Message.findOne({ conversation: str(convo._id) })
+    .sort({ _id: -1 })
+    .select("_id")
+    .lean()) as { _id: unknown } | null;
+  const wasLatest = Boolean(latest) && str(latest!._id) === messageId;
+
+  await Message.deleteOne({ _id: message._id });
+  await refreshConversationPreview(str(convo._id));
+
+  const otherUnread = Number(convo.unread?.[otherId] ?? 0);
+  if (wasLatest && otherUnread > 0) {
+    await Conversation.updateOne(
+      { _id: str(convo._id) },
+      { $set: { [`unread.${otherId}`]: otherUnread - 1 } },
+    );
+  }
+  await invalidateUnread("messages", otherId);
+  await enqueueConversationEmit(str(convo._id), () =>
+    emitToUsers([otherId], "message:deleted", {
+      conversationId: str(convo._id),
+      messageId,
+    }),
+  );
+  res.status(204).end();
+}
+
+/** DELETE /messages/:id: clear this chat from my view only. */
+export async function clearChat(req: Request, res: Response) {
+  const me = req.userId!;
+  const { convo, otherId } = await loadConversation(req.params.id, me);
+  const now = new Date();
+
+  await Conversation.updateOne(
+    { _id: str(convo._id) },
+    { $set: { [`clearedAt.${me}`]: now, [`unread.${me}`]: 0 } },
+  );
+
+  const otherClearedAt = clearedAtFor(convo, otherId);
+  if (otherClearedAt) {
+    const earlier = otherClearedAt < now ? otherClearedAt : now;
+    await Message.deleteMany({
+      conversation: str(convo._id),
+      createdAt: { $lte: earlier },
+    });
+    await refreshConversationPreview(str(convo._id));
+  }
+
+  await invalidateUnread("messages", me);
   res.status(204).end();
 }

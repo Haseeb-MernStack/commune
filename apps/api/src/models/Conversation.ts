@@ -12,6 +12,8 @@ const conversationSchema = new Schema({
   lastMessageAt: { type: Date, default: Date.now },
   // Unread count per participant, keyed by user id.
   unread: { type: Map, of: Number, default: {} },
+  // Clear time per participant, keyed by user id.
+  clearedAt: { type: Map, of: Date, default: {} },
 });
 
 conversationSchema.index({ participants: 1, lastMessageAt: -1 });

@@ -318,7 +318,8 @@ One-to-one chat. A pair of people can only ever have one conversation.
 - **Fields:** `key` (unique: the two user ids sorted and joined);
   `participants` (an array of `User` references); `lastMessageText` (default
   `""`); `lastMessageSender` (optional, default `null`);
-  `lastMessageAt` (default now); `unread` (a map of user id to unread count).
+  `lastMessageAt` (default now); `unread` (a map of user id to unread count);
+  `clearedAt` (a map of user id to when that person cleared the chat).
 - **Indexes:** `{ participants, lastMessageAt: -1 }`: the chat list, most
   recent first.
 - **Growth:** One row per pair of people.
@@ -375,7 +376,8 @@ occurrences do not add rows.
   conversation, newest first.
 - **Growth:** One row per message sent.
 - **Retention:** No TTL; removed with the account (the conversation goes
-  with it).
+  with it), when the sender deletes it, or when both people have cleared the
+  chat past it.
 
 ## NewsCache
 

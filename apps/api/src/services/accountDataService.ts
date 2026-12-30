@@ -90,9 +90,9 @@ export async function buildDataExport(userId: string) {
       Row[]
     >,
     Subscription.findOne({ user: uid }).lean() as unknown as Promise<Row | null>,
-    Conversation.find({ participants: uid }).select("participants").lean() as unknown as Promise<
-      Row[]
-    >,
+    Conversation.find({ participants: uid })
+      .select("participants clearedAt")
+      .lean() as unknown as Promise<Row[]>,
     SecurityEvent.find({ user: uid })
       .sort({ _id: -1 })
       .limit(EXPORT_LIMIT)
@@ -109,6 +109,16 @@ export async function buildDataExport(userId: string) {
     const other = (c.participants as Id[]).find((p) => String(p) !== userId);
     if (other) peerOf.set(String(c._id), String(other));
   }
+  const clearedOf = new Map<string, Date>();
+  for (const c of conversations) {
+    const raw = c.clearedAt as Map<string, unknown> | Record<string, unknown> | undefined;
+    const value = raw instanceof Map ? raw.get(userId) : raw?.[userId];
+    if (value) clearedOf.set(String(c._id), new Date(value as string));
+  }
+  const visibleMessages = messages.filter((m) => {
+    const cleared = clearedOf.get(String(m.conversation));
+    return !cleared || new Date(m.createdAt as unknown as string) > cleared;
+  });
   const peers = (await User.find({ _id: { $in: [...new Set(peerOf.values())] } })
     .select("username")
     .lean()) as unknown as Row[];
@@ -174,7 +184,7 @@ export async function buildDataExport(userId: string) {
       device: e.device ?? null,
       at: iso(e.createdAt),
     })),
-    messagesSent: messages.map((m) => ({
+    messagesSent: visibleMessages.map((m) => ({
       to: nameOf.get(peerOf.get(String(m.conversation)) ?? "") ?? null,
       text: m.text,
       sentAt: iso(m.createdAt),

@@ -1187,6 +1187,30 @@
     margin-top: 2px;
   }
 
+  .bubble-delete,
+  .bubble-delete-confirm {
+    display: block;
+    text-align: right;
+    font-size: 11px;
+    margin-top: 2px;
+  }
+
+  .bubble-delete-confirm .link-btn {
+    margin-left: 6px;
+  }
+
+  .chat-clear,
+  .chat-clear-confirm {
+    margin-left: auto;
+  }
+
+  .chat-clear-confirm {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+
   .person-text {
     display: flex;
     flex-direction: column;

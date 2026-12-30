@@ -534,6 +534,14 @@ router.post(
   asyncHandler(messages.send),
 );
 
+router.delete(
+  "/messages/:id/:messageId",
+  requireAuth,
+  messageLimiter,
+  asyncHandler(messages.deleteMessage),
+);
+router.delete("/messages/:id", requireAuth, messageLimiter, asyncHandler(messages.clearChat));
+
 // User Block Routes
 
 // next to the other /users/me routes (before "/users/:username")

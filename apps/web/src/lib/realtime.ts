@@ -3,6 +3,7 @@ import type { Socket } from "socket.io-client";
 import type {
   MessageNewEvent,
   MessageReadEvent,
+  MessageDeletedEvent,
   PresenceEvent,
   TypingEvent,
 } from "@commune/shared";
@@ -64,6 +65,7 @@ export const isRealtimeConnected = () => state.connected;
 // ---- Connection ----
 export interface RealtimeHandlers {
   onMessage: (e: MessageNewEvent) => void;
+  onDeleted: (e: MessageDeletedEvent) => void;
   onRead: (e: MessageReadEvent) => void;
   onNotification: () => void;
   /** After a reconnect, so anything missed while offline can be refetched. */
@@ -190,6 +192,7 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
 
   s.on("message:new", handlers.onMessage);
   s.on("message:read", handlers.onRead);
+  s.on("message:deleted", handlers.onDeleted);
   s.on("notification:new", handlers.onNotification);
   s.on("typing", (e: TypingEvent) => {
     window.clearTimeout(typingTimers.get(e.conversationId));

@@ -12,6 +12,8 @@ import {
   PENDING_PREFIX,
   loadOlder,
   useConversations,
+  useClearChat,
+  useDeleteMessage,
   useMarkRead,
   useSendMessage,
   useStartChat,
@@ -20,6 +22,7 @@ import {
 import { joinConversation, noteTyping, stopTyping, useRealtime } from "../lib/realtime";
 import { useAuth } from "../store/auth";
 import { formatDateTime } from "../lib/format";
+import { showToast } from "../lib/toast";
 
 /** Text box that sends on Enter (Shift+Enter makes a new line). */
 function Composer({
@@ -103,6 +106,10 @@ function Thread({ id }: { id: string }) {
   const thread = useThread(id);
   const send = useSendMessage(id);
   const markRead = useMarkRead(id);
+  const deleteMessage = useDeleteMessage(id);
+  const clearChat = useClearChat(id);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [older, setOlder] = useState<MessageDTO[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -217,6 +224,39 @@ function Thread({ id }: { id: string }) {
             </span>
           </Link>
         )}
+        {other &&
+          (confirmClear ? (
+            <span className="chat-clear-confirm">
+              Clear chat for you?
+              <button
+                className="link-btn"
+                disabled={clearChat.isPending}
+                onClick={() => {
+                  const previousOlder = older;
+                  const previousCursor = olderCursor;
+                  setOlder([]);
+                  setOlderCursor(null);
+                  setConfirmClear(false);
+                  clearChat.mutate(undefined, {
+                    onError: () => {
+                      setOlder(previousOlder);
+                      setOlderCursor(previousCursor);
+                      showToast({ title: "Could not clear chat", body: "Please try again." });
+                    },
+                  });
+                }}
+              >
+                Clear
+              </button>
+              <button className="link-btn" onClick={() => setConfirmClear(false)}>
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button className="link-btn chat-clear" onClick={() => setConfirmClear(true)}>
+              Clear chat
+            </button>
+          ))}
       </div>
 
       <div className="chat-messages" ref={listRef} onScroll={onScroll}>
@@ -261,6 +301,43 @@ function Thread({ id }: { id: string }) {
                   thread.data?.conversation?.seenByOther && (
                     <span className="bubble-seen">Seen</span>
                   )}
+                {mine &&
+                  !pending &&
+                  (confirmDeleteId === m.id ? (
+                    <span className="bubble-delete-confirm">
+                      Delete for everyone?
+                      <button
+                        className="link-btn"
+                        disabled={deleteMessage.isPending}
+                        onClick={() => {
+                          const previousOlder = older;
+                          setOlder((o) => o.filter((x) => x.id !== m.id));
+                          setConfirmDeleteId(null);
+                          deleteMessage.mutate(m.id, {
+                            onError: () => {
+                              setOlder(previousOlder);
+                              showToast({
+                                title: "Could not delete message",
+                                body: "Please try again.",
+                              });
+                            },
+                          });
+                        }}
+                      >
+                        Delete
+                      </button>
+                      <button className="link-btn" onClick={() => setConfirmDeleteId(null)}>
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      className="link-btn bubble-delete"
+                      onClick={() => setConfirmDeleteId(m.id)}
+                    >
+                      Delete message
+                    </button>
+                  ))}
               </div>
             </div>
           );

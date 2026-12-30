@@ -2708,6 +2708,67 @@ paths:
                 error: Conversation not found
         "429":
           $ref: "#/components/responses/TooManyRequests"
+    delete:
+      tags: [Messages]
+      operationId: clearChat
+      summary: Clear a chat from your view
+      description: |
+        Removes the history of one of your conversations from your view only. The other person keeps seeing it until they clear it too; when both people have cleared it, the old messages are removed from the database.
+
+        **Rate limit:** 60 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+      responses:
+        "204":
+          description: The chat was cleared for you.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No conversation has that id, or you are not one of its two people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Conversation not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages/{id}/{messageId}:
+    delete:
+      tags: [Messages]
+      operationId: deleteMessage
+      summary: Delete your own message
+      description: |
+        Deletes one message you sent, for both people. The message is removed from the database, not only hidden, and the other person's open screen is updated live.
+
+        **Rate limit:** 60 requests per 10 minutes per IP address, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+        - name: messageId
+          in: path
+          required: true
+          description: Id of the message to delete.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The message was deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such message, it is not in this conversation, or you did not send it. The answer is the same in each case on purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Message not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /messages/{id}/read:
     post:
       tags: [Messages]

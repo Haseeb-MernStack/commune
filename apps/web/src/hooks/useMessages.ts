@@ -193,3 +193,65 @@ export function useStartChat(username: string) {
     },
   });
 }
+
+/** Deletes my own message for everyone. Removes it at once, puts it back if the request fails. */
+export function useDeleteMessage(id: string) {
+  const qc = useQueryClient();
+  const key = ["thread", id];
+  return useMutation({
+    mutationFn: (messageId: string) =>
+      api<void>(`/messages/${id}/${messageId}`, { method: "DELETE" }),
+    onMutate: async (messageId) => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<ThreadPage>(key);
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old ? { ...old, items: old.items.filter((m) => m.id !== messageId) } : old,
+      );
+      return { previous };
+    },
+    onError: (_err, _messageId, ctx) => {
+      if (ctx?.previous) qc.setQueryData(key, ctx.previous);
+    },
+    onSuccess: () => {
+      conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: ["conversations"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
+    },
+  });
+}
+
+/** Clears this chat from my view only. Empties it at once, puts it back if the request fails. */
+export function useClearChat(id: string) {
+  const qc = useQueryClient();
+  const key = ["thread", id];
+  return useMutation({
+    mutationFn: () => api<void>(`/messages/${id}`, { method: "DELETE" }),
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<ThreadPage>(key);
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old
+          ? {
+              ...old,
+              items: [],
+              nextCursor: null,
+              conversation: old.conversation && {
+                ...old.conversation,
+                lastMessage: null,
+                unread: 0,
+              },
+            }
+          : old,
+      );
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) qc.setQueryData(key, ctx.previous);
+    },
+    onSuccess: () => {
+      conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: ["conversations"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
+    },
+  });
+}
