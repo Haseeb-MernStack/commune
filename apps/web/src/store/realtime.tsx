@@ -40,6 +40,7 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
     // Tracks the newest message id known to have a complete boundary per conversation, so HTTP
     // sends made while offline do not advance the cursor past missed peer messages.
     const syncedCursor = new Map<string, string>();
+    const deletedIds = new Set<string>();
     const unsubscribeCache = qc.getQueryCache().subscribe((event) => {
       if (event.type !== "updated" || event.action.type !== "success") return;
       const key = event.query.queryKey;
@@ -95,12 +96,14 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         void qc.invalidateQueries({ queryKey: ["conversations"] });
       },
       onDeleted: async ({ conversationId, messageId }) => {
+        deletedIds.add(messageId);
         // Cancel a fetch that started before the deletion, so its older answer
         // cannot put the deleted message back.
         await qc.cancelQueries({ queryKey: ["thread", conversationId] });
         qc.setQueryData<ThreadPage>(["thread", conversationId], (old) =>
           old ? removeMessage(old, messageId) : old,
         );
+        void qc.invalidateQueries({ queryKey: ["thread", conversationId] });
         void qc.invalidateQueries({ queryKey: ["conversations"] });
         void qc.invalidateQueries({ queryKey: ["badge-counts"] });
       },
@@ -130,8 +133,8 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
               if (lastFetched) syncedCursor.set(convoId, lastFetched.id);
               qc.setQueryData<ThreadPage>(["thread", convoId], (old) => {
                 if (!old) return old;
-                const items =
-                  page.items.length > 0 ? mergeMessages(old.items, page.items) : old.items;
+                const fresh = page.items.filter((m) => !deletedIds.has(m.id));
+                const items = fresh.length > 0 ? mergeMessages(old.items, fresh) : old.items;
                 return {
                   ...old,
                   items,

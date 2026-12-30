@@ -247,6 +247,8 @@ export async function unreadCount(req: Request, res: Response) {
 export async function getMessages(req: Request, res: Response) {
   const me = req.userId!;
   const { convo, otherId } = await loadConversation(req.params.id, me);
+  // Retry leftover cleanup if an earlier clear could not finish it.
+  await cleanupClearedMessages(convo, me, otherId);
   const { cursor, after, limit } = res.locals.query as {
     cursor?: string;
     after?: string;
@@ -434,6 +436,25 @@ export async function deleteMessage(req: Request, res: Response) {
   res.status(204).end();
 }
 
+/** Removes messages both people have cleared. Safe to run again, so a failed cleanup is retried on the next open. */
+async function cleanupClearedMessages(
+  convo: LeanConversation,
+  me: string,
+  otherId: string,
+  myClearedAt?: Date,
+) {
+  const mine = myClearedAt ?? clearedAtFor(convo, me);
+  const theirs = clearedAtFor(convo, otherId);
+  if (!mine || !theirs) return;
+  const earlier = mine < theirs ? mine : theirs;
+  try {
+    await Message.deleteMany({ conversation: str(convo._id), createdAt: { $lte: earlier } });
+  } catch {
+    await Message.deleteMany({ conversation: str(convo._id), createdAt: { $lte: earlier } });
+  }
+  await refreshConversationPreview(str(convo._id), earlier);
+}
+
 /** DELETE /messages/:id: clear this chat from my view only. */
 export async function clearChat(req: Request, res: Response) {
   const me = req.userId!;
@@ -461,16 +482,7 @@ export async function clearChat(req: Request, res: Response) {
     );
   }
 
-  const otherClearedAt = clearedAtFor(updated ?? convo, otherId);
-  if (otherClearedAt) {
-    const earlier = otherClearedAt < now ? otherClearedAt : now;
-    await Message.deleteMany({
-      conversation: str(convo._id),
-      createdAt: { $lte: earlier },
-    });
-    await refreshConversationPreview(str(convo._id), earlier);
-  }
-
+  await cleanupClearedMessages(updated ?? convo, me, otherId, now);
   await invalidateUnread("messages", me);
   res.status(204).end();
 }

@@ -125,12 +125,15 @@ function Thread({ id }: { id: string }) {
   const reconnecting = useRealtime((s) => s.reconnecting);
   const typing = useRealtime((s) => s.typing[id] === true);
   const online = useRealtime((s) => (otherId ? s.presence[otherId] === true : false));
-  const lastDeleted = useRealtime((s) => s.lastDeleted);
+  const deletedIds = useRealtime((s) => s.deletedIds[id]);
+  const deletedRef = useRef<string[]>([]);
   useEffect(() => {
-    if (lastDeleted?.conversationId === id) {
-      setOlder((o) => o.filter((m) => m.id !== lastDeleted.messageId));
+    deletedRef.current = Array.isArray(deletedIds) ? deletedIds : [];
+    if (deletedIds?.length) {
+      const gone = new Set(deletedIds);
+      setOlder((o) => o.filter((m) => !gone.has(m.id)));
     }
-  }, [lastDeleted, id]);
+  }, [deletedIds]);
 
   // A different conversation: forget the older pages of the previous one.
   useEffect(() => {
@@ -193,7 +196,8 @@ function Thread({ id }: { id: string }) {
     try {
       const page = await loadOlder(id, cursor);
       if (gen !== historyGen.current) return;
-      setOlder((o) => [...page.items, ...o]);
+      const gone = new Set(deletedRef.current);
+      setOlder((o) => [...page.items.filter((m) => !gone.has(m.id)), ...o]);
       setOlderCursor(page.nextCursor);
     } catch {
       if (gen !== historyGen.current) return;
@@ -272,7 +276,11 @@ function Thread({ id }: { id: string }) {
               </button>
             </span>
           ) : (
-            <button className="link-btn chat-clear" onClick={() => setConfirmClear(true)}>
+            <button
+              className="link-btn chat-clear"
+              disabled={deleteMessage.isPending}
+              onClick={() => setConfirmClear(true)}
+            >
               Clear chat
             </button>
           ))}
@@ -329,12 +337,13 @@ function Thread({ id }: { id: string }) {
                         className="link-btn"
                         disabled={deleteMessage.isPending}
                         onClick={() => {
+                          const gen = historyGen.current;
                           const wasOlder = older.some((x) => x.id === m.id);
                           setOlder((o) => o.filter((x) => x.id !== m.id));
                           setConfirmDeleteId(null);
                           deleteMessage.mutate(m.id, {
                             onError: () => {
-                              if (wasOlder) {
+                              if (wasOlder && gen === historyGen.current) {
                                 setOlder((o) =>
                                   o.some((x) => x.id === m.id)
                                     ? o
@@ -362,6 +371,7 @@ function Thread({ id }: { id: string }) {
                   ) : (
                     <button
                       className="link-btn bubble-delete"
+                      disabled={clearChat.isPending}
                       onClick={() => setConfirmDeleteId(m.id)}
                     >
                       Delete message
