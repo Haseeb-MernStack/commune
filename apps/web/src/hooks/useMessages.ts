@@ -204,16 +204,23 @@ export function useDeleteMessage(id: string) {
     onMutate: async (messageId) => {
       await qc.cancelQueries({ queryKey: key });
       const previous = qc.getQueryData<ThreadPage>(key);
+      const removed = previous?.items.find((m) => m.id === messageId);
       qc.setQueryData<ThreadPage>(key, (old) =>
         old ? { ...old, items: old.items.filter((m) => m.id !== messageId) } : old,
       );
-      return { previous };
+      return { removed };
     },
     onError: (_err, _messageId, ctx) => {
-      if (ctx?.previous) qc.setQueryData(key, ctx.previous);
+      // Put back only the deleted message, so anything that arrived meanwhile stays.
+      if (!ctx?.removed) return;
+      const removed = ctx.removed;
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old ? { ...old, items: mergeMessages(old.items, [removed]) } : old,
+      );
     },
     onSuccess: () => {
       conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: ["conversations"] });
       void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
     },
@@ -246,10 +253,30 @@ export function useClearChat(id: string) {
       return { previous };
     },
     onError: (_err, _vars, ctx) => {
-      if (ctx?.previous) qc.setQueryData(key, ctx.previous);
+      // Put back the cleared messages, keeping anything that arrived meanwhile.
+      const previous = ctx?.previous;
+      if (!previous) return;
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old
+          ? {
+              ...old,
+              items: mergeMessages(old.items, previous.items),
+              nextCursor: previous.nextCursor,
+              conversation:
+                old.conversation && previous.conversation
+                  ? {
+                      ...old.conversation,
+                      lastMessage: previous.conversation.lastMessage,
+                      unread: previous.conversation.unread,
+                    }
+                  : (previous.conversation ?? old.conversation),
+            }
+          : previous,
+      );
     },
     onSuccess: () => {
       conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: key });
       void qc.invalidateQueries({ queryKey: ["conversations"] });
       void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
     },

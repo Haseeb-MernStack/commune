@@ -99,11 +99,6 @@ export async function buildDataExport(userId: string) {
       .lean() as unknown as Promise<Row[]>,
   ]);
 
-  // Messages the person wrote, with the other person's username so the thread makes sense.
-  const messages = (await Message.find({ sender: uid })
-    .sort({ createdAt: -1 })
-    .limit(EXPORT_LIMIT)
-    .lean()) as unknown as Row[];
   const peerOf = new Map<string, string>();
   for (const c of conversations) {
     const other = (c.participants as Id[]).find((p) => String(p) !== userId);
@@ -115,10 +110,20 @@ export async function buildDataExport(userId: string) {
     const value = raw instanceof Map ? raw.get(userId) : raw?.[userId];
     if (value) clearedOf.set(String(c._id), new Date(value as string));
   }
-  const visibleMessages = messages.filter((m) => {
-    const cleared = clearedOf.get(String(m.conversation));
-    return !cleared || new Date(m.createdAt as unknown as string) > cleared;
-  });
+  // Messages the person wrote, with the other person's username so the thread makes sense.
+  // Cleared messages are left out in the query itself, before the limit, so they
+  // cannot fill the export and push out older messages that are still visible.
+  const clearedFilters = [...clearedOf].map(([conversation, cleared]) => ({
+    conversation,
+    createdAt: { $lte: cleared },
+  }));
+  const visibleMessages = (await Message.find({
+    sender: uid,
+    ...(clearedFilters.length ? { $nor: clearedFilters } : {}),
+  })
+    .sort({ createdAt: -1 })
+    .limit(EXPORT_LIMIT)
+    .lean()) as unknown as Row[];
   const peers = (await User.find({ _id: { $in: [...new Set(peerOf.values())] } })
     .select("username")
     .lean()) as unknown as Row[];

@@ -2715,7 +2715,7 @@ paths:
       description: |
         Removes the history of one of your conversations from your view only. The other person keeps seeing it until they clear it too; when both people have cleared it, the old messages are removed from the database.
 
-        **Rate limit:** 60 requests per 10 minutes per IP address, on top of the site-wide limit.
+        **Rate limit:** 60 requests per 10 minutes per account, shared with sending messages, on top of the site-wide limit.
       security:
         - bearerAuth: []
       parameters:
@@ -2743,7 +2743,7 @@ paths:
       description: |
         Deletes one message you sent, for both people. The message is removed from the database, not only hidden, and the other person's open screen is updated live.
 
-        **Rate limit:** 60 requests per 10 minutes per IP address, on top of the site-wide limit.
+        **Rate limit:** 60 requests per 10 minutes per account, shared with sending messages, on top of the site-wide limit.
       security:
         - bearerAuth: []
       parameters:

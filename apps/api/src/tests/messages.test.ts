@@ -307,6 +307,7 @@ describe("message routes", () => {
     const convoId = oid();
     const messageId = oid();
     const previousAt = new Date("2026-10-26T09:00:00Z");
+    const deletedAt = new Date("2026-10-26T10:00:00Z");
     vi.spyOn(Conversation, "findById").mockImplementation((() =>
       leanOf({
         _id: convoId,
@@ -322,11 +323,9 @@ describe("message routes", () => {
           conversation: convoId,
           sender: ME,
           text: "bye",
-          createdAt: new Date(),
+          createdAt: deletedAt,
         })) as never)
-      .mockImplementationOnce((() => ({
-        sort: () => ({ select: () => leanOf({ _id: messageId }) }),
-      })) as never)
+
       .mockImplementationOnce((() => ({
         sort: () =>
           leanOf({
@@ -337,6 +336,11 @@ describe("message routes", () => {
             createdAt: previousAt,
           }),
       })) as never);
+    vi.spyOn(Message, "find").mockImplementation((() => ({
+      sort: () => ({
+        limit: () => ({ select: () => leanOf([{ _id: messageId }, { _id: oid() }]) }),
+      }),
+    })) as never);
     const deleteOne = vi.spyOn(Message, "deleteOne").mockResolvedValue({} as never);
     const update = vi.spyOn(Conversation, "updateOne").mockResolvedValue({} as never);
 
@@ -349,7 +353,7 @@ describe("message routes", () => {
     });
     expect(deleteOne).toHaveBeenCalledWith({ _id: messageId });
     expect(update).toHaveBeenCalledWith(
-      { _id: convoId.toString() },
+      { _id: convoId.toString(), lastMessageAt: { $lte: deletedAt } },
       {
         $set: {
           lastMessageText: "previous",
@@ -359,8 +363,8 @@ describe("message routes", () => {
       },
     );
     expect(update).toHaveBeenCalledWith(
-      { _id: convoId.toString() },
-      { $set: { [`unread.${OTHER.toString()}`]: 1 } },
+      { _id: convoId.toString(), [`unread.${OTHER.toString()}`]: { $gt: 0 } },
+      { $inc: { [`unread.${OTHER.toString()}`]: -1 } },
     );
   });
 
@@ -390,7 +394,10 @@ describe("message routes", () => {
         lastMessageAt: new Date(),
         unread: { [ME]: 3 },
       })) as never);
-    const update = vi.spyOn(Conversation, "updateOne").mockResolvedValue({} as never);
+    const update = vi
+      .spyOn(Conversation, "findOneAndUpdate")
+      .mockImplementation((() => leanOf({ _id: convoId, participants: [ME, OTHER] })) as never);
+    vi.spyOn(Message, "countDocuments").mockResolvedValue(0 as never);
     const deleteMany = vi.spyOn(Message, "deleteMany").mockResolvedValue({} as never);
 
     const res = await request(app).delete(`/api/messages/${convoId}`).set(auth);
@@ -398,6 +405,7 @@ describe("message routes", () => {
     expect(update).toHaveBeenCalledWith(
       { _id: convoId.toString() },
       { $set: { [`clearedAt.${ME}`]: expect.any(Date), [`unread.${ME}`]: 0 } },
+      { returnDocument: "after" },
     );
     expect(deleteMany).not.toHaveBeenCalled();
   });
@@ -413,6 +421,13 @@ describe("message routes", () => {
         unread: {},
         clearedAt: { [OTHER.toString()]: otherClearedAt },
       })) as never);
+    vi.spyOn(Conversation, "findOneAndUpdate").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        clearedAt: { [OTHER.toString()]: otherClearedAt },
+      })) as never);
+    vi.spyOn(Message, "countDocuments").mockResolvedValue(0 as never);
     vi.spyOn(Conversation, "updateOne").mockResolvedValue({} as never);
     const deleteMany = vi.spyOn(Message, "deleteMany").mockResolvedValue({} as never);
     vi.spyOn(Message, "findOne").mockImplementation((() => ({

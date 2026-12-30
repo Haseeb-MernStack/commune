@@ -94,7 +94,10 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
         );
         void qc.invalidateQueries({ queryKey: ["conversations"] });
       },
-      onDeleted: ({ conversationId, messageId }) => {
+      onDeleted: async ({ conversationId, messageId }) => {
+        // Cancel a fetch that started before the deletion, so its older answer
+        // cannot put the deleted message back.
+        await qc.cancelQueries({ queryKey: ["thread", conversationId] });
         qc.setQueryData<ThreadPage>(["thread", conversationId], (old) =>
           old ? removeMessage(old, messageId) : old,
         );

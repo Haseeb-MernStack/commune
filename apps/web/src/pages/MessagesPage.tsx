@@ -117,13 +117,20 @@ function Thread({ id }: { id: string }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-
+  // Bumped on clear, so an older-page request started before it cannot bring messages back.
+  const historyGen = useRef(0);
   // Live: join this conversation's room for typing and online status.
   useEffect(() => joinConversation(id), [id]);
   const otherId = thread.data?.conversation?.other.id;
   const reconnecting = useRealtime((s) => s.reconnecting);
   const typing = useRealtime((s) => s.typing[id] === true);
   const online = useRealtime((s) => (otherId ? s.presence[otherId] === true : false));
+  const lastDeleted = useRealtime((s) => s.lastDeleted);
+  useEffect(() => {
+    if (lastDeleted?.conversationId === id) {
+      setOlder((o) => o.filter((m) => m.id !== lastDeleted.messageId));
+    }
+  }, [lastDeleted, id]);
 
   // A different conversation: forget the older pages of the previous one.
   useEffect(() => {
@@ -179,18 +186,21 @@ function Thread({ id }: { id: string }) {
   const cursor = olderCursor === undefined ? (thread.data?.nextCursor ?? null) : olderCursor;
   const showOlder = async () => {
     if (!cursor || loadingOlder) return;
+    const gen = historyGen.current;
     setLoadingOlder(true);
     setOlderError(null);
     stick.current = false;
     try {
       const page = await loadOlder(id, cursor);
+      if (gen !== historyGen.current) return;
       setOlder((o) => [...page.items, ...o]);
       setOlderCursor(page.nextCursor);
     } catch {
+      if (gen !== historyGen.current) return;
       // Keep the messages already shown and offer a retry instead of failing silently.
       setOlderError("Could not load earlier messages.");
     } finally {
-      setLoadingOlder(false);
+      if (gen === historyGen.current) setLoadingOlder(false);
     }
   };
 
@@ -234,12 +244,21 @@ function Thread({ id }: { id: string }) {
                 onClick={() => {
                   const previousOlder = older;
                   const previousCursor = olderCursor;
+                  historyGen.current += 1;
                   setOlder([]);
                   setOlderCursor(null);
+                  setLoadingOlder(false);
                   setConfirmClear(false);
                   clearChat.mutate(undefined, {
+                    onSuccess: () => {
+                      // Hand pagination back to the server cursor for new messages.
+                      setOlderCursor(undefined);
+                    },
                     onError: () => {
-                      setOlder(previousOlder);
+                      setOlder((o) => {
+                        const seen = new Set(o.map((m) => m.id));
+                        return [...previousOlder.filter((m) => !seen.has(m.id)), ...o];
+                      });
                       setOlderCursor(previousCursor);
                       showToast({ title: "Could not clear chat", body: "Please try again." });
                     },
@@ -310,12 +329,22 @@ function Thread({ id }: { id: string }) {
                         className="link-btn"
                         disabled={deleteMessage.isPending}
                         onClick={() => {
-                          const previousOlder = older;
+                          const wasOlder = older.some((x) => x.id === m.id);
                           setOlder((o) => o.filter((x) => x.id !== m.id));
                           setConfirmDeleteId(null);
                           deleteMessage.mutate(m.id, {
                             onError: () => {
-                              setOlder(previousOlder);
+                              if (wasOlder) {
+                                setOlder((o) =>
+                                  o.some((x) => x.id === m.id)
+                                    ? o
+                                    : [...o, m].sort(
+                                        (a, b) =>
+                                          a.createdAt.localeCompare(b.createdAt) ||
+                                          a.id.localeCompare(b.id),
+                                      ),
+                                );
+                              }
                               showToast({
                                 title: "Could not delete message",
                                 body: "Please try again.",

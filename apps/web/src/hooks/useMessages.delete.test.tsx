@@ -51,7 +51,7 @@ describe("delete message and clear chat", () => {
   });
 
   it("removes the message at once, then puts it back when delete fails", async () => {
-    const { result, ids } = setup(() => useDeleteMessage("c1"));
+    const { result, ids, qc } = setup(() => useDeleteMessage("c1"));
     const request = deferred<void>();
     h.api.mockImplementationOnce(() => request.promise);
     let done: Promise<void>;
@@ -60,11 +60,17 @@ describe("delete message and clear chat", () => {
     });
     await waitFor(() => expect(ids()).toEqual(["m2"]));
     expect(h.api).toHaveBeenCalledWith("/messages/c1/m1", { method: "DELETE" });
+    // A message arrives while the delete is still pending.
+    act(() => {
+      qc.setQueryData<ThreadPage>(["thread", "c1"], (old) =>
+        old ? { ...old, items: [...old.items, msg("m3")] } : old,
+      );
+    });
     await act(async () => {
       request.reject(new Error("Network down"));
       await expect(done).rejects.toThrow("Network down");
     });
-    await waitFor(() => expect(ids()).toEqual(["m1", "m2"]));
+    await waitFor(() => expect(ids()).toEqual(["m1", "m2", "m3"]));
   });
 
   it("empties the chat at once and keeps it empty when clear succeeds", async () => {

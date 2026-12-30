@@ -168,12 +168,15 @@ async function saveMessage(convoId: string, me: string, otherId: string, text: s
   return dto;
 }
 
-async function refreshConversationPreview(convoId: string) {
+async function refreshConversationPreview(convoId: string, guardAt: Date) {
   const latest = (await Message.findOne({ conversation: convoId })
     .sort({ _id: -1 })
     .lean()) as unknown as LeanMessage | null;
+  // Only write if the preview is not newer than what we are repairing, so a
+  // message sent meanwhile keeps its preview.
+  const guard = latest && latest.createdAt > guardAt ? latest.createdAt : guardAt;
   await Conversation.updateOne(
-    { _id: convoId },
+    { _id: convoId, lastMessageAt: { $lte: guard } },
     {
       $set: latest
         ? {
@@ -397,20 +400,28 @@ export async function deleteMessage(req: Request, res: Response) {
   // Same answer for missing and not yours, so ids can't be probed.
   if (!message) throw notFound("Message not found");
 
-  const latest = (await Message.findOne({ conversation: str(convo._id) })
-    .sort({ _id: -1 })
-    .select("_id")
-    .lean()) as { _id: unknown } | null;
-  const wasLatest = Boolean(latest) && str(latest!._id) === messageId;
+  // The other person's unread messages are my newest ones, as many as their
+  // counter says. Deleting one of those lowers the counter, wherever it sits.
+  const otherUnread = Number(convo.unread?.[otherId] ?? 0);
+  let wasUnread = false;
+  if (otherUnread > 0) {
+    const unreadIds = (await Message.find({ conversation: str(convo._id), sender: me })
+      .sort({ _id: -1 })
+      .limit(otherUnread)
+      .select("_id")
+      .lean()) as unknown as { _id: unknown }[];
+    wasUnread = unreadIds.some((m) => str(m._id) === messageId);
+  }
 
   await Message.deleteOne({ _id: message._id });
-  await refreshConversationPreview(str(convo._id));
+  await refreshConversationPreview(str(convo._id), message.createdAt);
 
-  const otherUnread = Number(convo.unread?.[otherId] ?? 0);
-  if (wasLatest && otherUnread > 0) {
+  if (wasUnread) {
+    // Decrement atomically and only while still positive, so a concurrent
+    // read or send is not overwritten.
     await Conversation.updateOne(
-      { _id: str(convo._id) },
-      { $set: { [`unread.${otherId}`]: otherUnread - 1 } },
+      { _id: str(convo._id), [`unread.${otherId}`]: { $gt: 0 } },
+      { $inc: { [`unread.${otherId}`]: -1 } },
     );
   }
   await invalidateUnread("messages", otherId);
@@ -429,19 +440,35 @@ export async function clearChat(req: Request, res: Response) {
   const { convo, otherId } = await loadConversation(req.params.id, me);
   const now = new Date();
 
-  await Conversation.updateOne(
+  // Read the updated document back, so if both people clear at the same moment,
+  // the second write still sees the first person's clear time and runs the cleanup.
+  const updated = (await Conversation.findOneAndUpdate(
     { _id: str(convo._id) },
     { $set: { [`clearedAt.${me}`]: now, [`unread.${me}`]: 0 } },
-  );
+    { returnDocument: "after" },
+  ).lean()) as unknown as LeanConversation | null;
 
-  const otherClearedAt = clearedAtFor(convo, otherId);
+  // A message that arrived after the clear boundary is still unread.
+  const arrivedAfter = await Message.countDocuments({
+    conversation: str(convo._id),
+    sender: otherId,
+    createdAt: { $gt: now },
+  });
+  if (arrivedAfter > 0) {
+    await Conversation.updateOne(
+      { _id: str(convo._id) },
+      { $set: { [`unread.${me}`]: arrivedAfter } },
+    );
+  }
+
+  const otherClearedAt = clearedAtFor(updated ?? convo, otherId);
   if (otherClearedAt) {
     const earlier = otherClearedAt < now ? otherClearedAt : now;
     await Message.deleteMany({
       conversation: str(convo._id),
       createdAt: { $lte: earlier },
     });
-    await refreshConversationPreview(str(convo._id));
+    await refreshConversationPreview(str(convo._id), earlier);
   }
 
   await invalidateUnread("messages", me);

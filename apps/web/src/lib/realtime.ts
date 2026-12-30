@@ -37,12 +37,20 @@ const RECONNECT_NOTICE_MS = 3000;
 interface State {
   connected: boolean;
   reconnecting: boolean;
+  /** The most recent message deleted live, so open screens can drop it from older pages too. */
+  lastDeleted: MessageDeletedEvent | null;
   /** conversation id -> the other person is typing */
   typing: Record<string, boolean>;
   /** user id -> online (only known for people in conversations that are open) */
   presence: Record<string, boolean>;
 }
-let state: State = { connected: false, reconnecting: false, typing: {}, presence: {} };
+let state: State = {
+  connected: false,
+  reconnecting: false,
+  lastDeleted: null,
+  typing: {},
+  presence: {},
+};
 const listeners = new Set<() => void>();
 function setState(patch: Partial<State>) {
   state = { ...state, ...patch };
@@ -192,7 +200,10 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
 
   s.on("message:new", handlers.onMessage);
   s.on("message:read", handlers.onRead);
-  s.on("message:deleted", handlers.onDeleted);
+  s.on("message:deleted", (e: MessageDeletedEvent) => {
+    setState({ lastDeleted: e });
+    handlers.onDeleted(e);
+  });
   s.on("notification:new", handlers.onNotification);
   s.on("typing", (e: TypingEvent) => {
     window.clearTimeout(typingTimers.get(e.conversationId));
@@ -226,7 +237,7 @@ export function stopRealtime(): void {
   wanted.clear();
   typingTimers.forEach((t) => window.clearTimeout(t));
   typingTimers.clear();
-  state = { connected: false, reconnecting: false, typing: {}, presence: {} };
+  state = { connected: false, reconnecting: false, lastDeleted: null, typing: {}, presence: {} };
   listeners.forEach((l) => l());
 }
 
