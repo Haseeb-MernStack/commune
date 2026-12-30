@@ -139,6 +139,8 @@ function Thread({ id }: { id: string }) {
     if (!resyncs) return;
     // Missed deletions cannot be replayed, so drop loaded older pages and
     // let pagination refetch them from the server.
+    historyGen.current += 1;
+    setLoadingOlder(false);
     setOlder([]);
     setOlderCursor(undefined);
     setOlderError(null);
