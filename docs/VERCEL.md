@@ -34,7 +34,15 @@ Every `/api` response starts as `Cache-Control: no-store` (the `noStore` middlew
 
 The public routes use `setPublicCache` (`apps/api/src/utils/publicCache.ts`), which also adds `Vary: Authorization` so a shared cache never answers a signed-in request with someone else's copy. Only use it on a route whose answer is the same for every viewer.
 
-In the web project, `/assets/*` (hashed build files) are cached for a year and `/sounds/*` for a week. Everything else the browser asks the API for is not cached, so each call runs the function.
+In the web project (`apps/web/vercel.json`), static files use the cache headers below. Everything else the browser asks the API for is not cached, so each call runs the function.
+
+| File / Path | `Cache-Control` | Why |
+| --- | --- | --- |
+| `/index.html`, `/offline.html`, `/ai-blocked.html` | `public, max-age=0, must-revalidate` | HTML entry points must revalidate on every load so deploys take effect immediately |
+| `/sw.js` | `public, max-age=0, must-revalidate` | Service worker must never be served stale when checking for updates |
+| `/manifest.webmanifest` | `public, max-age=0, must-revalidate` | Web app manifest updates are picked up without waiting for a stale TTL |
+| `/assets/*` | `public, max-age=31536000, immutable` | Content-hashed Vite build bundles never change at a given URL |
+| `/sounds/*` | `public, max-age=604800` | Static notification audio files cached for one week |
 
 ## Settings that change the cost
 
