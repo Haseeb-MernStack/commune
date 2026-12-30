@@ -90,9 +90,10 @@ async function removePurchase(orderId: string) {
 
 /**
  * Applies one event. It can run twice for the same event (when a delivery failed halfway), so
- * every branch must be safe to repeat.
+ * every branch must be safe to repeat. Returns false when a subscription belongs to no known
+ * account: nothing was applied, and the same event must stay possible to send again.
  */
-async function applyPaymentEvent(event: PaymentEvent): Promise<void> {
+async function applyPaymentEvent(event: PaymentEvent): Promise<boolean> {
   if (event.kind === "refunded" && event.full) {
     // Revoke access and take the sale out of the creator's earnings.
     await removePurchase(event.orderId);
@@ -104,7 +105,7 @@ async function applyPaymentEvent(event: PaymentEvent): Promise<void> {
       "Partial refund on a post purchase: access kept, review the creator's earnings by hand",
     );
   } else if (event.kind === "subscription") {
-    await applySubscriptionEvent(event);
+    return applySubscriptionEvent(event);
   } else if (event.kind === "paid") {
     const valid = mongoose.isValidObjectId(event.postId) && mongoose.isValidObjectId(event.userId);
     const post = valid
@@ -147,6 +148,7 @@ async function applyPaymentEvent(event: PaymentEvent): Promise<void> {
       }
     }
   }
+  return true;
 }
 
 /**
@@ -174,11 +176,6 @@ export async function lemonSqueezyWebhook(req: Request, res: Response) {
   }
 
   const event = parseWebhook(payload);
-  if (event.kind !== "ignored" && isTooOld(event)) {
-    logger.warn({ kind: event.kind }, "Refused a payment webhook that is too old");
-    res.status(400).json({ error: "Event is too old", code: "EVENT_TOO_OLD" });
-    return;
-  }
   // Test-mode events (fake card) must never grant anything on a live site. Answer 200 so
   // Lemon Squeezy does not keep retrying, and note it in the log.
   if (event.kind !== "ignored" && event.testMode && !env.LEMONSQUEEZY_ACCEPT_TEST_MODE) {
@@ -193,6 +190,11 @@ export async function lemonSqueezyWebhook(req: Request, res: Response) {
     res.json({ received: true });
     return;
   }
+  if (isTooOld(event)) {
+    logger.warn({ kind: event.kind }, "Refused a payment webhook that is too old");
+    res.status(400).json({ error: "Event is too old", code: "EVENT_TOO_OLD" });
+    return;
+  }
 
   const claim = await claimEvent(body, event);
   if (claim.state === "duplicate") {
@@ -204,15 +206,21 @@ export async function lemonSqueezyWebhook(req: Request, res: Response) {
     // Not a 200: if the other delivery fails, the provider must still try again.
     throw conflict("This event is being processed");
   }
+  let applied: boolean;
   try {
-    await applyPaymentEvent(event);
-    await finishEvent(claim, "processed");
+    applied = await applyPaymentEvent(event);
+    await finishEvent(claim, applied ? "processed" : "failed");
   } catch (err) {
     // Let the provider's next retry take the event again. If this write fails too, the claim times out.
     await finishEvent(claim, "failed").catch((markErr: unknown) =>
       logger.error({ err: markErr }, "Could not mark a payment webhook as failed"),
     );
     throw err;
+  }
+  if (!applied) {
+    // Trying again right away would not help, so answer 200. The event can be resent by hand.
+    res.json({ received: true, ignored: "unknown_account" });
+    return;
   }
   logger.info({ kind: event.kind }, "Applied a payment webhook");
   res.json({ received: true });

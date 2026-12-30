@@ -73,7 +73,8 @@ tax/VAT, sends receipts and hosts the customer portal. We never see card details
   `LEMONSQUEEZY_ACCEPT_TEST_MODE` is off. Use the live key, or switch it on while testing.
 - **Paid but no Plus**: Lemon Squeezy → Webhooks → the delivery log. A 401 means a wrong signing secret; a
   200 with `ignored: test_mode` means a test payment on a live-only server; a 200 with
-  `ignored: duplicate` means the event was already applied; a 400 with `EVENT_TOO_OLD` means it was resent
-  more than 30 days later, so settle it by hand.
+  `ignored: duplicate` means the event was already handled; a 200 with `ignored: unknown_account` means no
+  account matches the subscription, so correct the account's email and resend the event; a 400 with
+  `EVENT_TOO_OLD` means it was resent more than 30 days later, so settle it by hand.
 - **A test checkout opens only for you**: in test mode, Lemon Squeezy sends emails to the store owner and team
   members, and an inactive store can only sell in test mode. Complete step 1 of "Going live".

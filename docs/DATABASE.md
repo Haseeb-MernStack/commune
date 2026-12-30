@@ -553,7 +553,8 @@ One payment event received from Lemon Squeezy, so that an event delivered twice 
   `failed`); `claimedAt`; `createdAt`. No payload and no buyer details are stored.
 - **How it is used:** the row is written before the event is applied and marked `processed` after.
   A `failed` event, or one left in `processing` for 20 seconds by a crash, can be taken again by
-  the provider's next retry. A payment whose order has a `fullRefund` row is not recorded.
+  the provider's next retry. A subscription event that matches no account is also marked `failed`,
+  so it can be resent. A payment whose order has a `fullRefund` row is not recorded.
 - **Indexes:** `eventHash`, unique; `{ subjectId, fullRefund }` to find the refund of an order;
   `createdAt` with a 90 day TTL.
 - **Growth:** One row per payment event, gone after 90 days.

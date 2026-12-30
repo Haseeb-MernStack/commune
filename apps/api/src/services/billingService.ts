@@ -13,9 +13,10 @@ type SubscriptionEvent = Extract<WebhookEvent, { kind: "subscription" }>;
 
 /**
  * Applies one Lemon Squeezy subscription snapshot: stores it and recomputes the user's
- * plusUntil. Safe to call repeatedly and out of order.
+ * plusUntil. Safe to call repeatedly and out of order. Returns false when the event belongs to no
+ * known account, so nothing was stored and it can be sent again.
  */
-export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<void> {
+export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<boolean> {
   const existing = await Subscription.findOne({ providerSubscriptionId: event.subscriptionId })
     .select("user providerUpdatedAt")
     .lean();
@@ -23,7 +24,7 @@ export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<
     existing?.providerUpdatedAt &&
     existing.providerUpdatedAt.getTime() > event.updatedAt.getTime()
   )
-    return; // stale
+    return true; // stale
 
   // Whose subscription is this? Our checkout tags it with the user id. If that is missing (a
   // subscription made outside our checkout), fall back to the account we already linked to it,
@@ -42,7 +43,7 @@ export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<
       { subscriptionId: event.subscriptionId },
       "Subscription event for an unknown user",
     );
-    return;
+    return false;
   }
 
   const userObjectId = new mongoose.Types.ObjectId(userId);
@@ -80,20 +81,24 @@ export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<
   } catch (err) {
     if (isDuplicateKey(err)) {
       logger.info({ subscriptionId: event.subscriptionId }, "Ignored a stale subscription event");
-      return;
+      return true;
     }
     throw err;
   }
   await User.updateOne({ _id: userObjectId }, { $set: { plusUntil: plusUntilFor(snapshot) } });
 
-  // A newer snapshot may have been stored and applied between the two writes above. Then the line
-  // above put the older date back, so apply the newest stored snapshot until nothing has changed.
-  let appliedAt = event.updatedAt;
+  // Another snapshot may have been stored and applied between the two writes above. Then the line
+  // above put the older date back, so apply the stored snapshot until nothing has changed. Compare
+  // the subscription as well as the time: a new subscription may replace an ended one whose
+  // snapshot is dated later.
+  let applied = { id: event.subscriptionId, at: event.updatedAt.getTime() };
   for (;;) {
     const latest = await Subscription.findOne({ user: userObjectId })
-      .select("status cancelled renewsAt endsAt providerUpdatedAt")
+      .select("providerSubscriptionId status cancelled renewsAt endsAt providerUpdatedAt")
       .lean();
-    if (!latest?.providerUpdatedAt || latest.providerUpdatedAt <= appliedAt) break;
+    if (!latest?.providerUpdatedAt) break;
+    const stored = { id: latest.providerSubscriptionId, at: latest.providerUpdatedAt.getTime() };
+    if (stored.id === applied.id && stored.at === applied.at) break;
     const plusUntil = plusUntilFor({
       status: latest.status,
       cancelled: latest.cancelled,
@@ -101,9 +106,10 @@ export async function applySubscriptionEvent(event: SubscriptionEvent): Promise<
       endsAt: latest.endsAt ?? null,
     });
     await User.updateOne({ _id: userObjectId }, { $set: { plusUntil } });
-    appliedAt = latest.providerUpdatedAt;
+    applied = stored;
   }
   invalidateAccount(userObjectId);
+  return true;
 }
 
 const isDuplicateKey = (err: unknown) => (err as { code?: number }).code === 11000;
