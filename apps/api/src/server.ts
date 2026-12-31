@@ -6,6 +6,7 @@ import { logger } from "./config/logger.js";
 import { installProcessHandlers } from "./config/processHandlers.js";
 import { createLimitedServer } from "./config/requestLimits.js";
 import { applyServerTimeouts } from "./config/serverTimeouts.js";
+import { waitForBackgroundTasks } from "./utils/background.js";
 
 export type StartServerOptions = {
   connect?: () => Promise<void>;
@@ -35,6 +36,10 @@ export async function startServer(options: StartServerOptions = {}): Promise<Ser
   const shutdown = (signal: string) => {
     logger.info(`${signal} received, shutting down`);
     server.close(async () => {
+      // Stop accepting requests first, then let in-flight background work finish before the
+      // database connection goes away. waitForBackgroundTasks caps the wait so a stuck task
+      // cannot keep the process alive past the shutdown limit.
+      await waitForBackgroundTasks();
       await disconnect();
       process.exit(0);
     });
