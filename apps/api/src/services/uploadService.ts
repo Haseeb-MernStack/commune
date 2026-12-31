@@ -7,7 +7,7 @@ import { logger } from "../config/logger.js";
 import { Post } from "../models/Post.js";
 import { User } from "../models/User.js";
 import { AppError, badRequest } from "../utils/errors.js";
-import type { ImageExt } from "../utils/images.js";
+import { sanitizeImage, type ImageExt } from "../utils/images.js";
 
 /**
  * Storage layer. Two backends, chosen by environment variables:
@@ -34,6 +34,9 @@ const cloud =
 
 export const usesCloudStorage = cloud !== null;
 const FOLDER = "commune";
+// Cloudinary applies EXIF orientation when transforming an image. This incoming flag
+// also clears location metadata from the stored original, before delivery transformations.
+const UPLOAD_TRANSFORMATION = "fl_force_strip";
 
 if (isProd && !cloud) {
   logger.warn(
@@ -95,12 +98,12 @@ async function saveStored(name: string, buffer: Buffer): Promise<void> {
 
   const publicId = `${FOLDER}/${name.replace(/\.[a-z]+$/, "")}`;
   const timestamp = String(Math.floor(Date.now() / 1000));
+  const params = { public_id: publicId, timestamp, transformation: UPLOAD_TRANSFORMATION };
   const form = new FormData();
   form.set("file", new Blob([new Uint8Array(buffer)]), name);
   form.set("api_key", cloud.key);
-  form.set("timestamp", timestamp);
-  form.set("public_id", publicId);
-  form.set("signature", cloudinarySignature({ public_id: publicId, timestamp }, cloud.secret));
+  for (const [key, value] of Object.entries(params)) form.set(key, value);
+  form.set("signature", cloudinarySignature(params, cloud.secret));
 
   const res = await fetch(`https://api.cloudinary.com/v1_1/${cloud.name}/image/upload`, {
     method: "POST",
@@ -154,8 +157,14 @@ export function createUploadTicket(): UploadTicket {
     timestamp,
     publicId,
     allowedFormats,
+    transformation: UPLOAD_TRANSFORMATION,
     signature: cloudinarySignature(
-      { allowed_formats: allowedFormats, public_id: publicId, timestamp },
+      {
+        allowed_formats: allowedFormats,
+        public_id: publicId,
+        timestamp,
+        transformation: UPLOAD_TRANSFORMATION,
+      },
       cloud.secret,
     ),
   };
@@ -190,7 +199,7 @@ export async function confirmDirectUpload(id: string, format: string): Promise<s
 export async function saveImage(buffer: Buffer, ext: ImageExt): Promise<string> {
   // Random name: never use the client's filename.
   const name = `${crypto.randomBytes(16).toString("hex")}.${ext}`;
-  await saveStored(name, buffer);
+  await saveStored(name, cloud ? buffer : await sanitizeImage(buffer, ext));
   return `/uploads/${name}`;
 }
 

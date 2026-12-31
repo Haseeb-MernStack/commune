@@ -13,6 +13,7 @@ function sendToCloud(
     form.set("timestamp", ticket.timestamp);
     form.set("public_id", ticket.publicId);
     form.set("allowed_formats", ticket.allowedFormats);
+    form.set("transformation", ticket.transformation);
     form.set("signature", ticket.signature);
     form.set("file", file);
 
