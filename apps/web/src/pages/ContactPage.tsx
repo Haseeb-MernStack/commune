@@ -62,7 +62,13 @@ export default function ContactPage() {
       </label>
       <label>
         Message
-        <textarea value={fields.message} onChange={set("message")} rows={6} maxLength={2000} />
+        <textarea
+          value={fields.message}
+          onChange={set("message")}
+          rows={6}
+          maxLength={2000}
+          autoComplete="off"
+        />
       </label>
       {/* Honeypot: hidden from people, tempting for bots. */}
       <input

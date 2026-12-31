@@ -128,6 +128,14 @@ describe("MessagesPage empty conversations state", () => {
   });
 });
 
+describe("MessagesPage message field", () => {
+  it("turns off autocomplete so private message text is not saved by the browser", () => {
+    renderThread();
+
+    expect(screen.getByRole("textbox", { name: "Message" })).toHaveAttribute("autocomplete", "off");
+  });
+});
+
 describe("MessagesPage loading earlier messages", () => {
   it("shows an error and re-enables the button when the request fails", async () => {
     const user = userEvent.setup();
