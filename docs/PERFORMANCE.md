@@ -39,6 +39,27 @@ The **Lighthouse** workflow builds the web app, serves it, and runs Lighthouse (
 - **Budgets** are in `lighthouserc.json` (`assert`). They start loose (LCP 4.5 s, CLS 0.15, TBT 600 ms, 1 MB of JavaScript) so that only clear regressions fail. After a few runs on `main`, lower them to just above the typical values from the summary, and change them in the same pull request as any deliberate increase.
 - **Running it locally**: `npm run build -w @commune/web`, then `npx @lhci/cli@0.15.1 autorun --config=./lighthouserc.json`.
 
+## React provider render behaviour
+
+The web app uses a small provider tree. The current provider audit found:
+
+| Provider / store | Value stability | Behaviour |
+|---|---|---|
+| QueryClientProvider | Stable | Uses the shared QueryClient instance created in main.tsx. |
+| AuthProvider | Memoised | Context value is memoised; callbacks use useCallback. It changes when user or loading state changes. |
+| RealtimeProvider | No context value | Manages socket subscriptions in an effect keyed by userId and QueryClient. |
+| Toast store | External store | useSyncExternalStore notifies subscribers when the toast list changes. |
+
+Realtime notifications update React Query caches and do not directly update
+unrelated React consumers. The render regression test
+`apps/web/src/store/RealtimeProvider.renders.test.tsx` measures an unrelated
+consumer at 1 render before and 1 render after the notification handler runs
+(1 → 1, 0 additional renders). checks that an unrelated consumer's
+render count remains unchanged when the notification handler runs.
+
+No additional provider memoisation or context splitting was needed based on
+the inspected implementation.
+
 ## Query cache policy
 
 Each React Query family declares its `staleTime` and `gcTime` in `queryPolicy` (`apps/web/src/lib/queryKeys.ts`) instead of relying on one global 30-second default in `main.tsx`. Mutations still invalidate affected keys so a person's own edits are visible immediately.
