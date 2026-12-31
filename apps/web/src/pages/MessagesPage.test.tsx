@@ -9,11 +9,15 @@ const mockUseThread = vi.fn();
 const mockLoadOlder = vi.fn();
 const mockSendMessage = { isError: false, error: null, mutateAsync: vi.fn() };
 const mockMarkRead = { mutate: vi.fn() };
+const mockDeleteMessage = { isPending: false, mutate: vi.fn() };
+const mockClearChat = { isPending: false, mutate: vi.fn() };
 
 vi.mock("../hooks/useMessages", () => ({
   PENDING_PREFIX: "tmp-",
   loadOlder: (...args: unknown[]) => mockLoadOlder(...args),
   useConversations: () => mockUseConversations(),
+  useClearChat: () => mockClearChat,
+  useDeleteMessage: () => mockDeleteMessage,
   useMarkRead: () => mockMarkRead,
   useSendMessage: () => mockSendMessage,
   useStartChat: vi.fn(),
@@ -62,6 +66,8 @@ function renderThread() {
 
 beforeEach(() => {
   mockLoadOlder.mockReset();
+  mockDeleteMessage.mutate.mockReset();
+  mockClearChat.mutate.mockReset();
   mockUseConversations.mockReturnValue({ data: [], isLoading: false, isError: false });
   mockUseThread.mockReturnValue({ data: threadPage, isLoading: false, isError: false });
 });
@@ -160,5 +166,54 @@ describe("MessagesPage loading earlier messages", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load earlier messages" })).not.toBeInTheDocument();
     expect(mockLoadOlder).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("MessagesPage delete and clear", () => {
+  it("asks before deleting my message, then deletes it", async () => {
+    const user = userEvent.setup();
+    mockUseThread.mockReturnValue({
+      data: {
+        ...threadPage,
+        items: [{ ...threadPage.items[0], id: "mine1", senderId: "me", text: "My message" }],
+      },
+      isLoading: false,
+      isError: false,
+    });
+    renderThread();
+
+    await user.click(screen.getByRole("button", { name: "Delete message" }));
+    expect(screen.getByText("Delete for everyone?")).toBeInTheDocument();
+    expect(mockDeleteMessage.mutate).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(mockDeleteMessage.mutate).toHaveBeenCalledWith("mine1", expect.anything());
+  });
+
+  it("does not offer delete on the other person's message", () => {
+    renderThread();
+    expect(screen.queryByRole("button", { name: "Delete message" })).not.toBeInTheDocument();
+  });
+
+  it("asks before clearing the chat, then clears it", async () => {
+    const user = userEvent.setup();
+    renderThread();
+
+    await user.click(screen.getByRole("button", { name: "Clear chat" }));
+    expect(screen.getByText("Clear chat for you?")).toBeInTheDocument();
+    expect(mockClearChat.mutate).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    expect(mockClearChat.mutate).toHaveBeenCalledWith(undefined, expect.anything());
+  });
+
+  it("shows the empty state when the chat has no messages", () => {
+    mockUseThread.mockReturnValue({
+      data: { ...threadPage, items: [], nextCursor: null },
+      isLoading: false,
+      isError: false,
+    });
+    renderThread();
+    expect(screen.getByText("No messages yet. Say hello!")).toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@ import { createPollingBackoff } from "../lib/pollingBackoff";
 import { queryKeys, queryPolicy } from "../lib/queryKeys";
 import { useAuth } from "../store/auth";
 import { resetBadgeCountsBackoff, useBadgeCounts } from "./useBadgeCounts";
+import { deletedMessageIds } from "../lib/realtime";
 
 export type ThreadPage = MessagePage & { conversation?: ConversationDTO };
 
@@ -190,6 +191,98 @@ export function useStartChat(username: string) {
     onSuccess: () => {
       conversationsBackoff.reset();
       void qc.invalidateQueries({ queryKey: ["conversations"] });
+    },
+  });
+}
+
+/** Deletes my own message for everyone. Removes it at once, puts it back if the request fails. */
+export function useDeleteMessage(id: string) {
+  const qc = useQueryClient();
+  const key = ["thread", id];
+  return useMutation({
+    mutationFn: (messageId: string) =>
+      api<void>(`/messages/${id}/${messageId}`, { method: "DELETE" }),
+    onMutate: async (messageId) => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<ThreadPage>(key);
+      const removed = previous?.items.find((m) => m.id === messageId);
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old ? { ...old, items: old.items.filter((m) => m.id !== messageId) } : old,
+      );
+      return { removed };
+    },
+    onError: (_err, _messageId, ctx) => {
+      // Put back only the deleted message, so anything that arrived meanwhile stays.
+      if (!ctx?.removed) return;
+      const removed = ctx.removed;
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old ? { ...old, items: mergeMessages(old.items, [removed]) } : old,
+      );
+    },
+    onSuccess: () => {
+      conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["conversations"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
+    },
+  });
+}
+
+/** Clears this chat from my view only. Empties it at once, puts it back if the request fails. */
+export function useClearChat(id: string) {
+  const qc = useQueryClient();
+  const key = ["thread", id];
+  return useMutation({
+    mutationFn: () => api<void>(`/messages/${id}`, { method: "DELETE" }),
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<ThreadPage>(key);
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old
+          ? {
+              ...old,
+              items: [],
+              nextCursor: null,
+              conversation: old.conversation && {
+                ...old.conversation,
+                lastMessage: null,
+                unread: 0,
+              },
+            }
+          : old,
+      );
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      // Put back the cleared messages, keeping anything that arrived meanwhile.
+      const previous = ctx?.previous;
+      if (!previous) return;
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old
+          ? {
+              ...old,
+              items: mergeMessages(
+                old.items,
+                previous.items.filter((m) => !deletedMessageIds(id).includes(m.id)),
+              ),
+              nextCursor: previous.nextCursor,
+              conversation:
+                old.conversation && previous.conversation
+                  ? {
+                      ...old.conversation,
+                      lastMessage: previous.conversation.lastMessage,
+                      unread: previous.conversation.unread,
+                    }
+                  : (previous.conversation ?? old.conversation),
+            }
+          : previous,
+      );
+    },
+    onSuccess: () => {
+      conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["conversations"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
     },
   });
 }

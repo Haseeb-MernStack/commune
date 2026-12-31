@@ -3,6 +3,7 @@ import type { Socket } from "socket.io-client";
 import type {
   MessageNewEvent,
   MessageReadEvent,
+  MessageDeletedEvent,
   PresenceEvent,
   TypingEvent,
 } from "@commune/shared";
@@ -36,12 +37,23 @@ const RECONNECT_NOTICE_MS = 3000;
 interface State {
   connected: boolean;
   reconnecting: boolean;
+  /** conversation id -> message ids deleted live, kept so older pages cannot bring them back */
+  deletedIds: Record<string, string[]>;
+  /** Bumps when the connection recovers without replaying missed packets. */
+  resyncs: number;
   /** conversation id -> the other person is typing */
   typing: Record<string, boolean>;
   /** user id -> online (only known for people in conversations that are open) */
   presence: Record<string, boolean>;
 }
-let state: State = { connected: false, reconnecting: false, typing: {}, presence: {} };
+let state: State = {
+  connected: false,
+  reconnecting: false,
+  deletedIds: {},
+  resyncs: 0,
+  typing: {},
+  presence: {},
+};
 const listeners = new Set<() => void>();
 function setState(patch: Partial<State>) {
   state = { ...state, ...patch };
@@ -60,10 +72,12 @@ export function useRealtime<T>(select: (s: State) => T): T {
 }
 /** For code that is not a component (for example a query's refetch interval). */
 export const isRealtimeConnected = () => state.connected;
+export const deletedMessageIds = (conversationId: string) => state.deletedIds[conversationId] ?? [];
 
 // ---- Connection ----
 export interface RealtimeHandlers {
   onMessage: (e: MessageNewEvent) => void;
+  onDeleted: (e: MessageDeletedEvent) => void;
   onRead: (e: MessageReadEvent) => void;
   onNotification: () => void;
   /** After a reconnect, so anything missed while offline can be refetched. */
@@ -168,6 +182,7 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
     for (const id of wanted) joinNow(id);
     sendVisibility();
     if (hasConnectedBefore) {
+      setState({ resyncs: state.resyncs + 1 });
       handlers.onResync();
     }
     hasConnectedBefore = true;
@@ -190,6 +205,15 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
 
   s.on("message:new", handlers.onMessage);
   s.on("message:read", handlers.onRead);
+  s.on("message:deleted", (e: MessageDeletedEvent) => {
+    const existing = state.deletedIds[e.conversationId] ?? [];
+    if (!existing.includes(e.messageId)) {
+      setState({
+        deletedIds: { ...state.deletedIds, [e.conversationId]: [...existing, e.messageId] },
+      });
+    }
+    handlers.onDeleted(e);
+  });
   s.on("notification:new", handlers.onNotification);
   s.on("typing", (e: TypingEvent) => {
     window.clearTimeout(typingTimers.get(e.conversationId));
@@ -223,7 +247,14 @@ export function stopRealtime(): void {
   wanted.clear();
   typingTimers.forEach((t) => window.clearTimeout(t));
   typingTimers.clear();
-  state = { connected: false, reconnecting: false, typing: {}, presence: {} };
+  state = {
+    connected: false,
+    reconnecting: false,
+    deletedIds: {},
+    resyncs: 0,
+    typing: {},
+    presence: {},
+  };
   listeners.forEach((l) => l());
 }
 

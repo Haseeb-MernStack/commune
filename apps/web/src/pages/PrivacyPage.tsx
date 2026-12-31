@@ -89,6 +89,11 @@ export default function PrivacyPage() {
           is erased as described above. Backups are encrypted and replaced on a rolling schedule.
         </p>
         <p>
+          If you delete a message you sent, it is removed from our database for both people. If you
+          clear a chat, its history is removed from your view; when both people have cleared it, the
+          old messages are removed from our database.
+        </p>
+        <p>
           Messages you send through the <Link to="/contact">contact form</Link> are deleted from our
           database after {CONTACT_MESSAGE_RETENTION_DAYS} days, whether or not you have an account.
         </p>
