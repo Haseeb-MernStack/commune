@@ -54,9 +54,7 @@ Realtime notifications update React Query caches and do not directly update
 unrelated React consumers. The render regression test
 `apps/web/src/store/RealtimeProvider.renders.test.tsx` measures an unrelated
 consumer at 1 render before and 1 render after the notification handler runs
-(1 → 1, 0 additional renders). checks that an unrelated consumer's
-render count remains unchanged when the notification handler runs.
-
+(1 → 1, 0 additional renders).
 No additional provider memoisation or context splitting was needed based on
 the inspected implementation.
 
