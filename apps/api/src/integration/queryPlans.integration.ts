@@ -1,10 +1,10 @@
-import mongoose, { Types } from "mongoose";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { Types } from "mongoose";
+import { beforeAll, describe, expect, it } from "vitest";
+import { mongoUri, useTestDatabase } from "./database.js";
 import { expectIndexScan, stagesOf, type Explained } from "./planHelpers.js";
 
 // These tests need a real MongoDB. They run only when QUERY_PLAN_MONGODB_URI is set (CI does this
 // in .github/workflows/query-plans.yml; see docs/TESTING.md to run them locally).
-const uri = process.env.QUERY_PLAN_MONGODB_URI;
 
 const PAGE = 21; // the feed reads one more than a page of 20 to know if there is a next page
 const AUTHORS = Array.from({ length: 30 }, () => new Types.ObjectId());
@@ -21,9 +21,10 @@ let Message: (typeof import("../models/Message.js"))["Message"];
 const explain = async (query: { explain: (v: "executionStats") => unknown }) =>
   (await query.explain("executionStats")) as unknown as Explained;
 
-describe.skipIf(!uri)("query plans on a real MongoDB", () => {
+describe.skipIf(!mongoUri)("query plans on a real MongoDB", () => {
+  useTestDatabase();
+
   beforeAll(async () => {
-    await mongoose.connect(uri!, { dbName: `commune_plans_${process.pid}` });
     ({ Post } = await import("../models/Post.js"));
     ({ Notification } = await import("../models/Notification.js"));
     ({ Message } = await import("../models/Message.js"));
@@ -58,11 +59,6 @@ describe.skipIf(!uri)("query plans on a real MongoDB", () => {
       })),
     );
   }, 60_000);
-
-  afterAll(async () => {
-    await mongoose.connection.dropDatabase();
-    await mongoose.disconnect();
-  });
 
   it("profile posts: one author, newest first", async () => {
     const plan = await explain(Post.find({ author: AUTHORS[0] }).sort({ _id: -1 }).limit(PAGE));
