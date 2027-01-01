@@ -319,6 +319,7 @@ export interface MessageDTO {
   senderId: string;
   text: string;
   createdAt: string;
+  deletedAt?: string;
 }
 
 export interface ConversationDTO {
@@ -767,6 +768,7 @@ export interface MessageReadEvent {
 export interface MessageDeletedEvent {
   conversationId: string;
   messageId: string;
+  deletedAt: string;
 }
 /** Sent between the two people in a conversation. */
 export interface TypingEvent {

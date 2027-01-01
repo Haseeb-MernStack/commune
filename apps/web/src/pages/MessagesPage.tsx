@@ -8,6 +8,7 @@ import EmojiButton from "../components/EmojiButton";
 import Avatar from "../components/Avatar";
 import PlusBadge from "../components/PlusBadge";
 import RelativeTime from "../components/RelativeTime";
+import PostMenu from "../components/PostMenu";
 import {
   PENDING_PREFIX,
   loadOlder,
@@ -126,15 +127,16 @@ function Thread({ id }: { id: string }) {
   const reconnecting = useRealtime((s) => s.reconnecting);
   const typing = useRealtime((s) => s.typing[id] === true);
   const online = useRealtime((s) => (otherId ? s.presence[otherId] === true : false));
-  const deletedIds = useRealtime((s) => s.deletedIds[id]);
-  const deletedRef = useRef<string[]>([]);
+  const deletedAt = useRealtime((s) => s.deletedAt[id]);
+  const deletedAtRef = useRef<Record<string, string>>({});
   useEffect(() => {
-    deletedRef.current = Array.isArray(deletedIds) ? deletedIds : [];
-    if (deletedIds?.length) {
-      const gone = new Set(deletedIds);
-      setOlder((o) => o.filter((m) => !gone.has(m.id)));
-    }
-  }, [deletedIds]);
+    const redactions =
+      deletedAt && typeof deletedAt === "object" ? deletedAt : ({} as Record<string, string>);
+    deletedAtRef.current = redactions;
+    setOlder((items) =>
+      items.map((m) => (redactions[m.id] ? { ...m, text: "", deletedAt: redactions[m.id] } : m)),
+    );
+  }, [deletedAt]);
   const resyncs = useRealtime((s) => s.resyncs);
   useEffect(() => {
     if (!resyncs) return;
@@ -208,8 +210,14 @@ function Thread({ id }: { id: string }) {
     try {
       const page = await loadOlder(id, cursor);
       if (gen !== historyGen.current) return;
-      const gone = new Set(deletedRef.current);
-      setOlder((o) => [...page.items.filter((m) => !gone.has(m.id)), ...o]);
+      setOlder((o) => [
+        ...page.items.map((m) =>
+          deletedAtRef.current[m.id]
+            ? { ...m, text: "", deletedAt: deletedAtRef.current[m.id] }
+            : m,
+        ),
+        ...o,
+      ]);
       setOlderCursor(page.nextCursor);
     } catch {
       if (gen !== historyGen.current) return;
@@ -273,11 +281,16 @@ function Thread({ id }: { id: string }) {
                     onError: () => {
                       setOlder((o) => {
                         const seen = new Set(o.map((m) => m.id));
-                        const gone = new Set(deletedRef.current);
-                        return [
-                          ...previousOlder.filter((m) => !seen.has(m.id) && !gone.has(m.id)),
-                          ...o,
-                        ];
+                        const restored = previousOlder.map((m) =>
+                          deletedAtRef.current[m.id]
+                            ? {
+                                ...m,
+                                text: "",
+                                deletedAt: deletedAtRef.current[m.id],
+                              }
+                            : m,
+                        );
+                        return [...restored.filter((m) => !seen.has(m.id)), ...o];
                       });
                       setOlderCursor(previousCursor);
                       showToast({ title: "Could not clear chat", body: "Please try again." });
@@ -330,7 +343,9 @@ function Thread({ id }: { id: string }) {
               className={`bubble-row${mine ? " mine" : ""}${pending ? " pending" : ""}`}
             >
               <div className="bubble">
-                <span>{m.text}</span>
+                <span className={m.deletedAt ? "deleted-message" : undefined}>
+                  {m.deletedAt ? "This message was deleted" : m.text}
+                </span>
                 <time
                   className="bubble-time"
                   dateTime={m.createdAt}
@@ -346,6 +361,7 @@ function Thread({ id }: { id: string }) {
                   )}
                 {mine &&
                   !pending &&
+                  !m.deletedAt &&
                   (confirmDeleteId === m.id ? (
                     <span className="bubble-delete-confirm">
                       Delete for everyone?
@@ -355,19 +371,27 @@ function Thread({ id }: { id: string }) {
                         onClick={() => {
                           const gen = historyGen.current;
                           const wasOlder = older.some((x) => x.id === m.id);
-                          setOlder((o) => o.filter((x) => x.id !== m.id));
+                          const optimisticDeletedAt = new Date().toISOString();
+                          setOlder((o) =>
+                            o.map((x) =>
+                              x.id === m.id
+                                ? { ...x, text: "", deletedAt: optimisticDeletedAt }
+                                : x,
+                            ),
+                          );
                           setConfirmDeleteId(null);
                           deleteMessage.mutate(m.id, {
                             onError: () => {
                               if (wasOlder && gen === historyGen.current) {
+                                const liveDeletedAt = deletedAtRef.current[m.id];
                                 setOlder((o) =>
-                                  o.some((x) => x.id === m.id)
-                                    ? o
-                                    : [...o, m].sort(
-                                        (a, b) =>
-                                          a.createdAt.localeCompare(b.createdAt) ||
-                                          a.id.localeCompare(b.id),
-                                      ),
+                                  o.map((x) =>
+                                    x.id === m.id
+                                      ? liveDeletedAt
+                                        ? { ...m, text: "", deletedAt: liveDeletedAt }
+                                        : m
+                                      : x,
+                                  ),
                                 );
                               }
                               showToast({
@@ -385,13 +409,19 @@ function Thread({ id }: { id: string }) {
                       </button>
                     </span>
                   ) : (
-                    <button
-                      className="link-btn bubble-delete"
-                      disabled={clearChat.isPending}
-                      onClick={() => setConfirmDeleteId(m.id)}
-                    >
-                      Delete message
-                    </button>
+                    <PostMenu
+                      label="Message options"
+                      items={[
+                        {
+                          key: "delete",
+                          label: "Delete message",
+                          icon: "trash",
+                          danger: true,
+                          disabled: deleteMessage.isPending || clearChat.isPending,
+                          onSelect: () => setConfirmDeleteId(m.id),
+                        },
+                      ]}
+                    />
                   ))}
               </div>
             </div>

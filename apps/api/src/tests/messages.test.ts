@@ -175,11 +175,13 @@ describe("message routes", () => {
         unread: { [ME]: 2 },
       })) as never);
     const base = Date.parse("2026-10-26T10:00:00Z");
+    const deletedAt = new Date("2026-10-26T10:00:02Z");
     const rows = [3, 2, 1].map((i) => ({
       _id: oid(),
       conversation: convoId,
       sender: OTHER,
-      text: `m${i}`,
+      text: i === 2 ? "private deleted text" : `m${i}`,
+      ...(i === 2 ? { deletedAt } : {}),
       createdAt: new Date(base + i * 1000),
     }));
     vi.spyOn(Message, "find").mockImplementation((() => ({
@@ -189,7 +191,9 @@ describe("message routes", () => {
 
     const res = await request(app).get(`/api/messages/${convoId}?limit=2`).set(auth);
     expect(res.status).toBe(200);
-    expect(res.body.items.map((m: { text: string }) => m.text)).toEqual(["m2", "m3"]);
+    expect(res.body.items.map((m: { text: string }) => m.text)).toEqual(["", "m3"]);
+    expect(res.body.items[0]).toMatchObject({ text: "", deletedAt: deletedAt.toISOString() });
+    expect(JSON.stringify(res.body)).not.toContain("private deleted text");
     expect(res.body.nextCursor).toBe(rows[1]!._id.toString());
     // reading the latest page clears the unread counter
     expect(update).toHaveBeenCalledWith(
@@ -303,10 +307,9 @@ describe("message routes", () => {
     const outsider = await request(app).get(`/api/messages/${convoId}?after=${afterId}`).set(auth);
     expect(outsider.status).toBe(404);
   });
-  it("delete your own latest message and fix preview and unread", async () => {
+  it("soft-delete your own latest message, replace the preview, and keep unread", async () => {
     const convoId = oid();
     const messageId = oid();
-    const previousAt = new Date("2026-10-26T09:00:00Z");
     const deletedAt = new Date("2026-10-26T10:00:00Z");
     vi.spyOn(Conversation, "findById").mockImplementation((() =>
       leanOf({
@@ -325,23 +328,20 @@ describe("message routes", () => {
           text: "bye",
           createdAt: deletedAt,
         })) as never)
-
       .mockImplementationOnce((() => ({
         sort: () =>
           leanOf({
-            _id: oid(),
+            _id: messageId,
             conversation: convoId,
-            sender: OTHER,
-            text: "previous",
-            createdAt: previousAt,
+            sender: ME,
+            text: "",
+            deletedAt,
+            createdAt: deletedAt,
           }),
       })) as never);
-    vi.spyOn(Message, "find").mockImplementation((() => ({
-      sort: () => ({
-        limit: () => ({ select: () => leanOf([{ _id: messageId }, { _id: oid() }]) }),
-      }),
-    })) as never);
-    const deleteOne = vi.spyOn(Message, "deleteOne").mockResolvedValue({} as never);
+    const updateMessage = vi
+      .spyOn(Message, "updateOne")
+      .mockResolvedValue({ modifiedCount: 1 } as never);
     const update = vi.spyOn(Conversation, "updateOne").mockResolvedValue({} as never);
 
     const res = await request(app).delete(`/api/messages/${convoId}/${messageId}`).set(auth);
@@ -349,26 +349,49 @@ describe("message routes", () => {
     expect(findOne.mock.calls[0]?.[0]).toEqual({
       _id: messageId.toString(),
       conversation: convoId.toString(),
-      sender: ME,
     });
-    expect(deleteOne).toHaveBeenCalledWith({ _id: messageId });
+    expect(updateMessage).toHaveBeenCalledWith(
+      { _id: messageId, deletedAt: { $exists: false } },
+      { $set: { text: "", deletedAt: expect.any(Date) } },
+    );
     expect(update).toHaveBeenCalledWith(
       { _id: convoId.toString(), lastMessageAt: { $lte: deletedAt } },
       {
         $set: {
-          lastMessageText: "previous",
-          lastMessageSender: OTHER,
-          lastMessageAt: previousAt,
+          lastMessageText: "Message deleted",
+          lastMessageSender: ME,
+          lastMessageAt: deletedAt,
         },
       },
     );
-    expect(update).toHaveBeenCalledWith(
-      { _id: convoId.toString(), [`unread.${OTHER.toString()}`]: { $gt: 0 } },
-      { $inc: { [`unread.${OTHER.toString()}`]: -1 } },
-    );
+    expect(update.mock.calls).toHaveLength(1);
   });
 
-  it("404 when deleting a missing message or someone else's", async () => {
+  it("forbids deleting another person's message", async () => {
+    const convoId = oid();
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: {},
+      })) as never);
+    vi.spyOn(Message, "findOne").mockImplementation((() =>
+      leanOf({
+        _id: oid(),
+        conversation: convoId,
+        sender: OTHER,
+        text: "not mine",
+        createdAt: new Date(),
+      })) as never);
+    const updateMessage = vi.spyOn(Message, "updateOne").mockResolvedValue({} as never);
+
+    const res = await request(app).delete(`/api/messages/${convoId}/${oid()}`).set(auth);
+    expect(res.status).toBe(403);
+    expect(updateMessage).not.toHaveBeenCalled();
+  });
+
+  it("404 when deleting a missing message", async () => {
     const convoId = oid();
     vi.spyOn(Conversation, "findById").mockImplementation((() =>
       leanOf({
@@ -378,11 +401,11 @@ describe("message routes", () => {
         unread: {},
       })) as never);
     vi.spyOn(Message, "findOne").mockImplementation((() => leanOf(null)) as never);
-    const deleteOne = vi.spyOn(Message, "deleteOne").mockResolvedValue({} as never);
+    const updateMessage = vi.spyOn(Message, "updateOne").mockResolvedValue({} as never);
 
     const res = await request(app).delete(`/api/messages/${convoId}/${oid()}`).set(auth);
     expect(res.status).toBe(404);
-    expect(deleteOne).not.toHaveBeenCalled();
+    expect(updateMessage).not.toHaveBeenCalled();
   });
 
   it("clear a chat for me only when the other person has not cleared", async () => {

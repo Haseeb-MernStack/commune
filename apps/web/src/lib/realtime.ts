@@ -37,8 +37,8 @@ const RECONNECT_NOTICE_MS = 3000;
 interface State {
   connected: boolean;
   reconnecting: boolean;
-  /** conversation id -> message ids deleted live, kept so older pages cannot bring them back */
-  deletedIds: Record<string, string[]>;
+  /** conversation id -> deleted message id -> deletion time, used to redact late page results */
+  deletedAt: Record<string, Record<string, string>>;
   /** Bumps when the connection recovers without replaying missed packets. */
   resyncs: number;
   /** conversation id -> the other person is typing */
@@ -49,7 +49,7 @@ interface State {
 let state: State = {
   connected: false,
   reconnecting: false,
-  deletedIds: {},
+  deletedAt: {},
   resyncs: 0,
   typing: {},
   presence: {},
@@ -72,7 +72,8 @@ export function useRealtime<T>(select: (s: State) => T): T {
 }
 /** For code that is not a component (for example a query's refetch interval). */
 export const isRealtimeConnected = () => state.connected;
-export const deletedMessageIds = (conversationId: string) => state.deletedIds[conversationId] ?? [];
+export const deletedMessageAt = (conversationId: string, messageId: string) =>
+  state.deletedAt[conversationId]?.[messageId];
 
 // ---- Connection ----
 export interface RealtimeHandlers {
@@ -206,10 +207,13 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
   s.on("message:new", handlers.onMessage);
   s.on("message:read", handlers.onRead);
   s.on("message:deleted", (e: MessageDeletedEvent) => {
-    const existing = state.deletedIds[e.conversationId] ?? [];
-    if (!existing.includes(e.messageId)) {
+    const existing = state.deletedAt[e.conversationId] ?? {};
+    if (!existing[e.messageId]) {
       setState({
-        deletedIds: { ...state.deletedIds, [e.conversationId]: [...existing, e.messageId] },
+        deletedAt: {
+          ...state.deletedAt,
+          [e.conversationId]: { ...existing, [e.messageId]: e.deletedAt },
+        },
       });
     }
     handlers.onDeleted(e);
@@ -250,7 +254,7 @@ export function stopRealtime(): void {
   state = {
     connected: false,
     reconnecting: false,
-    deletedIds: {},
+    deletedAt: {},
     resyncs: 0,
     typing: {},
     presence: {},

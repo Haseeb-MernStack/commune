@@ -59,6 +59,7 @@ interface LeanMessage {
   sender: unknown;
   text: string;
   createdAt: Date;
+  deletedAt?: Date | null;
 }
 
 const str = (v: unknown) => String(v);
@@ -76,8 +77,9 @@ function toMessageDTO(m: LeanMessage): MessageDTO {
     id: str(m._id),
     conversationId: str(m.conversation),
     senderId: str(m.sender),
-    text: m.text,
+    text: m.deletedAt ? "" : m.text,
     createdAt: m.createdAt.toISOString(),
+    ...(m.deletedAt ? { deletedAt: m.deletedAt.toISOString() } : {}),
   };
 }
 
@@ -180,7 +182,9 @@ async function refreshConversationPreview(convoId: string, guardAt: Date) {
     {
       $set: latest
         ? {
-            lastMessageText: latest.text.slice(0, PREVIEW_LENGTH),
+            lastMessageText: latest.deletedAt
+              ? "Message deleted"
+              : latest.text.slice(0, PREVIEW_LENGTH),
             lastMessageSender: latest.sender,
             lastMessageAt: latest.createdAt,
           }
@@ -402,42 +406,31 @@ export async function deleteMessage(req: Request, res: Response) {
   const message = (await Message.findOne({
     _id: messageId,
     conversation: str(convo._id),
-    sender: me,
   }).lean()) as unknown as LeanMessage | null;
-  // Same answer for missing and not yours, so ids can't be probed.
   if (!message) throw notFound("Message not found");
-
-  // The other person's unread messages are my newest ones, as many as their
-  // counter says. Deleting one of those lowers the counter, wherever it sits.
-  const otherUnread = Number(convo.unread?.[otherId] ?? 0);
-  let wasUnread = false;
-  if (otherUnread > 0) {
-    const unreadIds = (await Message.find({ conversation: str(convo._id), sender: me })
-      .sort({ _id: -1 })
-      .limit(otherUnread)
-      .select("_id")
-      .lean()) as unknown as { _id: unknown }[];
-    wasUnread = unreadIds.some((m) => str(m._id) === messageId);
+  if (str(message.sender) !== me) throw forbidden("You can only delete your own messages");
+  if (message.deletedAt) {
+    await refreshConversationPreview(str(convo._id), message.createdAt);
+    res.status(204).end();
+    return;
   }
 
-  await Message.deleteOne({ _id: message._id });
+  const deletedAt = new Date();
+  const result = await Message.updateOne(
+    { _id: message._id, deletedAt: { $exists: false } },
+    { $set: { text: "", deletedAt } },
+  );
   await refreshConversationPreview(str(convo._id), message.createdAt);
 
-  if (wasUnread) {
-    // Decrement atomically and only while still positive, so a concurrent
-    // read or send is not overwritten.
-    await Conversation.updateOne(
-      { _id: str(convo._id), [`unread.${otherId}`]: { $gt: 0 } },
-      { $inc: { [`unread.${otherId}`]: -1 } },
+  if (result.modifiedCount > 0) {
+    await enqueueConversationEmit(str(convo._id), () =>
+      emitToUsers([me, otherId], "message:deleted", {
+        conversationId: str(convo._id),
+        messageId,
+        deletedAt: deletedAt.toISOString(),
+      }),
     );
   }
-  await invalidateUnread("messages", otherId);
-  await enqueueConversationEmit(str(convo._id), () =>
-    emitToUsers([me, otherId], "message:deleted", {
-      conversationId: str(convo._id),
-      messageId,
-    }),
-  );
   res.status(204).end();
 }
 

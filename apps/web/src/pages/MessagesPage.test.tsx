@@ -190,7 +190,8 @@ describe("MessagesPage delete and clear", () => {
     });
     renderThread();
 
-    await user.click(screen.getByRole("button", { name: "Delete message" }));
+    await user.click(screen.getByRole("button", { name: "Message options" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete message" }));
     expect(screen.getByText("Delete for everyone?")).toBeInTheDocument();
     expect(mockDeleteMessage.mutate).not.toHaveBeenCalled();
 
@@ -198,9 +199,32 @@ describe("MessagesPage delete and clear", () => {
     expect(mockDeleteMessage.mutate).toHaveBeenCalledWith("mine1", expect.anything());
   });
 
+  it("shows a tombstone without offering delete for a deleted message", () => {
+    mockUseThread.mockReturnValue({
+      data: {
+        ...threadPage,
+        items: [
+          {
+            ...threadPage.items[0],
+            id: "mine1",
+            senderId: "me",
+            text: "",
+            deletedAt: "2026-01-02T00:00:01.000Z",
+          },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    });
+    renderThread();
+
+    expect(screen.getByText("This message was deleted")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Message options" })).not.toBeInTheDocument();
+  });
+
   it("does not offer delete on the other person's message", () => {
     renderThread();
-    expect(screen.queryByRole("button", { name: "Delete message" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Message options" })).not.toBeInTheDocument();
   });
 
   it("asks before clearing the chat, then clears it", async () => {

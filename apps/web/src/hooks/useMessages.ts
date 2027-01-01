@@ -5,7 +5,7 @@ import { createPollingBackoff } from "../lib/pollingBackoff";
 import { queryKeys, queryPolicy } from "../lib/queryKeys";
 import { useAuth } from "../store/auth";
 import { resetBadgeCountsBackoff, useBadgeCounts } from "./useBadgeCounts";
-import { deletedMessageIds } from "../lib/realtime";
+import { deletedMessageAt } from "../lib/realtime";
 
 export type ThreadPage = MessagePage & { conversation?: ConversationDTO };
 
@@ -195,7 +195,7 @@ export function useStartChat(username: string) {
   });
 }
 
-/** Deletes my own message for everyone. Removes it at once, puts it back if the request fails. */
+/** Deletes my own message for everyone. Redacts it at once, restores it if the request fails. */
 export function useDeleteMessage(id: string) {
   const qc = useQueryClient();
   const key = ["thread", id];
@@ -205,19 +205,37 @@ export function useDeleteMessage(id: string) {
     onMutate: async (messageId) => {
       await qc.cancelQueries({ queryKey: key });
       const previous = qc.getQueryData<ThreadPage>(key);
-      const removed = previous?.items.find((m) => m.id === messageId);
+      const previousMessage = previous?.items.find((m) => m.id === messageId);
       qc.setQueryData<ThreadPage>(key, (old) =>
-        old ? { ...old, items: old.items.filter((m) => m.id !== messageId) } : old,
+        old
+          ? {
+              ...old,
+              items: old.items.map((m) =>
+                m.id === messageId ? { ...m, text: "", deletedAt: new Date().toISOString() } : m,
+              ),
+            }
+          : old,
       );
-      return { removed };
+      return { previousMessage };
     },
     onError: (_err, _messageId, ctx) => {
-      // Put back only the deleted message, so anything that arrived meanwhile stays.
-      if (!ctx?.removed) return;
-      const removed = ctx.removed;
-      qc.setQueryData<ThreadPage>(key, (old) =>
-        old ? { ...old, items: mergeMessages(old.items, [removed]) } : old,
-      );
+      if (ctx?.previousMessage) {
+        const previousMessage = ctx.previousMessage;
+        const deletedAt = deletedMessageAt(id, previousMessage.id);
+        const restored = deletedAt ? { ...previousMessage, text: "", deletedAt } : previousMessage;
+        qc.setQueryData<ThreadPage>(key, (old) =>
+          old
+            ? {
+                ...old,
+                items: old.items.some((m) => m.id === restored.id)
+                  ? old.items.map((m) => (m.id === restored.id ? restored : m))
+                  : mergeMessages(old.items, [restored]),
+              }
+            : old,
+        );
+      }
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["conversations"] });
     },
     onSuccess: () => {
       conversationsBackoff.reset();
@@ -263,7 +281,10 @@ export function useClearChat(id: string) {
               ...old,
               items: mergeMessages(
                 old.items,
-                previous.items.filter((m) => !deletedMessageIds(id).includes(m.id)),
+                previous.items.map((m) => {
+                  const deletedAt = deletedMessageAt(id, m.id);
+                  return deletedAt ? { ...m, text: "", deletedAt } : m;
+                }),
               ),
               nextCursor: previous.nextCursor,
               conversation:

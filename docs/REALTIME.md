@@ -27,6 +27,7 @@ Browser ──REST (send, save, read)──► Vercel API ──► MongoDB
 | --- | --- | --- |
 | `message:new` | API → user's tabs | A message arrived (also syncs the sender's other tabs) |
 | `message:read` | API → sender | The other person read the conversation ("Seen") |
+| `message:deleted` | API → both people | A sent message was redacted; its id and deletion time replace its text in open threads |
 | `notification:new` | API → user | A like, comment or follow: the client refetches |
 | `conversation:join/leave` | browser → service | Verified membership, needed for typing and presence |
 | `typing` | browser ↔ browser | Throttled to one event per 2.5 s |

@@ -1187,7 +1187,6 @@
     margin-top: 2px;
   }
 
-  .bubble-delete,
   .bubble-delete-confirm {
     display: block;
     text-align: right;
@@ -1197,6 +1196,18 @@
 
   .bubble-delete-confirm .link-btn {
     margin-left: 6px;
+  }
+
+  .bubble .ig-icon-btn {
+    display: block;
+    width: 28px;
+    height: 28px;
+    margin: 4px 0 0 auto;
+  }
+
+  .deleted-message {
+    color: var(--muted);
+    font-style: italic;
   }
 
   .chat-clear,

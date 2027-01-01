@@ -5,6 +5,7 @@ const messageSchema = new Schema({
   sender: { type: Schema.Types.ObjectId, ref: "User", required: true },
   text: { type: String, required: true, maxlength: 1000 },
   createdAt: { type: Date, default: Date.now },
+  deletedAt: { type: Date },
 });
 
 // Paging by id walks this index by _id, which is unique and increases over time (no ties).
