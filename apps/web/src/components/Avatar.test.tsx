@@ -1,5 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { hueIndexFor } from "../lib/hue";
 import Avatar from "./Avatar";
 
 describe("Avatar", () => {
@@ -31,5 +32,13 @@ describe("Avatar", () => {
   it("names a person without a photo", () => {
     render(<Avatar username="sam" />);
     expect(screen.getByRole("img", { name: "sam, no profile photo" })).toHaveTextContent("S");
+  });
+
+  it("puts the fallback colour on a hue class, not inline", () => {
+    const { container } = render(<Avatar username="sam" />);
+    const fallback = container.querySelector(".avatar-fallback") as HTMLElement;
+    expect(fallback).toHaveClass(`avatar-hue-${hueIndexFor("sam")}`);
+    expect(fallback.style.background).toBe("");
+    expect(fallback.style.color).toBe("");
   });
 });
