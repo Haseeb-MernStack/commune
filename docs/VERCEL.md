@@ -54,10 +54,13 @@ Files in `apps/web/public/` have fixed names, so browsers and the CDN keep their
 may keep the old version until the cache expires. Rename the file instead (for example
 `icon-192-v2.png` or `og-default-2027.jpg`) and update the references:
 
-- Icons and the favicon are referenced in `apps/web/index.html` and
-  `apps/web/public/manifest.webmanifest`.
+- Icons and the favicon are referenced in `apps/web/index.html`,
+  `apps/web/public/manifest.webmanifest` and `apps/web/public/sw.js`. Update both the `PRECACHE`
+  list and the notification `icon`/`badge` paths in the service worker, and keep the old icon files
+  available while older workers still reference them.
 - The default social image is referenced by the `og:image` and `twitter:image` tags in
-  `apps/web/index.html`.
+  `apps/web/index.html` and by `DEFAULT_IMAGE` in `apps/api/src/controllers/shareController.ts`
+  for API-generated link previews.
 - `robots.txt`, `sitemap.xml` and `.well-known/security.txt` are fetched by their well-known paths;
   their hourly cache expires quickly, but still update the content rather than relying on an
   immediate purge.
