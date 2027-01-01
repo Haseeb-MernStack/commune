@@ -18,7 +18,7 @@
     "typecheck": "npm run typecheck -w @commune/shared && npm run typecheck -w @commune/api && npm run typecheck -w @commune/web && npm run typecheck -w @commune/realtime",
     "test": "npm run test -w @commune/api && npm run test -w @commune/realtime && npm run test -w @commune/web",
     "format": "prettier --write .",
-    "lint": "eslint .",
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint .",
     "lint:api-docs": "redocly lint docs/openapi.yaml",
     "format:check": "prettier --check .",
     "e2e": "playwright test",
@@ -45,7 +45,7 @@
   },
   "lint-staged": {
     "*.{ts,tsx,js,mjs}": [
-      "eslint --fix --no-warn-ignored",
+      "eslint --fix --no-warn-ignored --cache --cache-location node_modules/.cache/eslint",
       "prettier --write"
     ],
     "*.{json,md,css,yml}": "prettier --write"
