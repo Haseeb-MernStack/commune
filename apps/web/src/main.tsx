@@ -17,6 +17,7 @@ import "@fontsource-variable/bricolage-grotesque";
 import "./styles/global.css";
 import "./styles/theme.css";
 import "./styles/skeleton.css";
+import "./styles/print.css";
 
 // Error reporting goes first so an error while starting up is caught. Anything the first screen
 // does not need runs later, when the browser is idle (see lib/idle.ts). Sound unlock only adds

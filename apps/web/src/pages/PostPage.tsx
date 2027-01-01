@@ -194,6 +194,11 @@ export default function PostPage() {
                   </button>
                 )}
               </div>
+              {canEdit && editingId === c.id && (
+                <p className="post-body print-only">
+                  <RichText text={c.content} />
+                </p>
+              )}
               {canEdit && editingId === c.id ? (
                 <div className="post-edit">
                   {/* eslint-disable jsx-a11y-x/no-autofocus -- Editing starts only after the user selects Edit, so focusing the editor is intentional. */}
