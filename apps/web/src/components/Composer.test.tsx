@@ -80,6 +80,16 @@ describe("Composer paid posts", () => {
   });
 });
 
+describe("Composer premium content field", () => {
+  it("turns off autocomplete so unlocked-content text is not saved by the browser", async () => {
+    const user = userEvent.setup();
+    render(<Composer />);
+    await user.click(screen.getByRole("checkbox", { name: /paid/i }));
+
+    expect(ui.premium()).toHaveAttribute("autocomplete", "off");
+  });
+});
+
 describe("Composer while a post is sending", () => {
   /** Resolves the post that was sent, as the server answering after the person kept typing. */
   const succeed = () => {

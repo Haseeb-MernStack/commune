@@ -77,6 +77,7 @@ function Composer({
           placeholder={placeholder}
           rows={1}
           maxLength={MESSAGE_MAX_LENGTH}
+          autoComplete="off"
           aria-label="Message"
         />
         <EmojiButton
