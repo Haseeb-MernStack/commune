@@ -43,6 +43,7 @@ function RichText({ text, highlight }: { text: string; highlight?: string }) {
             key={i}
             className="rich-link"
             href={part.href}
+            data-external-link={new URL(part.href).origin !== window.location.origin || undefined}
             target="_blank"
             rel="noopener noreferrer nofollow ugc"
             title={part.href}

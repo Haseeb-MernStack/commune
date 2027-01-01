@@ -274,6 +274,11 @@ function PostCard({
           label={`More options for the post by @${post.author.username}`}
         />
       </header>
+      {editing && post.content && (
+        <p className="post-body print-only">
+          <RichText text={post.content} />
+        </p>
+      )}
       {editing ? (
         <div className="post-edit">
           {/* eslint-disable jsx-a11y-x/no-autofocus -- Editing starts only after the user selects Edit post, so focusing the editor is intentional. */}

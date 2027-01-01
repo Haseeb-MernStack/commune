@@ -1,4 +1,8 @@
 @layer pages {
+  .print-only {
+    display: none;
+  }
+
   @media print {
     /* Only a profile or a single post followed by its comment composer. */
     html:has(#main > .profile, #main > .post + .composer) {
@@ -45,6 +49,10 @@
       form,
       button:not(.image-open) {
         display: none;
+      }
+
+      .print-only {
+        display: block;
       }
 
       .shell,
@@ -109,7 +117,7 @@
         font-size: 10pt;
       }
 
-      a.rich-link[href^="http"]::after {
+      a.rich-link[data-external-link]::after {
         content: " (" attr(href) ")";
         overflow-wrap: anywhere;
       }
