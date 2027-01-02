@@ -62,4 +62,24 @@ describe("mergeMessages", () => {
     // Idempotent: merging the same incoming batch a second time yields the same result.
     expect(mergeMessages(merged, incoming)).toEqual(merged);
   });
+
+  it("replaces a cached live message with an incoming tombstone", () => {
+    const tombstone = {
+      ...msg("m1", "2026-01-01T00:00:01.000Z"),
+      text: "",
+      deletedAt: "2026-01-02T00:00:00.000Z",
+    };
+
+    expect(mergeMessages([msg("m1", tombstone.createdAt)], [tombstone])).toEqual([tombstone]);
+  });
+
+  it("keeps an existing tombstone when a stale live message arrives", () => {
+    const tombstone = {
+      ...msg("m1", "2026-01-01T00:00:01.000Z"),
+      text: "",
+      deletedAt: "2026-01-02T00:00:00.000Z",
+    };
+
+    expect(mergeMessages([tombstone], [msg("m1", tombstone.createdAt)])).toEqual([tombstone]);
+  });
 });

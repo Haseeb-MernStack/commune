@@ -95,9 +95,9 @@ export function mergeMessages(existing: MessageDTO[], incoming: MessageDTO[]): M
     else if (!savedById.has(m.id)) savedById.set(m.id, m);
   }
   for (const m of incoming) {
-    if (!m.id.startsWith(PENDING_PREFIX) && !savedById.has(m.id)) {
-      savedById.set(m.id, m);
-    }
+    if (m.id.startsWith(PENDING_PREFIX)) continue;
+    const existingMessage = savedById.get(m.id);
+    if (!existingMessage || (m.deletedAt && !existingMessage.deletedAt)) savedById.set(m.id, m);
   }
 
   const saved = [...savedById.values()].sort((a, b) => {
