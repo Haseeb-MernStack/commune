@@ -212,7 +212,8 @@ One row per account. This is the collection everything else points at.
   count, so a profile reads a field instead of counting rows; migration
   `0003` recounts them); `pushMessages` (default `true`);
   `pushSocial` (default `true`); `failedLogins` (default `0`, never
-  selected); `lockUntil` (optional, default `null`, never selected).
+  selected); `lockUntil` (optional, default `null`, never selected);
+  `sessionVersion` (default `0`, goes up with every new password).
   `createdAt` and `updatedAt` are added by Mongoose timestamps.
 - **Indexes:** `username`, unique, with a case-insensitive collation (`en`,
   strength 2), so `Sam` and `sam` are the same account. `email` and
@@ -253,7 +254,8 @@ password.
 Sessions. The same pattern as `AuthToken`: only the hash is stored.
 
 - **Fields:** `user` (a `User` reference); `tokenHash` (unique, hash only);
-  `expiresAt`.
+  `sessionVersion` (default `0`: the account's `sessionVersion` when the
+  session was authorised; a row with another number is refused); `expiresAt`.
 - **Indexes:** `user`; `tokenHash`, unique; `expiresAt`, TTL
   (`expireAfterSeconds: 0`).
 - **Growth:** One row per session. The token is rotated on every refresh:
@@ -517,7 +519,7 @@ One line of a person's security activity: something that happened to the account
 owner may want to recognise. Shown to the owner in Settings, and only to them.
 
 - **Fields:** `user`; `type` (`account_created`, `sign_in`, `password_reset`,
-  `email_verified` or `account_locked`); `ip`; `device`; `createdAt`.
+  `password_changed`, `email_verified` or `account_locked`); `ip`; `device`; `createdAt`.
 - **What is kept:** `ip` is the network, never the address: a /24 for IPv4 and a /48 for
   IPv6 (`203.0.113.0/24`). `device` is "Browser on System" (`Firefox on Windows`), not the raw
   user agent. No tokens, passwords, session ids or full addresses are stored.

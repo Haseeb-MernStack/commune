@@ -16,7 +16,8 @@ Limits that protect the money, the inboxes and the storage behind Commune from b
 | --- | --- | --- |
 | Verification or reset email | email address | 3 an hour, 6 a day |
 | Verification or reset email | visitor (IP) | 10 an hour, 30 a day |
-| All verification and reset emails | whole site | `EMAIL_DAILY_LIMIT` a day (default 100) |
+| Password changed notice | email address | 3 an hour, 6 a day (the change itself still goes through) |
+| All verification and reset emails | whole site | `EMAIL_DAILY_LIMIT` a day (default 100), password changed notices included |
 | Contact form | visitor (IP) | 5 a day (a message over the limit is not stored) |
 | Contact form | whole site | 30 a day |
 | Error alert emails to the owner | whole site | 5 an hour |

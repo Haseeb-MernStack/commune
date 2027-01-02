@@ -332,6 +332,13 @@ describe("POST /api/auth/login", () => {
       { $set: { failedLogins: 0, lockUntil: null } },
     );
   });
+
+  it("ties the session to the version the password was checked against", async () => {
+    vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    loginLookup(fakeUser({ sessionVersion: 3 }));
+    expect((await login()).status).toBe(200);
+    expect(vi.mocked(RefreshToken.create).mock.calls[0]?.[0]).toMatchObject({ sessionVersion: 3 });
+  });
 });
 
 describe("POST /api/auth/refresh", () => {
@@ -425,6 +432,24 @@ describe("POST /api/auth/refresh", () => {
     expect(remove).not.toHaveBeenCalled();
     expect(SecurityEvent.insertMany).not.toHaveBeenCalled();
     expect(vi.mocked(RefreshToken.create).mock.calls[0]?.[0]).toMatchObject({ family: FAMILY });
+  });
+
+  it("rejects a token from before the password changed, used or not", async () => {
+    vi.spyOn(User, "findById").mockResolvedValue(fakeUser({ sessionVersion: 1 }) as never);
+
+    // Tokens from before versions existed have none, which counts as 0.
+    for (const old of [live(), live({ sessionVersion: 0 })]) {
+      consume(old);
+      expect((await refresh(TOKEN)).status).toBe(401);
+    }
+    consume(null);
+    earlier(live({ usedAt: new Date(Date.now() - 2_000) }));
+    expect((await refresh(TOKEN)).status).toBe(401);
+    expect(RefreshToken.create).not.toHaveBeenCalled();
+
+    consume(live({ sessionVersion: 1 }));
+    expect((await refresh(TOKEN)).status).toBe(200);
+    expect(vi.mocked(RefreshToken.create).mock.calls[0]?.[0]).toMatchObject({ sessionVersion: 1 });
   });
 
   it("rejects an expired token", async () => {

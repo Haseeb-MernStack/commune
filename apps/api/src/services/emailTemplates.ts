@@ -37,6 +37,29 @@ export function resetPasswordMail(to: string, username: string, link: string): M
   return { to, subject: "Reset your Commune password", text, html };
 }
 
+/** No sign-in or reset link: a copy of this email must not be a way into the account. */
+export function passwordChangedMail(
+  to: string,
+  username: string,
+  changedAt: Date,
+  device: string,
+): Mail {
+  const intro = `Hi ${username}, the password of your Commune account was changed on ${changedAt.toUTCString()} from ${device}.`;
+  const outro =
+    'If this was you, no action is needed. If it was not, open Commune, choose "Forgot your password?" on the login page and set a new one. That signs out every device.';
+  const html = `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:0 auto;padding:24px">
+<h2 style="margin:0 0 12px">Your password was changed</h2>
+<p>${escape(intro)}</p>
+<p style="color:#666;font-size:13px">${escape(outro)}</p>
+</div>`;
+  return {
+    to,
+    subject: "Your Commune password was changed",
+    text: `Your password was changed\n\n${intro}\n\n${outro}`,
+    html,
+  };
+}
+
 export function tokenCreatedMail(
   to: string,
   username: string,

@@ -13,7 +13,7 @@ import { hashPassword } from "../utils/password.js";
 import { QuotaError } from "./quota.js";
 import { reserveMail } from "./mailQuota.js";
 import { generateRefreshToken, hashToken } from "../utils/tokens.js";
-import { resetPasswordMail, verifyEmailMail } from "./emailTemplates.js";
+import { passwordChangedMail, resetPasswordMail, verifyEmailMail } from "./emailTemplates.js";
 import { sendMail } from "./mailService.js";
 
 type Purpose = "verify_email" | "reset_password";
@@ -107,13 +107,41 @@ export async function requestPasswordReset(email: string, ip?: string) {
   );
 }
 
+/**
+ * Tells the owner by email that the password changed, so a change by someone else is noticed. The
+ * limit per visitor is left out on purpose: whoever makes the change could use it up beforehand
+ * to keep this email from going out.
+ */
+export function sendPasswordChangedNotice(user: Recipient, client?: ClientContext) {
+  const mail = passwordChangedMail(
+    user.email,
+    user.username,
+    new Date(),
+    client?.device ?? "an unknown device",
+  );
+  runInBackground(
+    () =>
+      reserveMail({ kind: "password_changed", to: user.email })
+        .then(() => sendMail(mail))
+        .catch((err: unknown) =>
+          err instanceof QuotaError
+            ? logger.warn("Password changed email skipped: email limit reached")
+            : logger.error({ err }, "Could not send password changed email"),
+        ),
+    "password changed email",
+  );
+}
+
 export async function resetPassword(raw: string, password: string, client?: ClientContext) {
   const userId = await consumeToken(raw, "reset_password");
   const passwordHash = await hashPassword(password);
   // Receiving the email also proves the mailbox is theirs, so mark it verified.
   await User.updateOne(
     { _id: userId },
-    { $set: { passwordHash, emailVerified: true, failedLogins: 0, lockUntil: null } },
+    {
+      $set: { passwordHash, emailVerified: true, failedLogins: 0, lockUntil: null },
+      $inc: { sessionVersion: 1 },
+    },
   );
   invalidateAccount(userId);
   // Sign the account out everywhere: a reset usually means someone else may have had access.

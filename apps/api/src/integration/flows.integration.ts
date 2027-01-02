@@ -1,7 +1,7 @@
 // Share the route tests' environment without installing their model stubs.
 import "../tests/environment.js";
 import request from "supertest";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { Comment } from "../models/Comment.js";
 import { Follow } from "../models/Follow.js";
@@ -45,6 +45,46 @@ describe.skipIf(!mongoUri)("API flows on a real MongoDB", () => {
     expect(deleted?.email).not.toBe(email);
     expect(deleted?.username).not.toBe("sam");
     expect(await RefreshToken.exists({ user: id })).toBeNull();
+  });
+
+  it("changes the password, which ends every session but the new one", async () => {
+    const { email } = await register("kim");
+    const newPassword = "another-horse-battery";
+    const other = await api.post("/api/auth/login").send({ email, password }).expect(200);
+    const here = await api.post("/api/auth/login").send({ email, password }).expect(200);
+    const refresh = (from: typeof here) =>
+      api.post("/api/auth/refresh").set("Cookie", from.get("Set-Cookie")![0]!.split(";")[0]!);
+
+    const changed = await api
+      .post("/api/me/password")
+      .set("Authorization", `Bearer ${here.body.accessToken}`)
+      .send({ currentPassword: password, newPassword })
+      .expect(200);
+    await refresh(other).expect(401);
+    await refresh(here).expect(401);
+    await refresh(changed).expect(200);
+    await api.post("/api/auth/login").send({ email, password }).expect(401);
+    await api.post("/api/auth/login").send({ email, password: newPassword }).expect(200);
+  });
+
+  it("refuses an old session that is still stored after a password change", async () => {
+    const { email } = await register("nora");
+    const other = await api.post("/api/auth/login").send({ email, password }).expect(200);
+    const here = await api.post("/api/auth/login").send({ email, password }).expect(200);
+    const refresh = (from: typeof here) =>
+      api.post("/api/auth/refresh").set("Cookie", from.get("Set-Cookie")![0]!.split(";")[0]!);
+
+    // The same state as a refresh that stores its new token just after the others were deleted.
+    const remove = vi.spyOn(RefreshToken, "deleteMany").mockRejectedValueOnce(new Error("busy"));
+    const changed = await api
+      .post("/api/me/password")
+      .set("Authorization", `Bearer ${here.body.accessToken}`)
+      .send({ currentPassword: password, newPassword: "another-horse-battery" })
+      .expect(200);
+    remove.mockRestore();
+    await refresh(other).expect(401);
+    const next = await refresh(changed).expect(200);
+    await refresh(next).expect(200);
   });
 
   it("keeps post counters in sync with comments, likes and unlikes", async () => {

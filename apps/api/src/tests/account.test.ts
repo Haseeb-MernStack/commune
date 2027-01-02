@@ -139,8 +139,10 @@ describe("POST /api/auth/reset-password", () => {
     // Mongoose's overloads make the mock's argument tuple too narrow, so read it as unknown[].
     const args = update.mock.calls[0] as unknown as [
       unknown,
-      { $set: { passwordHash: string; emailVerified: boolean } },
+      { $set: { passwordHash: string; emailVerified: boolean }; $inc: object },
     ];
+    // In the same write, so a sign-in or refresh under way cannot leave a session behind.
+    expect(args[1].$inc).toEqual({ sessionVersion: 1 });
     const set = args[1].$set;
     expect(set.emailVerified).toBe(true);
     expect(await verifyPassword("brand-new-pass", set.passwordHash)).toBe(true);

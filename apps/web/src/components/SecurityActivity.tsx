@@ -17,8 +17,8 @@ export default function SecurityActivity() {
       </h2>
       <p className="muted small">
         Sign-ins and other changes to your account in the last 90 days. If you see something that
-        was not you, reset your password. That also signs out every device. The network is shortened
-        and only the browser and system are kept, so it is a hint, not an exact place.
+        was not you, change your password. That also signs out your other devices. The network is
+        shortened and only the browser and system are kept, so it is a hint, not an exact place.
       </p>
       {list.isLoading && <p className="muted small">Loading…</p>}
       {list.isError && !list.isFetchNextPageError && (

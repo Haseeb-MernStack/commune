@@ -74,6 +74,7 @@ boundary.
 | POST   | /api/users/:username/follow | yes | Toggle follow            |
 | GET    | /api/notifications        | yes  | Latest 30 notifications   |
 | GET    | /api/me/counts            | yes  | Unread notification and conversation badge counts |
+| POST   | /api/me/password          | yes  | Change the password, ends the other sessions |
 | GET    | /api/notifications/unread-count | yes | Deprecated single unread count (older tabs) |
 | POST   | /api/notifications/read   | yes  | Mark all as read          |
 | GET    | /api/posts?cursor&limit   | yes  | Cursor-paginated feed     |

@@ -37,6 +37,9 @@ const userSchema = new Schema(
     // Brute-force protection: consecutive wrong passwords, and the end of a temporary lock.
     failedLogins: { type: Number, default: 0, select: false },
     lockUntil: { type: Date, default: null, select: false },
+    // Goes up in the same write as a new password. A session made under an older number is refused,
+    // even when its row was not deleted yet or was stored a moment later.
+    sessionVersion: { type: Number, default: 0 },
   },
   { timestamps: true },
 );
