@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import sharp from "sharp";
 import request from "supertest";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createPostSchema, updateProfileSchema, uploadUrlSchema } from "@commune/shared";
@@ -12,6 +13,24 @@ import { mockUser } from "./helpers.js";
 const app = createApp();
 const token = signAccessToken("507f1f77bcf86cd799439011");
 const auth = { Authorization: `Bearer ${token}` };
+const uploadedFiles: string[] = [];
+const fixture = (filename: string) =>
+  fs.readFile(new URL(`./fixtures/${filename}`, import.meta.url));
+const hasGpsPointer = (exif: Buffer | undefined) =>
+  exif?.includes(Buffer.from([0x88, 0x25, 0, 4])) ||
+  exif?.includes(Buffer.from([0x25, 0x88, 4, 0])) ||
+  false;
+
+async function uploadAndDownload(buffer: Buffer, filename: string) {
+  const upload = await request(app).post("/api/uploads").set(auth).attach("file", buffer, filename);
+  expect(upload.status).toBe(201);
+  expect(uploadUrlSchema.safeParse(upload.body.url).success).toBe(true);
+  uploadedFiles.push(path.join(uploadDir, path.basename(upload.body.url)));
+  const download = await request(app).get(upload.body.url);
+  expect(download.status).toBe(200);
+  expect(Buffer.isBuffer(download.body)).toBe(true);
+  return download;
+}
 
 // Minimal buffers that start with each format's real signature.
 const png = Buffer.concat([
@@ -37,7 +56,7 @@ afterEach(() => {
 });
 
 afterAll(async () => {
-  await fs.rm(uploadDir, { recursive: true, force: true });
+  await Promise.all(uploadedFiles.map((file) => fs.rm(file, { force: true })));
 });
 
 describe("detectImageType", () => {
@@ -88,19 +107,71 @@ describe("POST /api/uploads", () => {
   });
 
   it("stores a valid image under a random name and serves it back", async () => {
-    const res = await request(app).post("/api/uploads").set(auth).attach("file", png, "photo.png");
-    expect(res.status).toBe(201);
-    expect(uploadUrlSchema.safeParse(res.body.url).success).toBe(true);
-    // The client's filename is never used.
-    expect(res.body.url).not.toContain("photo");
-
-    const onDisk = await fs.stat(path.join(uploadDir, path.basename(res.body.url)));
+    const validPng = await sharp({
+      create: { width: 1, height: 1, channels: 3, background: "white" },
+    })
+      .png()
+      .toBuffer();
+    const served = await uploadAndDownload(validPng, "photo.png");
+    const savedFile = uploadedFiles.at(-1)!;
+    expect(path.basename(savedFile)).toMatch(/^[a-f0-9]{32}\.png$/);
+    const onDisk = await fs.stat(savedFile);
     expect(onDisk.isFile()).toBe(true);
-
-    const served = await request(app).get(res.body.url);
-    expect(served.status).toBe(200);
     expect(served.headers["content-type"]).toMatch(/image\/png/);
     expect(served.headers["x-content-type-options"]).toBe("nosniff");
+  });
+
+  it("removes GPS metadata from the downloaded JPEG and rotates its pixels", async () => {
+    const source = await fixture("gps-orientation-6.jpg");
+    const before = await sharp(source).metadata();
+    expect(before).toMatchObject({ width: 24, height: 12, orientation: 6 });
+    expect(hasGpsPointer(before.exif)).toBe(true);
+
+    const { body } = await uploadAndDownload(source, "gps-orientation-6.jpg");
+    const after = await sharp(body).metadata();
+    expect(after).toMatchObject({ format: "jpeg", width: 12, height: 24 });
+    expect(after.exif).toBeUndefined();
+    expect(after.orientation).toBeUndefined();
+    const pixels = await sharp(body).raw().toBuffer();
+    const top = (3 * 12 + 5) * 3;
+    const bottom = (20 * 12 + 5) * 3;
+    expect(pixels[top]!).toBeGreaterThan(200);
+    expect(pixels[top + 2]!).toBeLessThan(50);
+    expect(pixels[bottom]!).toBeLessThan(50);
+    expect(pixels[bottom + 2]!).toBeGreaterThan(200);
+  });
+
+  it("strips location from animated WebP downloads while rotating every frame", async () => {
+    const source = await fixture("animated-location.webp");
+    expect(hasGpsPointer((await sharp(source).metadata()).exif)).toBe(true);
+    const { body } = await uploadAndDownload(source, "animated-location.webp");
+    const output = await sharp(body, { animated: true }).metadata();
+    expect(output).toMatchObject({
+      format: "webp",
+      width: 12,
+      pageHeight: 24,
+      pages: 2,
+      delay: [100, 200],
+    });
+    expect(output.exif).toBeUndefined();
+  });
+
+  it("keeps APNG frames while removing the source EXIF and text metadata", async () => {
+    const source = await fixture("animated-location.png");
+    const { body } = await uploadAndDownload(source, "animated-location.png");
+    const before = await sharp(source).metadata();
+    const output = await sharp(body).metadata();
+    expect(hasGpsPointer(before.exif)).toBe(true);
+    expect(output.orientation).toBe(6);
+    expect(hasGpsPointer(output.exif)).toBe(false);
+    expect(body.includes(Buffer.from("synthetic test location"))).toBe(false);
+    expect(body.toString("latin1").match(/fcTL/g)).toHaveLength(2);
+  });
+
+  it("rejects a truncated image before it can be stored", async () => {
+    const res = await request(app).post("/api/uploads").set(auth).attach("file", jpg, "broken.jpg");
+    expect(res.status).toBe(400);
+    expect(res.body).not.toHaveProperty("url");
   });
 
   it("cannot read files outside the upload folder", async () => {

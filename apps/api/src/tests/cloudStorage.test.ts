@@ -86,9 +86,14 @@ describe("POST /api/uploads in cloud mode", () => {
     const timestamp = init.body.get("timestamp");
     expect(publicId).toBe(`commune/${id}`);
     expect(init.body.get("api_key")).toBe("key123");
+    expect(init.body.get("transformation")).toBe("fl_force_strip");
     expect(init.body.get("signature")).toBe(
       cloudinarySignature(
-        { public_id: String(publicId), timestamp: String(timestamp) },
+        {
+          public_id: String(publicId),
+          timestamp: String(timestamp),
+          transformation: "fl_force_strip",
+        },
         "secret456",
       ),
     );

@@ -672,6 +672,7 @@ export type UploadTicket =
       timestamp: string;
       publicId: string;
       allowedFormats: string;
+      transformation: string;
       signature: string;
     };
 

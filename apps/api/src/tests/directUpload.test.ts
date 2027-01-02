@@ -32,11 +32,17 @@ describe("POST /api/uploads/sign", () => {
     expect(t.uploadUrl).toBe("https://api.cloudinary.com/v1_1/democloud/image/upload");
     expect(t.apiKey).toBe("key123");
     expect(t.publicId).toMatch(/^commune\/[a-f0-9]{32}$/);
+    expect(t.transformation).toBe("fl_force_strip");
     // The secret itself is never sent, only a signature made with it.
     expect(JSON.stringify(t)).not.toContain("secret456");
     expect(t.signature).toBe(
       cloudinarySignature(
-        { allowed_formats: t.allowedFormats, public_id: t.publicId, timestamp: t.timestamp },
+        {
+          allowed_formats: t.allowedFormats,
+          public_id: t.publicId,
+          timestamp: t.timestamp,
+          transformation: "fl_force_strip",
+        },
         "secret456",
       ),
     );
