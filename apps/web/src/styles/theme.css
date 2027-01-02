@@ -304,6 +304,52 @@
   .avatar-fallback {
     font-family: var(--font-display);
     font-weight: 700;
+    color: var(--avatar-hue-fg);
+    background: linear-gradient(
+      145deg,
+      var(--avatar-hue-bg),
+      color-mix(in srgb, var(--avatar-hue-bg) 62%, #14183a)
+    );
+  }
+
+  .avatar-hue-0 {
+    --avatar-hue-bg: #e5483a;
+    --avatar-hue-fg: #fff;
+  }
+
+  .avatar-hue-1 {
+    --avatar-hue-bg: #f59e0b;
+    --avatar-hue-fg: #2b1b00;
+  }
+
+  .avatar-hue-2 {
+    --avatar-hue-bg: #178f5b;
+    --avatar-hue-fg: #fff;
+  }
+
+  .avatar-hue-3 {
+    --avatar-hue-bg: #0e8f86;
+    --avatar-hue-fg: #fff;
+  }
+
+  .avatar-hue-4 {
+    --avatar-hue-bg: #1f7fe0;
+    --avatar-hue-fg: #fff;
+  }
+
+  .avatar-hue-5 {
+    --avatar-hue-bg: #7b4de0;
+    --avatar-hue-fg: #fff;
+  }
+
+  .avatar-hue-6 {
+    --avatar-hue-bg: #d6407f;
+    --avatar-hue-fg: #fff;
+  }
+
+  .avatar-hue-7 {
+    --avatar-hue-bg: #e8701a;
+    --avatar-hue-fg: #2b1200;
   }
 
   .community-tag {

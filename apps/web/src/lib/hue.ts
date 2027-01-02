@@ -13,8 +13,12 @@ export const HUES = [
   { bg: "#E8701A", fg: "#2B1200" }, // tangerine
 ] as const;
 
-export function hueFor(name: string) {
+export function hueIndexFor(name: string) {
   let h = 0;
   for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
-  return HUES[h % HUES.length]!;
+  return h % HUES.length;
+}
+
+export function hueFor(name: string) {
+  return HUES[hueIndexFor(name)]!;
 }
