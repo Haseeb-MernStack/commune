@@ -12,6 +12,8 @@ import {
   PENDING_PREFIX,
   loadOlder,
   useConversations,
+  useClearChat,
+  useDeleteMessage,
   useMarkRead,
   useSendMessage,
   useStartChat,
@@ -20,6 +22,7 @@ import {
 import { joinConversation, noteTyping, stopTyping, useRealtime } from "../lib/realtime";
 import { useAuth } from "../store/auth";
 import { formatDateTime } from "../lib/format";
+import { showToast } from "../lib/toast";
 
 /** Text box that sends on Enter (Shift+Enter makes a new line). */
 function Composer({
@@ -74,6 +77,7 @@ function Composer({
           placeholder={placeholder}
           rows={1}
           maxLength={MESSAGE_MAX_LENGTH}
+          autoComplete="off"
           aria-label="Message"
         />
         <EmojiButton
@@ -103,6 +107,10 @@ function Thread({ id }: { id: string }) {
   const thread = useThread(id);
   const send = useSendMessage(id);
   const markRead = useMarkRead(id);
+  const deleteMessage = useDeleteMessage(id);
+  const clearChat = useClearChat(id);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [older, setOlder] = useState<MessageDTO[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -110,13 +118,34 @@ function Thread({ id }: { id: string }) {
   const bottomRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-
+  // Bumped on clear, so an older-page request started before it cannot bring messages back.
+  const historyGen = useRef(0);
   // Live: join this conversation's room for typing and online status.
   useEffect(() => joinConversation(id), [id]);
   const otherId = thread.data?.conversation?.other.id;
   const reconnecting = useRealtime((s) => s.reconnecting);
   const typing = useRealtime((s) => s.typing[id] === true);
   const online = useRealtime((s) => (otherId ? s.presence[otherId] === true : false));
+  const deletedIds = useRealtime((s) => s.deletedIds[id]);
+  const deletedRef = useRef<string[]>([]);
+  useEffect(() => {
+    deletedRef.current = Array.isArray(deletedIds) ? deletedIds : [];
+    if (deletedIds?.length) {
+      const gone = new Set(deletedIds);
+      setOlder((o) => o.filter((m) => !gone.has(m.id)));
+    }
+  }, [deletedIds]);
+  const resyncs = useRealtime((s) => s.resyncs);
+  useEffect(() => {
+    if (!resyncs) return;
+    // Missed deletions cannot be replayed, so drop loaded older pages and
+    // let pagination refetch them from the server.
+    historyGen.current += 1;
+    setLoadingOlder(false);
+    setOlder([]);
+    setOlderCursor(undefined);
+    setOlderError(null);
+  }, [resyncs]);
 
   // A different conversation: forget the older pages of the previous one.
   useEffect(() => {
@@ -172,18 +201,22 @@ function Thread({ id }: { id: string }) {
   const cursor = olderCursor === undefined ? (thread.data?.nextCursor ?? null) : olderCursor;
   const showOlder = async () => {
     if (!cursor || loadingOlder) return;
+    const gen = historyGen.current;
     setLoadingOlder(true);
     setOlderError(null);
     stick.current = false;
     try {
       const page = await loadOlder(id, cursor);
-      setOlder((o) => [...page.items, ...o]);
+      if (gen !== historyGen.current) return;
+      const gone = new Set(deletedRef.current);
+      setOlder((o) => [...page.items.filter((m) => !gone.has(m.id)), ...o]);
       setOlderCursor(page.nextCursor);
     } catch {
+      if (gen !== historyGen.current) return;
       // Keep the messages already shown and offer a retry instead of failing silently.
       setOlderError("Could not load earlier messages.");
     } finally {
-      setLoadingOlder(false);
+      if (gen === historyGen.current) setLoadingOlder(false);
     }
   };
 
@@ -217,6 +250,56 @@ function Thread({ id }: { id: string }) {
             </span>
           </Link>
         )}
+        {other &&
+          (confirmClear ? (
+            <span className="chat-clear-confirm">
+              Clear chat for you?
+              <button
+                className="link-btn"
+                disabled={clearChat.isPending}
+                onClick={() => {
+                  const previousOlder = older;
+                  const previousCursor = olderCursor;
+                  historyGen.current += 1;
+                  setOlder([]);
+                  setOlderCursor(null);
+                  setLoadingOlder(false);
+                  setConfirmClear(false);
+                  clearChat.mutate(undefined, {
+                    onSuccess: () => {
+                      // Hand pagination back to the server cursor for new messages.
+                      setOlderCursor(undefined);
+                    },
+                    onError: () => {
+                      setOlder((o) => {
+                        const seen = new Set(o.map((m) => m.id));
+                        const gone = new Set(deletedRef.current);
+                        return [
+                          ...previousOlder.filter((m) => !seen.has(m.id) && !gone.has(m.id)),
+                          ...o,
+                        ];
+                      });
+                      setOlderCursor(previousCursor);
+                      showToast({ title: "Could not clear chat", body: "Please try again." });
+                    },
+                  });
+                }}
+              >
+                Clear
+              </button>
+              <button className="link-btn" onClick={() => setConfirmClear(false)}>
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button
+              className="link-btn chat-clear"
+              disabled={deleteMessage.isPending}
+              onClick={() => setConfirmClear(true)}
+            >
+              Clear chat
+            </button>
+          ))}
       </div>
 
       <div className="chat-messages" ref={listRef} onScroll={onScroll}>
@@ -261,6 +344,55 @@ function Thread({ id }: { id: string }) {
                   thread.data?.conversation?.seenByOther && (
                     <span className="bubble-seen">Seen</span>
                   )}
+                {mine &&
+                  !pending &&
+                  (confirmDeleteId === m.id ? (
+                    <span className="bubble-delete-confirm">
+                      Delete for everyone?
+                      <button
+                        className="link-btn"
+                        disabled={deleteMessage.isPending}
+                        onClick={() => {
+                          const gen = historyGen.current;
+                          const wasOlder = older.some((x) => x.id === m.id);
+                          setOlder((o) => o.filter((x) => x.id !== m.id));
+                          setConfirmDeleteId(null);
+                          deleteMessage.mutate(m.id, {
+                            onError: () => {
+                              if (wasOlder && gen === historyGen.current) {
+                                setOlder((o) =>
+                                  o.some((x) => x.id === m.id)
+                                    ? o
+                                    : [...o, m].sort(
+                                        (a, b) =>
+                                          a.createdAt.localeCompare(b.createdAt) ||
+                                          a.id.localeCompare(b.id),
+                                      ),
+                                );
+                              }
+                              showToast({
+                                title: "Could not delete message",
+                                body: "Please try again.",
+                              });
+                            },
+                          });
+                        }}
+                      >
+                        Delete
+                      </button>
+                      <button className="link-btn" onClick={() => setConfirmDeleteId(null)}>
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      className="link-btn bubble-delete"
+                      disabled={clearChat.isPending}
+                      onClick={() => setConfirmDeleteId(m.id)}
+                    >
+                      Delete message
+                    </button>
+                  ))}
               </div>
             </div>
           );

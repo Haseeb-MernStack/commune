@@ -9,6 +9,18 @@ New to open source? Start with the [first-contribution walkthrough](docs/FIRST_C
 4. Run `npm run typecheck`, `npm test` and `npm run lint` before opening a pull request. `npm run format` tidies the formatting. See [docs/TESTING.md](docs/TESTING.md) for how to run every kind of test. If your change moves existing data, follow [docs/MIGRATIONS.md](docs/MIGRATIONS.md).
 5. Open a PR describing what changed and why. The pull request template lists what to check.
 
+### API integration tests
+
+With a local MongoDB 7 running, run the API flows and query plans from the repository root:
+
+```sh
+QUERY_PLAN_MONGODB_URI=mongodb://127.0.0.1:27017 npm run test:integration -w @commune/api
+```
+
+The Query plans CI job runs this command against its MongoDB service. Each file creates and drops its own randomly named database. Without the variable these suites skip. They run separately from `npm test`.
+
+The flows exercise registration, login, account deletion, posts, comments, likes, follows, messages and blocking through the HTTP API. To add another suite under `apps/api/src/integration/`, use `describe.skipIf(!mongoUri)` and call `useTestDatabase()` before registering any seed hooks, as in `flows.integration.ts`.
+
 ### Draft pull requests
 
 Open a pull request as a **draft** only while the work is still in progress. Drafts are not reviewed. When the checks pass and you are happy with it, click **Ready for review**.
@@ -53,6 +65,7 @@ Pick an issue by its labels. Start with `good first issue`, comment on the issue
 
 - TypeScript strict mode everywhere.
 - Validation schemas live in `packages/shared` so web and API stay in sync.
+- Follow the [contributor security checklist](docs/SECURITY_CHECKLIST.md) for input validation, ownership checks, logging, and helpers.
 - Controllers stay thin; business logic goes in `apps/api/src/services`.
 - - Adding a model? Follow the [new-model checklist](docs/DATABASE.md#adding-a-new-model) in the database guide.
 - Pull request titles follow Conventional Commits (`feat: add hashtags`, `fix(api): stop duplicates`). They become the commit message and drive the changelog and version number; a check enforces it. See [docs/RELEASING.md](docs/RELEASING.md).

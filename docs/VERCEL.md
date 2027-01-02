@@ -43,6 +43,27 @@ In the web project (`apps/web/vercel.json`), static files use the cache headers 
 | `/manifest.webmanifest` | `public, max-age=0, must-revalidate` | Web app manifest updates are picked up without waiting for a stale TTL |
 | `/assets/*` | `public, max-age=31536000, immutable` | Content-hashed Vite build bundles never change at a given URL |
 | `/sounds/*` | `public, max-age=604800` | Static notification audio files cached for one week |
+| `/icons/*`, `/favicon.svg` | `public, max-age=31536000, stale-while-revalidate=86400` | Fixed-name app icons are reused on every visit, so they get a long cache with a day of stale-while-revalidate |
+| `/og-default.jpg` | `public, max-age=604800, stale-while-revalidate=86400` | Default social preview image, cached for one week with a day of stale-while-revalidate |
+| `/robots.txt`, `/sitemap.xml`, `/.well-known/security.txt` | `public, max-age=3600, stale-while-revalidate=86400` | Crawler and security metadata changes rarely, so revalidate hourly while serving stale for a day |
+
+### Changing a cached file in `public/`
+
+Files in `apps/web/public/` have fixed names, so browsers and the CDN keep their cached copy for the
+`max-age` above. Do not overwrite a cached file in place when its contents change: a returning visitor
+may keep the old version until the cache expires. Rename the file instead (for example
+`icon-192-v2.png` or `og-default-2027.jpg`) and update the references:
+
+- Icons and the favicon are referenced in `apps/web/index.html`,
+  `apps/web/public/manifest.webmanifest` and `apps/web/public/sw.js`. Update both the `PRECACHE`
+  list and the notification `icon`/`badge` paths in the service worker, and keep the old icon files
+  available while older workers still reference them.
+- The default social image is referenced by the `og:image` and `twitter:image` tags in
+  `apps/web/index.html` and by `DEFAULT_IMAGE` in `apps/api/src/controllers/shareController.ts`
+  for API-generated link previews.
+- `robots.txt`, `sitemap.xml` and `.well-known/security.txt` are fetched by their well-known paths;
+  their hourly cache expires quickly, but still update the content rather than relying on an
+  immediate purge.
 
 ## Settings that change the cost
 

@@ -1,0 +1,144 @@
+@layer pages {
+  .print-only {
+    display: none;
+  }
+
+  @media print {
+    /* Only a profile or a single post followed by its comment composer. */
+    html:has(#main > .profile, #main > .post + .composer) {
+      color-scheme: light;
+
+      &,
+      body {
+        margin: 0;
+        padding: 0;
+        background: white;
+      }
+
+      body,
+      #root * {
+        color: black;
+        box-shadow: none;
+        text-shadow: none;
+        transition: none;
+      }
+
+      /* Keep the document, not the app shell, overlays or private account controls. */
+      body > :not(#root),
+      #root > :not(.shell),
+      .shell > :not(#main),
+      #main > :not(.profile, .profile-section, .post, .comment),
+      .profile-cover,
+      .profile-actions,
+      .profile-earnings,
+      .photo-notice,
+      .avatar-edit-busy,
+      .profile-section svg,
+      .ig-bar,
+      .ig-stats,
+      .ig-avatar,
+      .comment > .avatar,
+      .post-edit,
+      .post-edit-bar,
+      .post-menu,
+      .report-form,
+      .double-tap-heart,
+      .menu-backdrop,
+      .ad-slot,
+      .error,
+      form,
+      button:not(.image-open) {
+        display: none;
+      }
+
+      .print-only {
+        display: block;
+      }
+
+      .shell,
+      #main {
+        display: block;
+        max-width: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      #main * {
+        background: none;
+        border-color: #ccc;
+      }
+
+      .card {
+        display: block;
+        margin: 0;
+        padding: 10pt 0;
+        border: 0;
+        border-bottom: 1px solid #ccc;
+        border-radius: 0;
+        overflow: visible;
+        break-inside: avoid;
+      }
+
+      .profile-head {
+        margin-top: 0;
+      }
+
+      .profile-head:not(:has(img)) {
+        display: none;
+      }
+
+      .profile-body {
+        padding: 0 0 10pt;
+      }
+
+      .comment {
+        margin-inline-start: 16pt;
+      }
+
+      .profile-section,
+      .ig-head,
+      .post-meta {
+        break-after: avoid;
+      }
+
+      .post-body {
+        margin: 4pt 0 0;
+        orphans: 3;
+        widows: 3;
+      }
+
+      /* The live relative time is ambiguous on paper. Use the existing local date. */
+      time[title] {
+        font-size: 0;
+      }
+
+      time[title]::after {
+        content: attr(title);
+        font-size: 10pt;
+      }
+
+      a.rich-link[data-external-link]::after {
+        content: " (" attr(href) ")";
+        overflow-wrap: anywhere;
+      }
+
+      /* The photo itself is wrapped in a button that opens the image viewer. */
+      .image-open {
+        margin-top: 8pt;
+        break-inside: avoid;
+      }
+
+      img.post-image {
+        width: auto;
+        max-width: 100%;
+        height: auto;
+        max-height: 65vh;
+        aspect-ratio: auto;
+        object-fit: contain;
+        border: 0;
+        border-radius: 0;
+        opacity: 1;
+      }
+    }
+  }
+}
