@@ -264,7 +264,7 @@ function Thread({ id }: { id: string }) {
               Clear chat for you?
               <button
                 className="link-btn"
-                disabled={clearChat.isPending}
+                disabled={clearChat.isPending || deleteMessage.isPending}
                 onClick={() => {
                   const previousOlder = older;
                   const previousCursor = olderCursor;

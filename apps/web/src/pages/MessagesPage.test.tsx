@@ -67,7 +67,9 @@ function renderThread() {
 beforeEach(() => {
   mockLoadOlder.mockReset();
   mockDeleteMessage.mutate.mockReset();
+  mockDeleteMessage.isPending = false;
   mockClearChat.mutate.mockReset();
+  mockClearChat.isPending = false;
   mockUseConversations.mockReturnValue({ data: [], isLoading: false, isError: false });
   mockUseThread.mockReturnValue({ data: threadPage, isLoading: false, isError: false });
 });
@@ -237,6 +239,29 @@ describe("MessagesPage delete and clear", () => {
 
     await user.click(screen.getByRole("button", { name: "Clear" }));
     expect(mockClearChat.mutate).toHaveBeenCalledWith(undefined, expect.anything());
+  });
+
+  it("disables an open clear confirmation while message deletion is pending", async () => {
+    const user = userEvent.setup();
+    mockUseThread.mockReturnValue({
+      data: {
+        ...threadPage,
+        items: [{ ...threadPage.items[0], id: "mine1", senderId: "me", text: "My message" }],
+      },
+      isLoading: false,
+      isError: false,
+    });
+    mockDeleteMessage.mutate.mockImplementation(() => {
+      mockDeleteMessage.isPending = true;
+    });
+    renderThread();
+
+    await user.click(screen.getByRole("button", { name: "Clear chat" }));
+    await user.click(screen.getByRole("button", { name: "Message options" }));
+    await user.click(screen.getByRole("menuitem", { name: "Delete message" }));
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
   });
 
   it("shows the empty state when the chat has no messages", () => {
