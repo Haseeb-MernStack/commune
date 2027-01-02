@@ -22,9 +22,10 @@ interface Failure {
   temporary: boolean;
 }
 
-/** The provider's name for an error (`validation_error`), or nothing when it sent none. */
-async function errorName(res: Response): Promise<string> {
-  const text = await res.text().catch(() => "");
+/** The provider's name for an error (`validation_error`), "" when it sent none, null when the answer broke off. */
+async function errorName(res: Response): Promise<string | null> {
+  const text = await res.text().catch(() => null);
+  if (text === null) return null;
   return /"name"\s*:\s*"([a-z_]{1,60})"/.exec(text)?.[1] ?? "";
 }
 
@@ -35,10 +36,11 @@ async function tryToSend(init: RequestInit): Promise<Failure | null> {
     if (res.ok) return null;
     const name = await errorName(res);
     return {
-      reason: `Email provider returned ${res.status} ${name}`.trimEnd(),
+      reason: `Email provider returned ${res.status} ${name ?? "(answer broke off)"}`.trimEnd(),
       temporary:
         res.status >= 500 ||
         res.status === 429 ||
+        name === null ||
         // An earlier try ran out of time here, and the provider is still working on it.
         name === "concurrent_idempotent_requests",
     };

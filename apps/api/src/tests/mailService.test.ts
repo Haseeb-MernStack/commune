@@ -81,6 +81,14 @@ describe("sendMail with Resend configured", () => {
       "a first try that is still being handled",
       () => Promise.resolve(answer(409, { name: "concurrent_idempotent_requests" })),
     ],
+    [
+      "an answer that breaks off",
+      () =>
+        Promise.resolve({
+          ...answer(409),
+          text: () => Promise.reject(new TypeError("terminated")),
+        }),
+    ],
   ])("tries again after %s, with the key that lets the provider send it once", async (_, first) => {
     const fetchMock = vi.fn().mockImplementationOnce(first).mockResolvedValue(answer(200));
     expect(await send(fetchMock)).toBeNull();
