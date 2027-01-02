@@ -3,15 +3,36 @@ import { CardsSkeleton } from "../components/Skeleton";
 import Composer from "../components/Composer";
 import PostList from "../components/PostList";
 import { useCommunity, useCommunityPosts, useMembership } from "../hooks/useCommunities";
+import { ApiError } from "../lib/api";
+import { usePageTitle } from "../lib/pageTitle";
 
 export default function CommunityPage() {
   const { slug = "" } = useParams();
   const community = useCommunity(slug);
   const posts = useCommunityPosts(slug);
   const { join, leave } = useMembership(slug);
+  usePageTitle(community.data?.name);
 
   if (community.isLoading) return <CardsSkeleton count={2} />;
   if (community.isError || !community.data) {
+    // Only a real 404 means "not found". Anything else (a server error, a rate limit, or a network
+    // failure, which is not an ApiError) must not look like a deleted community.
+    const notFound =
+      !community.error || (community.error instanceof ApiError && community.error.status === 404);
+    if (!notFound) {
+      const message =
+        community.error instanceof ApiError
+          ? community.error.message
+          : "Couldn't reach the server. Check your connection and try again.";
+      return (
+        <p className="error center">
+          {message}{" "}
+          <button className="link-btn" onClick={() => void community.refetch()}>
+            Try again
+          </button>
+        </p>
+      );
+    }
     return (
       <p className="error center">
         Community not found. <Link to="/communities">Browse communities</Link>
@@ -32,7 +53,10 @@ export default function CommunityPage() {
           <div>
             <h1 className="community-title">{c.name}</h1>
             <p className="muted">
-              c/{c.slug} · {c.memberCount} {c.memberCount === 1 ? "member" : "members"}
+              c/{c.slug} ·{" "}
+              <Link to={`/c/${c.slug}/members`}>
+                {c.memberCount} {c.memberCount === 1 ? "member" : "members"}
+              </Link>
               {c.myRole === "owner" && " · You own this"}
             </p>
           </div>

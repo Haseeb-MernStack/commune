@@ -66,21 +66,45 @@ Run locally with `MONGODB_URI` pointed at Atlas:
 npm run make-admin -w @commune/api -- you@example.com
 ```
 
-## Lowercase usernames (one-time step)
+## Database migrations
 
-Usernames are always lowercase (`@sam_dev`, never `@Sam_Dev`). New accounts are saved that way, and
-the site already shows older accounts in lowercase and sends addresses like `/u/Sam` to `/u/sam`.
-To also fix the saved data, run the migration once against your production database:
+Pending migrations in `apps/api/src/migrations/` run in numbered order and are recorded in the
+`migrations` collection so each one runs once:
 
 ```bash
-# Shows what would change. Nothing is written.
-npm run lowercase-usernames -w @commune/api
+# Dry run: lists pending migrations. Nothing is written.
+npm run migrate -w @commune/api
 
-# Makes the change. Safe to run again.
-npm run lowercase-usernames -w @commune/api -- --apply
+# Applies pending migrations in order (with an expiring lock to prevent concurrent runs).
+npm run migrate -w @commune/api -- --apply
 ```
 
+The first migration (`0001-lowercase-usernames`) lowers any older mixed-case usernames in place.
 It cannot create a duplicate, because usernames were already unique ignoring case.
+
+## Long-lived Node server (Docker, Render, VPS)
+
+When running `@commune/api` as a standalone Node process (`npm run start -w @commune/api` via
+`apps/api/src/server.ts`) behind a reverse proxy or load balancer, `applyServerTimeouts`
+(`apps/api/src/config/serverTimeouts.ts`) sets these HTTP server timeouts on the created listener:
+
+| Setting | Value | Why |
+| --- | --- | --- |
+| `keepAliveTimeout` | `65000` (65 s) | Stays above typical 60 s balancer idle timeouts so the proxy closes idle upstream connections before Node does, avoiding 502 errors caused by Node's 5 s default. |
+| `headersTimeout` | `20000` (20 s) | Limits slow header reads while staying at or below `requestTimeout` (30 s) so Node enforces both deadlines directly without swapping them; idle keep-alive waits still use the 65 s `keepAliveTimeout`. |
+| `requestTimeout` | `30000` (30 s) | Bounds how long Node waits for slow or stalled client requests instead of waiting the 300 s default, matching Vercel's `maxDuration: 30` and leaving room above `LONG_REQUEST_BUDGET_MS` (25 s). |
+
+The same listener accepts at most 16 KB of request headers and 1,000 requests per connection; see
+[Request size limits](SECURITY.md#request-size-limits).
+
+Vercel serverless deployments (`apps/api/src/vercelHandler.ts`) do not call `.listen()` and are
+unaffected.
+
+## Which branches Vercel builds
+
+Both `vercel.json` files switch off deployments of the release branch (`release-please--branches--main--components--commune`). The release pull request only changes the changelog and version numbers, and each push to it would start one build per project. On a plan that runs one build at a time those builds queue in front of the builds of `main`, and a queued build can end as "Canceled from the Vercel Dashboard". Vercel also skips a project on its own when a commit does not touch it ("Skipped - Not affected").
+
+If a deployment of `main` shows as canceled, open it in the Vercel dashboard (the reason is at the top) and redeploy it from there. Merging several pull requests within a few minutes also cancels the older builds, because a newer commit replaces them.
 
 ## Troubleshooting
 

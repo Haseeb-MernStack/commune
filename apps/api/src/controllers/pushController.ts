@@ -22,7 +22,9 @@ export async function status(req: Request, res: Response) {
 
 export async function subscribe(req: Request, res: Response) {
   if (!pushConfigured())
-    return void res.status(503).json({ error: "Push notifications are not set up" });
+    return void res
+      .status(503)
+      .json({ error: "Push notifications are not set up", code: "SERVICE_UNAVAILABLE" });
   const me = req.userId!;
   const { endpoint, keys } = req.body as PushSubscribeInput;
 
@@ -71,7 +73,9 @@ export async function savePreferences(req: Request, res: Response) {
 /** Sends a notification to the caller's own devices, to check that everything works. */
 export async function test(req: Request, res: Response) {
   if (!pushConfigured())
-    return void res.status(503).json({ error: "Push notifications are not set up" });
+    return void res
+      .status(503)
+      .json({ error: "Push notifications are not set up", code: "SERVICE_UNAVAILABLE" });
   await pushToUser(req.userId!, "test", {
     title: "Commune",
     body: "Notifications are working on this device.",

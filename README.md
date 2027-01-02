@@ -6,13 +6,22 @@
 
 **An open-source community platform for the MERN stack. Posts, communities, live news, real-time messages, push notifications and creator payments, in one TypeScript monorepo.**
 
-[**Live demo**](https://commune-mu.vercel.app) · [Documentation](docs/) · [Report a bug](https://github.com/Haseeb-MernStack/commune/issues) · [Request a feature](https://github.com/Haseeb-MernStack/commune/issues) · [Discord](https://discord.gg/qk2gfMaAf)
+<a href="https://www.instagram.com/commune.open/"><img alt="Follow Commune on Instagram" src="https://img.shields.io/badge/Follow_%40commune.open-Instagram-E4405F?style=for-the-badge&logo=instagram&logoColor=white" /></a>
+<a href="https://www.instagram.com/haseeb.mernstack/"><img alt="Follow Haseeb MernStack on Instagram" src="https://img.shields.io/badge/Follow_%40haseeb.mernstack-Instagram-C13584?style=for-the-badge&logo=instagram&logoColor=white" /></a>
+
+**Building in public: follow the project and its maintainer on Instagram for release notes, behind-the-scenes builds and open-source tips.**
+
+[**Live demo**](https://commune-mu.vercel.app) · [Documentation](docs/) · [Report a bug](https://github.com/Haseeb-MernStack/commune/issues) · [Request a feature](https://github.com/Haseeb-MernStack/commune/issues) · [Discord](https://discord.gg/qk2gfMaAf) · [Instagram](https://www.instagram.com/commune.open/) · [Maintainer](https://www.instagram.com/haseeb.mernstack/)
 
 [![CI](https://github.com/Haseeb-MernStack/commune/actions/workflows/ci.yml/badge.svg)](https://github.com/Haseeb-MernStack/commune/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-1b2559.svg)](LICENSE)
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-ffb224.svg)](CONTRIBUTING.md)
 [![Live](https://img.shields.io/badge/demo-online-2ea44f.svg)](https://commune-mu.vercel.app)
 [![Discord](https://img.shields.io/badge/Discord-join_the_community-5865F2?logo=discord&logoColor=white)](https://discord.gg/qk2gfMaAf)
+[![Stars](https://img.shields.io/github/stars/Haseeb-MernStack/commune?style=flat&logo=github&color=ffb224)](https://github.com/Haseeb-MernStack/commune/stargazers)
+[![Forks](https://img.shields.io/github/forks/Haseeb-MernStack/commune?style=flat&logo=github&color=2d9cff)](https://github.com/Haseeb-MernStack/commune/network/members)
+[![Contributors](https://img.shields.io/github/contributors/Haseeb-MernStack/commune?style=flat&color=2ea44f)](#contributors)
+[![Last commit](https://img.shields.io/github/last-commit/Haseeb-MernStack/commune?style=flat&color=1b2559)](https://github.com/Haseeb-MernStack/commune/commits/main)
 
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)
@@ -54,6 +63,7 @@
   - [Documentation](#documentation)
   - [Community](#community)
   - [Contributing](#contributing)
+  - [Contributors](#contributors)
   - [License](#license)
 
 ## Screenshots
@@ -94,12 +104,17 @@
 - Bookmarks with a private **Saved** page
 - Share with the native share sheet, or copy the link
 - Double-tap a post to like it, instant comments that roll back if sending fails, and a 5-second **Undo** after deleting a post
-- Long posts collapse behind **Show more**
+- Long posts collapse behind a small inline **… more**
+- Tap a photo to open it in a full-screen viewer inside the app (close, zoom and keyboard support), with no new tab
+- Delete your own comments, with a confirmation step
+- Pin one of your posts to the top of your profile from its three-dot menu, and unpin it any time
+- Trending posts on Explore
 - Follow people, followers and following lists, profiles with avatars and bios, notifications
 - Lowercase usernames only, so profile links are always clean (`/u/username`)
 - Block people and set your privacy
 - Communities (`c/name`) with their own feeds
-- Full-text search across people and posts
+- Full-text search across people and posts, with highlighted matches and your recent searches
+- Communities have a members list, with owners first and blocked or suspended accounts left out
 
 **Real time**
 - Direct messages over Socket.IO: instant delivery, typing indicator, "seen" ticks and online status, with optimistic sending
@@ -129,7 +144,10 @@
 - Responsive layout: three columns on desktop, bottom tab bar and drawer on mobile
 - System, light and dark theme, chosen in Settings and applied before the page paints
 - Built-in **Help and FAQ** page and a cookie settings link to change your consent later
-- Installable PWA
+- Installable PWA with a branded offline page that reloads itself when you are back online
+- Pull to refresh, light haptics on touch devices and a keyboard shortcuts dialog
+- Text size setting, a back-to-top button on long feeds and a friendly 404 page
+- Accessibility: skip-to-content link, reduced-motion support, labelled form errors, visible focus and screen-reader hints
 - Instagram-style skeleton loading, endless scroll, and pages prefetched before you tap them
 - Image upload that shrinks on the device and uploads straight to Cloudinary
 - Lazy-loaded routes, early data fetching and cached sessions for fast first paint
@@ -250,8 +268,10 @@ The realtime service has its own small set (`JWT_ACCESS_SECRET`, `REALTIME_SECRE
 | `npm run format` | Prettier |
 | `npm run lint` | ESLint |
 | `npm run e2e` | Playwright end-to-end tests |
+| `npm run doctor` | Checks your local setup (Node, `.env`, MongoDB, ports) and says how to fix problems |
 | `npm run make-admin -w @commune/api -- you@example.com` | Make an account an admin |
-| `npm run lowercase-usernames -w @commune/api` | Dry run of the one-time username migration; add `-- --apply` to write changes ([details](docs/DEPLOYMENT.md)) |
+| `npm run migrate -w @commune/api` | Dry run of pending database migrations; add `-- --apply` to apply them ([details](docs/DEPLOYMENT.md)) |
+| `npm run counts:check -w @commune/api` | Counts the posts whose like or comment count is wrong; add `-- --fix` to repair them ([details](docs/DATABASE.md#wrong-like-and-comment-counts)) |
 
 ## Testing and CI
 
@@ -296,11 +316,12 @@ All routes are under `/api`.
 | Area | Examples |
 | --- | --- |
 | Auth | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`, `/auth/google` |
-| Posts | `GET /posts`, `POST /posts`, `POST /posts/:id/like`, `POST /posts/:id/comments`, `POST /posts/:id/bookmark`, `GET /posts/saved` |
+| Posts | `GET /posts`, `POST /posts`, `POST /posts/:id/like`, `POST /posts/:id/comments`, `POST /posts/:id/bookmark`, `GET /posts/saved`, `PUT` and `DELETE /posts/:id/pin` |
 | People | `GET /users/:username`, `POST /users/:username/follow`, `GET /users/:username/followers`, `GET /users/:username/following`, `PATCH /users/me/privacy`, `GET /users/me/export` |
 | Blocking | `GET /users/me/blocks`, `PUT` and `DELETE /users/:username/block` |
 | Communities | `GET /communities`, `POST /communities`, `POST /communities/:slug/join` |
 | Messages | `GET /messages`, `POST /messages/with/:username`, `GET /messages/unread-count` |
+| Badges | `GET /me/counts` (both unread badge counts in one request) |
 | News | `GET /news?topic=technology` |
 | Notifications | `GET /notifications`, `POST /push/subscribe`, `PUT /push/preferences`, `POST /push/test` |
 | Uploads | `POST /uploads/sign`, `POST /uploads/complete`, `POST /uploads` |
@@ -308,7 +329,7 @@ All routes are under `/api`.
 | Admin | Reports, user moderation and the error log |
 | Operations | `GET /health`, `GET /health/ready`, `POST /client-errors` |
 
-See `apps/api/src/routes/index.ts` for the full list.
+The full reference, with every route's sign-in rules, request and response formats and rate limits, is in [docs/openapi.yaml](docs/openapi.yaml). The routes themselves are in `apps/api/src/routes/index.ts`.
 
 ## Roadmap
 
@@ -326,10 +347,13 @@ See `apps/api/src/routes/index.ts` for the full list.
 - [x] Theme switch, Help page and cookie settings
 - [x] Lowercase usernames
 - [x] Account data export and deletion, end-to-end tests in CI
+- [x] Trending posts on Explore
+- [x] In-app photo viewer, pull to refresh and keyboard shortcuts
+- [x] Rate limiting that scales per account ([Scaling](docs/SCALING.md))
 - [ ] Reshare (repost) a post
 - [ ] Block and report inside messages
 - [ ] Redis adapter to run several realtime instances
-- [ ] Hashtags and trending
+- [ ] Hashtags
 - [ ] Internationalisation
 
 ## Documentation
@@ -337,6 +361,7 @@ See `apps/api/src/routes/index.ts` for the full list.
 | Guide | Topic |
 | --- | --- |
 | [Architecture](docs/ARCHITECTURE.md) | How the pieces fit together |
+| [API reference](docs/openapi.yaml) | Every route, in OpenAPI format |
 | [Deployment](docs/DEPLOYMENT.md) | Vercel, MongoDB Atlas and environment variables |
 | [Real time](docs/REALTIME.md) | The Socket.IO service and how to deploy it |
 | [Push notifications](docs/PUSH.md) | VAPID keys, browsers and iPhone |
@@ -345,11 +370,16 @@ See `apps/api/src/routes/index.ts` for the full list.
 | [Monitoring](docs/MONITORING.md) | Error tracking, health checks and alerts |
 | [Uploads](docs/UPLOADS.md) | Cloudinary direct uploads |
 | [Performance](docs/PERFORMANCE.md) | Loading and caching |
+| [Vercel limits and cost](docs/VERCEL.md) | What uses the most quota and how to read the Usage page |
 | [Design](docs/DESIGN.md) | Tokens and components |
+| [Components](docs/COMPONENTS.md) | Catalogue of the shared web components, their props and where they are used |
 | [Limits](docs/LIMITS.md) | Fair-use quotas |
+| [Scaling](docs/SCALING.md) | Preparing for traffic spikes |
 | [Content Security Policy](docs/CSP.md) | Report-only CSP rollout |
 | [Backups](docs/BACKUPS.md) | Database backups |
+| [Database](docs/DATABASE.md) | Collections, fields, indexes and retention |
 | [Development](docs/DEVELOPMENT.md) | Working on the code |
+| [First contribution](docs/FIRST_CONTRIBUTION.md) | Your first pull request, step by step. |
 | [Testing](docs/TESTING.md) | How to run unit, component and end-to-end tests, and what CI checks |
 
 ## Community
@@ -358,9 +388,30 @@ Contributors and users hang out on Discord. Come say hello, ask questions, share
 
 **[Join the Commune Discord](https://discord.gg/qk2gfMaAf)**
 
+### Follow along
+
+Hey contributors: connect and follow so you never miss a release, a new "good first issue" or a shout-out for your merged pull request.
+
+| | |
+|---|---|
+| <a href="https://www.instagram.com/commune.open/"><img alt="Instagram" src="https://img.shields.io/badge/Instagram-%40commune.open-E4405F?style=flat-square&logo=instagram&logoColor=white" /></a> | The project: updates, new features and community highlights. |
+| <a href="https://www.instagram.com/haseeb.mernstack/"><img alt="Instagram" src="https://img.shields.io/badge/Instagram-%40haseeb.mernstack-C13584?style=flat-square&logo=instagram&logoColor=white" /></a> | The maintainer: MERN stack tips, open-source lessons and how Commune is built. |
+
 ## Contributing
 
-Contributions are welcome, and there are plenty of labelled beginner-friendly and frontend issues to pick from. Read [CONTRIBUTING.md](CONTRIBUTING.md), say hi on [Discord](https://discord.gg/qk2gfMaAf), open an issue to discuss larger changes, and make sure `npm run typecheck` and `npm test` pass before opening a pull request.
+Contributions are welcome, and there are plenty of labelled beginner-friendly and frontend issues to pick from. Read [CONTRIBUTING.md](CONTRIBUTING.md), say hi on [Discord](https://discord.gg/qk2gfMaAf), open an issue to discuss larger changes, and make sure `npm run typecheck` and `npm test` pass before opening a pull request. New to open source? Start with the [first-contribution walkthrough](docs/FIRST_CONTRIBUTION.md).
+
+## Contributors
+
+Commune is built in the open, and everyone who gets a pull request merged appears below automatically. The list is generated live from GitHub, so there is nothing to edit by hand: merge a pull request and your avatar shows up.
+
+<a href="https://github.com/Haseeb-MernStack/commune/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=Haseeb-MernStack/commune&max=100&columns=12" alt="Commune contributors" />
+</a>
+
+Want to see your face here? Pick an issue labelled [`good first issue`](https://github.com/Haseeb-MernStack/commune/labels/good%20first%20issue), follow [First contribution](docs/FIRST_CONTRIBUTION.md), and open a pull request. See the full list and activity on the [contributors graph](https://github.com/Haseeb-MernStack/commune/graphs/contributors).
+
+[![Star history](https://api.star-history.com/svg?repos=Haseeb-MernStack/commune&type=Date)](https://star-history.com/#Haseeb-MernStack/commune&Date)
 
 ## License
 

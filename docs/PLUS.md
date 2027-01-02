@@ -9,12 +9,18 @@ tax/VAT, sends receipts and hosts the customer portal. We never see card details
 ## How access works (the rules that keep it safe)
 - Access comes **only** from Lemon Squeezy webhooks (`User.plusUntil`), never from the browser. Every
   Plus-only API route checks it again on the server.
-- Webhooks are verified with HMAC-SHA256 on the raw body. Old or out-of-order webhooks are ignored.
+- Webhooks are verified with HMAC-SHA256 on the raw body. Repeated or out-of-order webhooks are ignored,
+  and events more than 30 days old are refused.
 - `plusUntil` = renewal date + 3 days grace (card retries), or the end date once cancelled.
 - **Test and live are kept apart.** Lemon Squeezy test mode uses a fake card. With
   `LEMONSQUEEZY_ACCEPT_TEST_MODE` off (the default in production) test-mode checkouts are refused and
   test-mode webhooks are ignored, so nobody can get Plus without really paying.
 - Mock mode (no Lemon Squeezy keys) exists only outside production.
+- **Refunds of a paid post.** Lemon Squeezy sends `order_refunded` for full and partial refunds. A full
+  refund (status `refunded`) removes the purchase: the buyer loses access and the sale leaves the
+  creator's earnings. A partial refund (status `partial_refund`, `refunded_amount` below `total`) keeps
+  the purchase and access, and the API logs a warning ("Partial refund on a post purchase") so the
+  creator's share can be adjusted by hand.
 
 ## 1. Lemon Squeezy setup
 1. Products → New product → pricing **Subscription**, e.g. $5 / month. Copy the **variant id**.
@@ -24,6 +30,9 @@ tax/VAT, sends receipts and hosts the customer portal. We never see card details
    `subscription_expired`, `subscription_paused`, `subscription_unpaused`.
 3. Settings → API → create an API key. A key made in **test mode** only works in test mode, and a **live**
    key only in live mode.
+4. Only if the store has a **custom domain**: add it to `BILLING_HOSTS` in `apps/web/src/lib/billingUrl.ts`.
+   The web app opens checkout and portal pages on `lemonsqueezy.com` only, and Lemon Squeezy puts the custom
+   domain in those addresses.
 
 ## 2. Environment (API project on Vercel / apps/api/.env)
 | Variable | Meaning |
@@ -63,6 +72,9 @@ tax/VAT, sends receipts and hosts the customer portal. We never see card details
 - **Checkout says "Payments are not open yet"**: the API key is a test-mode key but
   `LEMONSQUEEZY_ACCEPT_TEST_MODE` is off. Use the live key, or switch it on while testing.
 - **Paid but no Plus**: Lemon Squeezy → Webhooks → the delivery log. A 401 means a wrong signing secret; a
-  200 with `ignored: test_mode` means a test payment on a live-only server.
+  200 with `ignored: test_mode` means a test payment on a live-only server; a 200 with
+  `ignored: duplicate` means the event was already handled; a 200 with `ignored: unknown_account` means no
+  account matches the subscription, so correct the account's email and resend the event; a 400 with
+  `EVENT_TOO_OLD` means it was resent more than 30 days later, so settle it by hand.
 - **A test checkout opens only for you**: in test mode, Lemon Squeezy sends emails to the store owner and team
   members, and an inactive store can only sell in test mode. Complete step 1 of "Going live".

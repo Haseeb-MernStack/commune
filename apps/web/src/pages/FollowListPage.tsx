@@ -2,6 +2,7 @@ import { Link, useParams } from "react-router-dom";
 import type { FollowListItemDTO } from "@commune/shared";
 import Avatar from "../components/Avatar";
 import Icon from "../components/Icon";
+import LoadMoreError from "../components/LoadMoreError";
 import PlusBadge from "../components/PlusBadge";
 import { RowsSkeleton } from "../components/Skeleton";
 import { useLoadMoreOnVisible } from "../hooks/useInfiniteScroll";
@@ -16,7 +17,15 @@ import { useAuth } from "../store/auth";
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
-function PersonRow({ person, isMe }: { person: FollowListItemDTO; isMe: boolean }) {
+export function PersonRow({
+  person,
+  isMe,
+  isOwner,
+}: {
+  person: FollowListItemDTO;
+  isMe: boolean;
+  isOwner?: boolean;
+}) {
   const toggle = useToggleFollow(person.username);
   const following = person.followedByMe;
   return (
@@ -28,6 +37,7 @@ function PersonRow({ person, isMe }: { person: FollowListItemDTO; isMe: boolean 
             <span className="person-username">@{person.username}</span>
             <PlusBadge plus={person.plus} />
             {person.followsYou && !isMe && <span className="follows-you">Follows you</span>}
+            {isOwner && <span className="follows-you">Owner</span>}
           </span>
           {person.bio && <span className="person-bio">{person.bio}</span>}
         </span>
@@ -58,10 +68,11 @@ export default function FollowListPage({ kind }: { kind: FollowListKind }) {
   const refused = list.error instanceof ApiError && list.error.status === 403;
 
   const people = list.data?.pages.flatMap((p) => p.items) ?? [];
-  const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = list;
+  const { hasNextPage, isFetchingNextPage, isError, isFetchNextPageError, fetchNextPage } = list;
   const sentinel = useLoadMoreOnVisible(
     () => void fetchNextPage(),
-    hasNextPage && !isFetchingNextPage && !isError,
+    hasNextPage && !isFetchingNextPage && (!isError || isFetchNextPageError),
+    isFetchNextPageError,
   );
 
   const p = profile.data;
@@ -130,7 +141,7 @@ export default function FollowListPage({ kind }: { kind: FollowListKind }) {
         </div>
       )}
       {!locked && list.isLoading && <RowsSkeleton count={8} avatar={48} />}
-      {list.isError && !refused && (
+      {list.isError && !isFetchNextPageError && !refused && (
         <div className="follow-state" role="alert">
           <p className="error">{list.error.message}</p>
           <button className="btn btn-outline" onClick={() => void list.refetch()}>
@@ -149,6 +160,9 @@ export default function FollowListPage({ kind }: { kind: FollowListKind }) {
       )}
       {isFetchingNextPage && <RowsSkeleton count={2} avatar={48} />}
       {hasNextPage && <div ref={sentinel} aria-hidden="true" />}
+      {isFetchNextPageError && !isFetchingNextPage && (
+        <LoadMoreError what="people" onRetry={() => void fetchNextPage()} />
+      )}
       {hasNextPage && !isFetchingNextPage && !isError && (
         <button className="btn btn-ghost block" onClick={() => void fetchNextPage()}>
           Load more

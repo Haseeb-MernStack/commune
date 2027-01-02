@@ -1,15 +1,19 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RowsSkeleton, ThreadSkeleton } from "../components/Skeleton";
+import EmptyState from "../components/EmptyState";
 import type { FormEvent, KeyboardEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { MESSAGE_MAX_LENGTH, type MessageDTO } from "@commune/shared";
+import EmojiButton from "../components/EmojiButton";
 import Avatar from "../components/Avatar";
 import PlusBadge from "../components/PlusBadge";
-import { timeAgo } from "../lib/time";
+import RelativeTime from "../components/RelativeTime";
 import {
   PENDING_PREFIX,
   loadOlder,
   useConversations,
+  useClearChat,
+  useDeleteMessage,
   useMarkRead,
   useSendMessage,
   useStartChat,
@@ -17,6 +21,8 @@ import {
 } from "../hooks/useMessages";
 import { joinConversation, noteTyping, stopTyping, useRealtime } from "../lib/realtime";
 import { useAuth } from "../store/auth";
+import { formatDateTime } from "../lib/format";
+import { showToast } from "../lib/toast";
 
 /** Text box that sends on Enter (Shift+Enter makes a new line). */
 function Composer({
@@ -35,6 +41,7 @@ function Composer({
   onStopTyping?: () => void;
 }) {
   const [text, setText] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const submit = async (e?: FormEvent) => {
     e?.preventDefault();
     const value = text.trim();
@@ -60,6 +67,7 @@ function Composer({
       {error && <p className="error small">{error}</p>}
       <div className="chat-form-row">
         <textarea
+          ref={inputRef}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -69,7 +77,17 @@ function Composer({
           placeholder={placeholder}
           rows={1}
           maxLength={MESSAGE_MAX_LENGTH}
+          autoComplete="off"
           aria-label="Message"
+        />
+        <EmojiButton
+          textareaRef={inputRef}
+          value={text}
+          max={MESSAGE_MAX_LENGTH}
+          onChange={(next) => {
+            setText(next);
+            onTyping?.();
+          }}
         />
         <button className="btn" disabled={busy || !text.trim()}>
           Send
@@ -89,23 +107,51 @@ function Thread({ id }: { id: string }) {
   const thread = useThread(id);
   const send = useSendMessage(id);
   const markRead = useMarkRead(id);
+  const deleteMessage = useDeleteMessage(id);
+  const clearChat = useClearChat(id);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [older, setOlder] = useState<MessageDTO[]>([]);
   const [olderCursor, setOlderCursor] = useState<string | null | undefined>(undefined);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [olderError, setOlderError] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-
+  // Bumped on clear, so an older-page request started before it cannot bring messages back.
+  const historyGen = useRef(0);
   // Live: join this conversation's room for typing and online status.
   useEffect(() => joinConversation(id), [id]);
   const otherId = thread.data?.conversation?.other.id;
+  const reconnecting = useRealtime((s) => s.reconnecting);
   const typing = useRealtime((s) => s.typing[id] === true);
   const online = useRealtime((s) => (otherId ? s.presence[otherId] === true : false));
+  const deletedIds = useRealtime((s) => s.deletedIds[id]);
+  const deletedRef = useRef<string[]>([]);
+  useEffect(() => {
+    deletedRef.current = Array.isArray(deletedIds) ? deletedIds : [];
+    if (deletedIds?.length) {
+      const gone = new Set(deletedIds);
+      setOlder((o) => o.filter((m) => !gone.has(m.id)));
+    }
+  }, [deletedIds]);
+  const resyncs = useRealtime((s) => s.resyncs);
+  useEffect(() => {
+    if (!resyncs) return;
+    // Missed deletions cannot be replayed, so drop loaded older pages and
+    // let pagination refetch them from the server.
+    historyGen.current += 1;
+    setLoadingOlder(false);
+    setOlder([]);
+    setOlderCursor(undefined);
+    setOlderError(null);
+  }, [resyncs]);
 
   // A different conversation: forget the older pages of the previous one.
   useEffect(() => {
     setOlder([]);
     setOlderCursor(undefined);
+    setOlderError(null);
     stick.current = true;
   }, [id]);
 
@@ -154,15 +200,23 @@ function Thread({ id }: { id: string }) {
 
   const cursor = olderCursor === undefined ? (thread.data?.nextCursor ?? null) : olderCursor;
   const showOlder = async () => {
-    if (!cursor) return;
+    if (!cursor || loadingOlder) return;
+    const gen = historyGen.current;
     setLoadingOlder(true);
+    setOlderError(null);
     stick.current = false;
     try {
       const page = await loadOlder(id, cursor);
-      setOlder((o) => [...page.items, ...o]);
+      if (gen !== historyGen.current) return;
+      const gone = new Set(deletedRef.current);
+      setOlder((o) => [...page.items.filter((m) => !gone.has(m.id)), ...o]);
       setOlderCursor(page.nextCursor);
+    } catch {
+      if (gen !== historyGen.current) return;
+      // Keep the messages already shown and offer a retry instead of failing silently.
+      setOlderError("Could not load earlier messages.");
     } finally {
-      setLoadingOlder(false);
+      if (gen === historyGen.current) setLoadingOlder(false);
     }
   };
 
@@ -184,7 +238,9 @@ function Thread({ id }: { id: string }) {
               <strong>
                 @{other.username} <PlusBadge plus={other.plus} />
               </strong>
-              {typing ? (
+              {reconnecting ? (
+                <span className="chat-status">Reconnecting…</span>
+              ) : typing ? (
                 <span className="chat-status typing-label">typing…</span>
               ) : online ? (
                 <span className="chat-status">
@@ -194,6 +250,56 @@ function Thread({ id }: { id: string }) {
             </span>
           </Link>
         )}
+        {other &&
+          (confirmClear ? (
+            <span className="chat-clear-confirm">
+              Clear chat for you?
+              <button
+                className="link-btn"
+                disabled={clearChat.isPending}
+                onClick={() => {
+                  const previousOlder = older;
+                  const previousCursor = olderCursor;
+                  historyGen.current += 1;
+                  setOlder([]);
+                  setOlderCursor(null);
+                  setLoadingOlder(false);
+                  setConfirmClear(false);
+                  clearChat.mutate(undefined, {
+                    onSuccess: () => {
+                      // Hand pagination back to the server cursor for new messages.
+                      setOlderCursor(undefined);
+                    },
+                    onError: () => {
+                      setOlder((o) => {
+                        const seen = new Set(o.map((m) => m.id));
+                        const gone = new Set(deletedRef.current);
+                        return [
+                          ...previousOlder.filter((m) => !seen.has(m.id) && !gone.has(m.id)),
+                          ...o,
+                        ];
+                      });
+                      setOlderCursor(previousCursor);
+                      showToast({ title: "Could not clear chat", body: "Please try again." });
+                    },
+                  });
+                }}
+              >
+                Clear
+              </button>
+              <button className="link-btn" onClick={() => setConfirmClear(false)}>
+                Cancel
+              </button>
+            </span>
+          ) : (
+            <button
+              className="link-btn chat-clear"
+              disabled={deleteMessage.isPending}
+              onClick={() => setConfirmClear(true)}
+            >
+              Clear chat
+            </button>
+          ))}
       </div>
 
       <div className="chat-messages" ref={listRef} onScroll={onScroll}>
@@ -205,6 +311,14 @@ function Thread({ id }: { id: string }) {
           >
             {loadingOlder ? "Loading…" : "Load earlier messages"}
           </button>
+        )}
+        {olderError && (
+          <p className="error small center" role="alert">
+            {olderError}{" "}
+            <button className="link-btn" onClick={() => void showOlder()} disabled={loadingOlder}>
+              Retry
+            </button>
+          </p>
         )}
         {messages.length === 0 && <p className="muted center">No messages yet. Say hello!</p>}
         {messages.map((m) => {
@@ -220,9 +334,9 @@ function Thread({ id }: { id: string }) {
                 <time
                   className="bubble-time"
                   dateTime={m.createdAt}
-                  title={new Date(m.createdAt).toLocaleString()}
+                  title={formatDateTime(m.createdAt)}
                 >
-                  {pending ? "Sending…" : timeAgo(m.createdAt)}
+                  {pending ? "Sending…" : <RelativeTime value={m.createdAt} />}
                 </time>
                 {mine &&
                   m.id === lastMineId &&
@@ -230,6 +344,55 @@ function Thread({ id }: { id: string }) {
                   thread.data?.conversation?.seenByOther && (
                     <span className="bubble-seen">Seen</span>
                   )}
+                {mine &&
+                  !pending &&
+                  (confirmDeleteId === m.id ? (
+                    <span className="bubble-delete-confirm">
+                      Delete for everyone?
+                      <button
+                        className="link-btn"
+                        disabled={deleteMessage.isPending}
+                        onClick={() => {
+                          const gen = historyGen.current;
+                          const wasOlder = older.some((x) => x.id === m.id);
+                          setOlder((o) => o.filter((x) => x.id !== m.id));
+                          setConfirmDeleteId(null);
+                          deleteMessage.mutate(m.id, {
+                            onError: () => {
+                              if (wasOlder && gen === historyGen.current) {
+                                setOlder((o) =>
+                                  o.some((x) => x.id === m.id)
+                                    ? o
+                                    : [...o, m].sort(
+                                        (a, b) =>
+                                          a.createdAt.localeCompare(b.createdAt) ||
+                                          a.id.localeCompare(b.id),
+                                      ),
+                                );
+                              }
+                              showToast({
+                                title: "Could not delete message",
+                                body: "Please try again.",
+                              });
+                            },
+                          });
+                        }}
+                      >
+                        Delete
+                      </button>
+                      <button className="link-btn" onClick={() => setConfirmDeleteId(null)}>
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      className="link-btn bubble-delete"
+                      disabled={clearChat.isPending}
+                      onClick={() => setConfirmDeleteId(m.id)}
+                    >
+                      Delete message
+                    </button>
+                  ))}
               </div>
             </div>
           );
@@ -315,10 +478,17 @@ export default function MessagesPage() {
         <h1 className="chat-title">Messages</h1>
         {conversations.isLoading && <RowsSkeleton count={6} />}
         {conversations.isError && <p className="error center">Could not load messages.</p>}
-        {conversations.data && list.length === 0 && (
-          <p className="muted center">
-            No conversations yet. Open someone's profile and tap <strong>Message</strong>.
-          </p>
+        {conversations.isSuccess && list.length === 0 && (
+          <EmptyState
+            icon="mail"
+            title="No conversations yet"
+            description="Visit someone's profile to start a conversation."
+            action={
+              <Link className="btn btn-outline" to="/explore">
+                Explore people
+              </Link>
+            }
+          />
         )}
         {list.map((c) => (
           <Link
@@ -332,7 +502,9 @@ export default function MessagesPage() {
                 <strong>
                   @{c.other.username} <PlusBadge plus={c.other.plus} />
                 </strong>
-                <span className="muted small">{timeAgo(c.lastMessageAt)}</span>
+                <span className="muted small">
+                  <RelativeTime value={c.lastMessageAt} />
+                </span>
               </span>
               <span className="convo-last muted">
                 {c.lastMessage

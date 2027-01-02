@@ -42,27 +42,56 @@ function Busy({ label, children }: { label: string; children: ReactNode }) {
 // Different widths so a list does not look like a copied block.
 const BODY_WIDTHS = [["92%", "78%", "55%"], ["85%", "40%"], ["96%", "88%", "64%"], ["70%"]];
 
+/**
+ * A line of text: the box is as tall as the real line (`lineHeight`), and only a bar of about
+ * 12px is painted in the middle of it, so a block of these takes the same room as the text.
+ */
+export function SkText({
+  w,
+  lineHeight,
+  className = "",
+}: {
+  w?: number | string;
+  lineHeight: string;
+  className?: string;
+}) {
+  return (
+    <Sk className={`sk-text ${className}`} w={w} style={{ "--lh": lineHeight } as CSSProperties} />
+  );
+}
+
+/** The post body is 0.96875rem at a line height of 1.55 (see .post-body). */
+const BODY_LINE = "1.5016rem";
+
+/**
+ * Laid out like PostCard (.ig-post): avatar and name row, text, picture, the 44px action bar and
+ * the likes line, with the same gaps, so the real post replaces it without moving anything below.
+ * The picture uses the 4:3 box a post without a stored size gets (see PostImage).
+ */
 export function PostSkeleton({ index = 0 }: { index?: number }) {
   const lines = BODY_WIDTHS[index % BODY_WIDTHS.length]!;
   const withImage = index % 3 === 1;
   return (
-    <div className="card post post-head sk-post" aria-hidden="true">
-      <Sk circle w={40} h={40} />
-      <div className="post-main">
-        <div className="sk-row">
-          <Sk className="sk-line tall" w={110} />
-          <Sk className="sk-line" w={48} />
+    <div className="card post ig-post sk-post" aria-hidden="true">
+      <div className="ig-head">
+        <Sk circle w={40} h={40} />
+        <div className="ig-who">
+          <SkText w={140} lineHeight="1.3rem" />
         </div>
-        <div className="sk-stack">
-          {lines.map((w, i) => (
-            <Sk key={i} className="sk-line" w={w} />
-          ))}
-        </div>
-        {withImage && <Sk className="sk-image" />}
-        <div className="sk-actions">
-          <Sk className="sk-pill" />
-          <Sk className="sk-pill" />
-        </div>
+      </div>
+      <div>
+        {lines.map((w, i) => (
+          <SkText key={i} w={w} lineHeight={BODY_LINE} />
+        ))}
+      </div>
+      {withImage && <Sk className="sk-image" />}
+      <div className="ig-bar sk-bar">
+        <Sk circle w={25} h={25} />
+        <Sk circle w={25} h={25} />
+        <Sk circle w={24} h={24} />
+      </div>
+      <div className="ig-stats">
+        <SkText w={72} lineHeight="1.3125rem" />
       </div>
     </div>
   );
@@ -146,6 +175,10 @@ export function ThreadSkeleton() {
   );
 }
 
+/**
+ * Laid out like the profile card: the 132px cover, the 96px photo (with its 4px ring) overlapping
+ * it by half, the name, joined and bio lines at their real line heights, and the three stats.
+ */
 export function ProfileSkeleton() {
   return (
     <Busy label="Loading profile">
@@ -154,16 +187,21 @@ export function ProfileSkeleton() {
         <div className="sk-profile-body">
           <div className="sk-profile-head">
             <Sk circle w={96} h={96} />
-            <Sk className="sk-pill" w={110} />
+            <Sk className="sk-pill sk-profile-btn" w={110} />
           </div>
-          <Sk className="sk-line tall" w="42%" />
-          <Sk className="sk-line" w="28%" />
-          <Sk className="sk-line" w="75%" />
+          <div className="sk-profile-identity">
+            <SkText w="42%" lineHeight="1.86rem" />
+            <SkText w="28%" lineHeight="1.35rem" />
+          </div>
+          <SkText w="75%" lineHeight="1.55rem" />
         </div>
         <div className="sk-stats">
-          <Sk className="sk-line" w="60%" />
-          <Sk className="sk-line" w="60%" />
-          <Sk className="sk-line" w="60%" />
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="sk-stat">
+              <SkText w="40%" lineHeight="1.95rem" />
+              <SkText w="60%" lineHeight="1.23rem" />
+            </div>
+          ))}
         </div>
       </div>
       <PostSkeleton index={0} />

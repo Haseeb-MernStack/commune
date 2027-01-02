@@ -48,3 +48,11 @@ describe("timeAgo", () => {
     expect(timeAgo(future)).toBe("1s");
   });
 });
+
+describe("timeAgo with a given time (#565)", () => {
+  it("measures from the time it is given instead of the current one", () => {
+    const now = new Date("2026-12-09T10:00:00Z").getTime();
+    expect(timeAgo("2026-12-09T09:55:00Z", now)).toBe("5m");
+    expect(timeAgo("2026-12-09T08:00:00Z", now)).toBe("2h");
+  });
+});

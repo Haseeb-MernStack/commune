@@ -19,9 +19,10 @@
 
 ## Before merging
 
-- [ ] No secrets, `.env` files or personal data in the diff
+- [ ] No secrets, `.env` files or personal data in the diff (see the [contributor security checklist](https://github.com/Haseeb-MernStack/commune/blob/main/docs/SECURITY_CHECKLIST.md))
 - [ ] Tests added or updated for backend logic
 - [ ] Docs updated if behaviour or environment variables changed
 - [ ] Anything that needs an action after deploy (new environment variable, database change) is written here:
+- [ ] Does this need an ADR? (see docs/adr/ — only when the change moves a boundary)
 
 <!-- Screenshots or notes -->

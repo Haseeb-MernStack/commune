@@ -19,6 +19,11 @@ let nextId = 1;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
+/** True while the banner with this id is still on screen. */
+export function isToastShown(id: number): boolean {
+  return toasts.some((t) => t.id === id);
+}
+
 export function dismissToast(id: number): void {
   toasts = toasts.filter((t) => t.id !== id);
   emit();

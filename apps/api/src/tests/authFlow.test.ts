@@ -1,5 +1,7 @@
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import mongoose from "mongoose";
+import { hashPassword, verifyPassword } from "../utils/password.js";
+import mongoose, { Types } from "mongoose";
 import request from "supertest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +11,7 @@ vi.mock("../services/mailService.js", () => ({ sendMail: vi.fn().mockResolvedVal
 import { createApp } from "../app.js";
 import { AuthToken } from "../models/AuthToken.js";
 import { RefreshToken } from "../models/RefreshToken.js";
+import { SecurityEvent } from "../models/SecurityEvent.js";
 import { User } from "../models/User.js";
 import { hashToken, verifyAccessToken } from "../utils/tokens.js";
 
@@ -19,8 +22,8 @@ import { hashToken, verifyAccessToken } from "../utils/tokens.js";
 
 const app = createApp();
 const PASSWORD = "correct-horse-battery";
-// A cheap hash keeps the tests fast; the app itself uses a stronger cost.
-const PASSWORD_HASH = bcrypt.hashSync(PASSWORD, 4);
+// A current hash, so a good sign-in does not also rewrite it (that is tested on its own).
+const PASSWORD_HASH = await hashPassword(PASSWORD);
 const USER_ID = new mongoose.Types.ObjectId();
 
 function fakeUser(overrides: Record<string, unknown> = {}) {
@@ -42,11 +45,36 @@ function fakeUser(overrides: Record<string, unknown> = {}) {
   };
 }
 
-/** register: User.findOne(...).or(...).collation(...).lean() */
-const registerLookup = (value: unknown) =>
-  vi.spyOn(User, "findOne").mockReturnValue({
-    or: () => ({ collation: () => ({ lean: () => Promise.resolve(value) }) }),
-  } as never);
+type Conditions = Record<string, unknown>;
+
+/** Case-insensitive, like the { locale: "en", strength: 2 } collation of the unique indexes. */
+const matches = (doc: Conditions, conditions: Conditions): boolean =>
+  Object.entries(conditions).every(([field, value]) =>
+    field === "$or"
+      ? (value as Conditions[]).some((branch) => matches(doc, branch))
+      : String(doc[field]).toLowerCase() === String(value).toLowerCase(),
+  );
+
+/**
+ * register: the duplicate lookup, answered from an in-memory list of existing accounts. The
+ * query's conditions are evaluated as MongoDB would, so a wrong filter finds the wrong account.
+ */
+const registerLookup = (...accounts: Conditions[]) =>
+  vi.spyOn(User, "findOne").mockImplementation(((filter: Conditions = {}) => {
+    const conditions = [filter];
+    const query = {
+      or: (branches: Conditions[]) => {
+        conditions.push({ $or: branches });
+        return query;
+      },
+      collation: () => query,
+      lean: () =>
+        Promise.resolve(
+          accounts.find((doc) => conditions.every((condition) => matches(doc, condition))) ?? null,
+        ),
+    };
+    return query;
+  }) as never);
 
 /** login: User.findOne(...).select(...) */
 const loginLookup = (value: unknown) =>
@@ -71,7 +99,7 @@ afterEach(() => {
 
 describe("POST /api/auth/register", () => {
   it("creates the account, hashes the password and starts a session", async () => {
-    registerLookup(null);
+    registerLookup();
     const create = vi
       .spyOn(User, "create")
       .mockImplementation((async (doc: object) =>
@@ -89,12 +117,13 @@ describe("POST /api/auth/register", () => {
     expect(JSON.stringify(res.body)).not.toContain("passwordHash");
     const stored = create.mock.calls[0]![0] as unknown as { passwordHash: string; email: string };
     expect(stored.passwordHash).not.toBe(PASSWORD);
-    expect(await bcrypt.compare(PASSWORD, stored.passwordHash)).toBe(true);
+    expect(stored.passwordHash.startsWith("$scrypt$")).toBe(true);
+    expect(await verifyPassword(PASSWORD, stored.passwordHash)).toBe(true);
     expect(stored.email).toBe("sam@example.com");
   });
 
   it("stores a username typed with capitals in lowercase", async () => {
-    registerLookup(null);
+    registerLookup();
     const create = vi
       .spyOn(User, "create")
       .mockImplementation((async (doc: object) =>
@@ -108,7 +137,7 @@ describe("POST /api/auth/register", () => {
   });
 
   it("sets the refresh token as an httpOnly cookie limited to the auth routes", async () => {
-    registerLookup(null);
+    registerLookup();
     vi.spyOn(User, "create").mockResolvedValue(fakeUser() as never);
     const res = await request(app)
       .post("/api/auth/register")
@@ -130,6 +159,35 @@ describe("POST /api/auth/register", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["only the email", { username: "alex", email: "Sam@Example.com" }],
+    ["only the username", { username: "Sam", email: "alex@example.com" }],
+  ])("answers EMAIL_TAKEN when %s is taken, before hashing the password", async (_, taken) => {
+    registerLookup(fakeUser(taken));
+    const hash = vi.spyOn(crypto, "scrypt");
+    // What the unique index answers if the lookup lets the request through.
+    const create = vi
+      .spyOn(User, "create")
+      .mockRejectedValue(Object.assign(new Error("E11000 duplicate key"), { code: 11000 }));
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({ username: "sam", email: "sam@example.com", password: PASSWORD });
+    expect(res.status).toBe(409);
+    expect(res.body.code).toBe("EMAIL_TAKEN");
+    expect(hash).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("creates the account when another account uses a different email and username", async () => {
+    registerLookup(fakeUser({ username: "alex", email: "alex@example.com" }));
+    vi.spyOn(User, "create").mockImplementation((async (doc: object) =>
+      fakeUser(doc as Record<string, unknown>)) as never);
+    const res = await request(app)
+      .post("/api/auth/register")
+      .send({ username: "sam", email: "sam@example.com", password: PASSWORD });
+    expect(res.status).toBe(201);
+  });
+
   it("rejects a bad email, a short password and an invalid username", async () => {
     const create = vi.spyOn(User, "create");
     const send = (body: object) => request(app).post("/api/auth/register").send(body);
@@ -138,6 +196,23 @@ describe("POST /api/auth/register", () => {
     expect(
       (await send({ username: "no spaces!", email: "a@b.co", password: PASSWORD })).status,
     ).toBe(400);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects disposable email domains including uppercase, +tags and subdomains", async () => {
+    const findOne = vi.spyOn(User, "findOne");
+    const create = vi.spyOn(User, "create");
+    const emails = ["spam@mailinator.com", "Spam+1@MAILINATOR.COM", "bot@sub.yopmail.com"];
+
+    for (const email of emails) {
+      const res = await request(app)
+        .post("/api/auth/register")
+        .send({ username: "sam", email, password: PASSWORD });
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe("Please use a permanent email address");
+    }
+
+    expect(findOne).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });
 });
@@ -167,7 +242,10 @@ describe("POST /api/auth/login", () => {
 
     expect(wrongPassword.status).toBe(401);
     expect(unknownEmail.status).toBe(401);
-    expect(wrongPassword.body).toEqual(unknownEmail.body);
+    // Same answer apart from the request id, which is unique to each request.
+    const { requestId: _w, ...wrongPasswordBody } = wrongPassword.body;
+    const { requestId: _u, ...unknownEmailBody } = unknownEmail.body;
+    expect(wrongPasswordBody).toEqual(unknownEmailBody);
     expect(cookieOf(wrongPassword)).toBe("");
   });
 
@@ -210,6 +288,40 @@ describe("POST /api/auth/login", () => {
     expect(cookieOf(res)).toBe("");
   });
 
+  it("keeps an older bcrypt hash working and replaces it after the good sign-in", async () => {
+    const old = bcrypt.hashSync(PASSWORD, 4);
+    const update = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    loginLookup(fakeUser({ passwordHash: old }));
+    const res = await login();
+    expect(res.status).toBe(200);
+    // Only the hash that was just verified is replaced, so a newer password is never overwritten.
+    const [filter, change] = update.mock.calls[0] as unknown as [
+      { _id: unknown; passwordHash: string },
+      { $set: { passwordHash: string } },
+    ];
+    expect(filter).toEqual({ _id: USER_ID, passwordHash: old });
+    expect(change.$set.passwordHash.startsWith("$scrypt$")).toBe(true);
+    expect(await verifyPassword(PASSWORD, change.$set.passwordHash)).toBe(true);
+  });
+
+  it("does not rewrite a hash that is already current, or after a wrong password", async () => {
+    const update = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
+    loginLookup(fakeUser());
+    expect((await login()).status).toBe(200);
+    loginLookup(fakeUser({ passwordHash: bcrypt.hashSync(PASSWORD, 4) }));
+    vi.spyOn(User, "findOneAndUpdate").mockReturnValue({
+      select: () => Promise.resolve({ failedLogins: 1 }),
+    } as never);
+    expect((await login("wrong-password-here")).status).toBe(401);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("still signs in when the hash upgrade cannot be saved", async () => {
+    vi.spyOn(User, "updateOne").mockRejectedValue(new Error("database down"));
+    loginLookup(fakeUser({ passwordHash: bcrypt.hashSync(PASSWORD, 4) }));
+    expect((await login()).status).toBe(200);
+  });
+
   it("clears the failure counter after a good login", async () => {
     const update = vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
     loginLookup(fakeUser({ failedLogins: 3 }));
@@ -229,55 +341,101 @@ describe("POST /api/auth/refresh", () => {
     return token ? req.set("Cookie", `commune_rt=${token}`) : req;
   };
 
-  it("swaps the old token for a new one and returns a new access token", async () => {
-    const consume = vi.spyOn(RefreshToken, "findOneAndDelete").mockResolvedValue({
-      user: USER_ID,
-      expiresAt: new Date(Date.now() + 60_000),
-    } as never);
+  const FAMILY = new Types.ObjectId();
+  const live = (extra: object = {}) => ({
+    _id: new Types.ObjectId(),
+    user: USER_ID,
+    family: FAMILY,
+    expiresAt: new Date(Date.now() + 60_000),
+    ...extra,
+  });
+  const consume = (doc: unknown) =>
+    vi.spyOn(RefreshToken, "findOneAndUpdate").mockResolvedValue(doc as never);
+  const earlier = (doc: unknown) =>
+    vi.spyOn(RefreshToken, "findOne").mockResolvedValue(doc as never);
+
+  it("swaps the old token for a new one in the same family", async () => {
+    const mark = consume(live());
     vi.spyOn(User, "findById").mockResolvedValue(fakeUser() as never);
 
     const res = await refresh(TOKEN);
 
     expect(res.status).toBe(200);
     expect(verifyAccessToken(res.body.accessToken)).toBe(USER_ID.toString());
-    // The presented token is looked up by its hash and consumed...
-    expect(consume).toHaveBeenCalledWith({ tokenHash: hashToken(TOKEN) });
-    // ...and a different one is issued in its place.
+    // Only an unused token is taken, and it is marked used rather than deleted...
+    expect(mark.mock.calls[0]?.[0]).toEqual({ tokenHash: hashToken(TOKEN), usedAt: null });
+    // ...and a different one is issued in its place, in the same family.
     expect(RefreshToken.create).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(RefreshToken.create).mock.calls[0]?.[0]).toMatchObject({ family: FAMILY });
     expect(cookieValue(cookieOf(res))).not.toBe(TOKEN);
     expect(cookieValue(cookieOf(res))).not.toBe("");
   });
 
-  it("answers 401 without a cookie", async () => {
-    const consume = vi.spyOn(RefreshToken, "findOneAndDelete");
-    const res = await refresh();
-    expect(res.status).toBe(401);
-    expect(consume).not.toHaveBeenCalled();
+  it("starts a family for a token from before families existed", async () => {
+    const doc = live({ family: undefined });
+    consume(doc);
+    vi.spyOn(User, "findById").mockResolvedValue(fakeUser() as never);
+    expect((await refresh(TOKEN)).status).toBe(200);
+    expect(vi.mocked(RefreshToken.create).mock.calls[0]?.[0]).toMatchObject({ family: doc._id });
   });
 
-  it("rejects a token that was already used or never existed, and clears the cookie", async () => {
-    vi.spyOn(RefreshToken, "findOneAndDelete").mockResolvedValue(null as never);
+  it("answers 401 without a cookie", async () => {
+    const mark = vi.spyOn(RefreshToken, "findOneAndUpdate");
+    const res = await refresh();
+    expect(res.status).toBe(401);
+    expect(mark).not.toHaveBeenCalled();
+  });
+
+  it("rejects a token that never existed, and clears the cookie", async () => {
+    consume(null);
+    earlier(null);
+    const remove = vi.spyOn(RefreshToken, "deleteMany");
     const res = await refresh(TOKEN);
     expect(res.status).toBe(401);
     expect(cookieOf(res)).toMatch(/commune_rt=;/);
     expect(RefreshToken.create).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("ends every session in the family when a used token comes back after the grace period", async () => {
+    consume(null);
+    earlier(live({ usedAt: new Date(Date.now() - 60_000) }));
+    const remove = vi.spyOn(RefreshToken, "deleteMany").mockResolvedValue({} as never);
+
+    const res = await refresh(TOKEN);
+
+    expect(res.status).toBe(401);
+    expect(cookieOf(res)).toMatch(/commune_rt=;/);
+    expect(remove).toHaveBeenCalledWith({ $or: [{ family: FAMILY }, { _id: FAMILY }] });
+    expect(vi.mocked(SecurityEvent.insertMany).mock.calls[0]?.[0]).toMatchObject([
+      { user: USER_ID, type: "refresh_reuse" },
+    ]);
+    expect(RefreshToken.create).not.toHaveBeenCalled();
+  });
+
+  it("lets a second tab refresh within the grace period without ending anything", async () => {
+    consume(null);
+    earlier(live({ usedAt: new Date(Date.now() - 2_000) }));
+    vi.spyOn(User, "findById").mockResolvedValue(fakeUser() as never);
+    const remove = vi.spyOn(RefreshToken, "deleteMany");
+
+    const res = await refresh(TOKEN);
+
+    expect(res.status).toBe(200);
+    expect(remove).not.toHaveBeenCalled();
+    expect(SecurityEvent.insertMany).not.toHaveBeenCalled();
+    expect(vi.mocked(RefreshToken.create).mock.calls[0]?.[0]).toMatchObject({ family: FAMILY });
   });
 
   it("rejects an expired token", async () => {
-    vi.spyOn(RefreshToken, "findOneAndDelete").mockResolvedValue({
-      user: USER_ID,
-      expiresAt: new Date(Date.now() - 1000),
-    } as never);
+    consume(live({ expiresAt: new Date(Date.now() - 1000) }));
     const res = await refresh(TOKEN);
     expect(res.status).toBe(401);
     expect(RefreshToken.create).not.toHaveBeenCalled();
   });
 
   it("ends the session of a suspended or deleted account", async () => {
-    vi.spyOn(RefreshToken, "findOneAndDelete").mockResolvedValue({
-      user: USER_ID,
-      expiresAt: new Date(Date.now() + 60_000),
-    } as never);
+    consume(live());
     const findUser = vi.spyOn(User, "findById");
 
     findUser.mockResolvedValue(fakeUser({ banned: true }) as never);

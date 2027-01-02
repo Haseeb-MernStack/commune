@@ -2,19 +2,55 @@ import { useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { loginSchema, registerSchema } from "@commune/shared";
+import { useCapsLock } from "../hooks/useCapsLock";
+import { evaluatePasswordStrength } from "../lib/passwordStrength";
 import { useAuth } from "../store/auth";
 import GoogleButton, { GOOGLE_CLIENT_ID } from "./GoogleButton";
+
+/**
+ * Where to send someone after signing in: the page they were asked to sign in for (`from`), when it
+ * is a local path. Anything else (such as a full URL or a protocol-relative `//host` path) goes home.
+ */
+function afterSignInPath(from: { pathname?: unknown; search?: unknown } | undefined): string {
+  if (typeof from?.pathname !== "string") return "/";
+  const path = `${from.pathname}${typeof from.search === "string" ? from.search : ""}`;
+  return path.startsWith("/") && !path.startsWith("//") && !path.startsWith("/\\") ? path : "/";
+}
 
 export default function AuthForm({ mode }: { mode: "login" | "register" }) {
   const { user, login, register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
-  const notice = (useLocation().state as { notice?: string } | null)?.notice;
+  const locationState = useLocation().state as {
+    notice?: string;
+    from?: { pathname?: unknown; search?: unknown };
+  } | null;
+  const notice = locationState?.notice;
+  const returnTo = afterSignInPath(locationState?.from);
   const [fields, setFields] = useState({ username: "", email: "", password: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
 
-  if (user) return <Navigate to="/" replace />;
+  const password = useCapsLock();
+  const confirm = useCapsLock();
+
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [confirmTouched, setConfirmTouched] = useState(false);
+  const passwordsMatch = confirmPassword.length > 0 && fields.password === confirmPassword;
+  const confirmError =
+    confirmTouched && !passwordsMatch
+      ? confirmPassword.length === 0
+        ? "Confirm your password"
+        : "Passwords do not match"
+      : null;
+
+  if (user) return <Navigate to={returnTo} replace />;
+
+  const strength =
+    mode === "register" && fields.password.length > 0
+      ? evaluatePasswordStrength(fields.password)
+      : null;
 
   const set = (key: keyof typeof fields) => (e: ChangeEvent<HTMLInputElement>) =>
     setFields((f) => ({ ...f, [key]: e.target.value }));
@@ -22,6 +58,10 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (mode === "register" && !passwordsMatch) {
+      setConfirmTouched(true);
+      return;
+    }
     const parsed =
       mode === "login" ? loginSchema.safeParse(fields) : registerSchema.safeParse(fields);
     if (!parsed.success) {
@@ -32,7 +72,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
     try {
       if (mode === "login") await login(loginSchema.parse(fields));
       else await register(registerSchema.parse(fields));
-      navigate("/", { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -45,7 +85,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
     setBusy(true);
     try {
       await loginWithGoogle(credential);
-      navigate("/", { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Google sign-in failed");
     } finally {
@@ -77,6 +117,7 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
             autoCapitalize="none"
             autoCorrect="off"
             spellCheck={false}
+            enterKeyHint="next"
             maxLength={24}
             aria-describedby="username-hint"
           />
@@ -91,9 +132,12 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
           type="email"
           value={fields.email}
           onChange={set("email")}
+          inputMode="email"
           autoComplete="email"
           autoCapitalize="none"
+          autoCorrect="off"
           spellCheck={false}
+          enterKeyHint="next"
         />
       </label>
       <label>
@@ -104,6 +148,13 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
             value={fields.password}
             onChange={set("password")}
             autoComplete={mode === "login" ? "current-password" : "new-password"}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            // Logging in submits from here; signing up still has the confirmation to fill.
+            enterKeyHint={mode === "login" ? "go" : "next"}
+            {...password.capsLockHandlers}
+            onBlur={password.clearCapsLock}
             aria-describedby={mode === "register" ? "password-hint" : undefined}
           />
           <button
@@ -115,12 +166,72 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
             {showPassword ? "Hide" : "Show"}
           </button>
         </span>
+        <CapsLockHint on={password.capsLock} />
         {mode === "register" && (
-          <small id="password-hint" className="muted field-hint">
-            At least 8 characters.
-          </small>
+          <>
+            <small id="password-hint" className="muted field-hint">
+              At least 8 characters.
+            </small>
+            {strength && (
+              <div className="password-strength" aria-live="polite">
+                <div className="password-strength-track" aria-hidden="true">
+                  <span
+                    className={`password-strength-fill password-strength-${strength.level}`}
+                    style={{ width: `${(strength.score / 3) * 100}%` }}
+                  />
+                </div>
+                <small className="password-strength-text">
+                  Password strength: <strong>{strength.label}</strong>
+                  {strength.tip ? ` — ${strength.tip}` : ""}
+                </small>
+              </div>
+            )}
+          </>
         )}
       </label>
+      {mode === "register" && (
+        <label>
+          Confirm password
+          <span className="password-field">
+            <input
+              type={showConfirmPassword ? "text" : "password"}
+              value={confirmPassword}
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                setConfirmTouched(true);
+              }}
+              onBlur={() => {
+                setConfirmTouched(true);
+                confirm.clearCapsLock();
+              }}
+              {...confirm.capsLockHandlers}
+              autoComplete="new-password"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              aria-invalid={Boolean(confirmError)}
+              aria-describedby={confirmError ? "confirm-password-error" : undefined}
+            />
+            <button
+              type="button"
+              className="password-toggle"
+              onClick={() => setShowConfirmPassword((v) => !v)}
+              aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+            >
+              {showConfirmPassword ? "Hide" : "Show"}
+            </button>
+          </span>
+          <CapsLockHint on={confirm.capsLock} />
+          <span aria-live="polite">
+            {confirmError && (
+              <small id="confirm-password-error" className="error field-hint">
+                {confirmError}
+              </small>
+            )}
+          </span>
+        </label>
+      )}
       {notice && mode === "login" && (
         <p className="notice" role="status">
           {notice}
@@ -136,7 +247,12 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
           <Link to="/forgot-password">Forgot your password?</Link>
         </p>
       )}
-      <button type="submit" className="btn block" disabled={busy} aria-busy={busy}>
+      <button
+        type="submit"
+        className="btn block"
+        disabled={busy || (mode === "register" && !passwordsMatch)}
+        aria-busy={busy}
+      >
         {busy ? "Please wait…" : mode === "login" ? "Log in" : "Create account"}
       </button>
       {mode === "register" && (
@@ -157,5 +273,15 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
         )}
       </p>
     </form>
+  );
+}
+
+/** A polite "Caps Lock is on" line under a password field, only while it is true. */
+function CapsLockHint({ on }: { on: boolean }) {
+  if (!on) return null;
+  return (
+    <small role="status" className="muted field-hint">
+      Caps Lock is on
+    </small>
   );
 }

@@ -5,10 +5,12 @@ import { createApp } from "../app.js";
 import { Post } from "../models/Post.js";
 import { User } from "../models/User.js";
 import { clip, esc } from "../controllers/shareController.js";
+import { clearSingleFlight, getSingleFlightStats } from "../services/cache.js";
 
 const app = createApp();
 
 afterEach(() => {
+  clearSingleFlight();
   vi.restoreAllMocks();
 });
 
@@ -48,6 +50,25 @@ describe("GET /api/share/post/:id", () => {
     expect(res.text).toContain("Hello &lt;b&gt;world&lt;/b&gt;");
     expect(res.text).not.toContain("<b>world</b>");
     expect(res.text).toContain("og:image");
+    expect(res.text).not.toContain("og:image:alt");
+  });
+
+  it("describes the image with the author's alt text", async () => {
+    vi.spyOn(Post, "findById").mockReturnValue(
+      postChain({
+        content: "Sunset",
+        imageUrl: "https://res.cloudinary.com/x/sunset.jpg",
+        imageAlt: 'A red "sky" over <the> sea',
+        priceCents: null,
+        author: { username: "sam" },
+      }) as never,
+    );
+    const res = await request(app).get(`/api/share/post/${id}`);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(
+      'property="og:image:alt" content="A red &quot;sky&quot; over &lt;the&gt; sea"',
+    );
+    expect(res.text).toContain('name="twitter:image:alt"');
   });
 
   it("never reveals the text of a paid post", async () => {
@@ -55,6 +76,7 @@ describe("GET /api/share/post/:id", () => {
       postChain({
         content: "secret teaser",
         imageUrl: "https://res.cloudinary.com/x/secret.jpg",
+        imageAlt: "secret picture",
         priceCents: 500,
         author: { username: "sam" },
       }) as never,
@@ -83,6 +105,47 @@ describe("GET /api/share/post/:id", () => {
     expect(banned.text).not.toContain("bad on Commune");
 
     expect((await request(app).get("/api/share/post/not-an-id")).status).toBe(404);
+  });
+
+  it("collapses concurrent requests for the same post preview into one lookup", async () => {
+    clearSingleFlight();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const findById = vi.spyOn(Post, "findById").mockImplementation(() => {
+      const chain: Record<string, unknown> = {};
+      chain.select = vi.fn(() => chain);
+      chain.populate = vi.fn(() => chain);
+      chain.lean = async () => {
+        await gate;
+        return {
+          content: "Concurrent post",
+          imageUrl: null,
+          priceCents: null,
+          author: { username: "sam", banned: false },
+        };
+      };
+      return chain as never;
+    });
+
+    const pending = Array.from({ length: 5 }, () =>
+      request(app)
+        .get(`/api/share/post/${id}`)
+        .then((res) => res),
+    );
+    await vi.waitFor(() => {
+      expect(findById).toHaveBeenCalledTimes(1);
+      expect(getSingleFlightStats().collapsed).toBe(4);
+    });
+    release();
+
+    const responses = await Promise.all(pending);
+    for (const res of responses) {
+      expect(res.status).toBe(200);
+      expect(res.text).toContain("Concurrent post");
+    }
+    expect(findById).toHaveBeenCalledTimes(1);
   });
 });
 

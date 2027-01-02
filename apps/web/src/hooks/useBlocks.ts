@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 export function useBlocks() {
   return useQuery({
     queryKey: ["blocks"],
-    queryFn: () => api<BlockedUserDTO[]>("/users/me/blocks"),
+    queryFn: ({ signal }) => api<BlockedUserDTO[]>("/users/me/blocks", { signal }),
   });
 }
 
@@ -21,7 +21,7 @@ function useRefreshAfterBlock() {
       "comments",
       "search",
       "notifications",
-      "unread-count",
+      "badge-counts",
       "conversations",
       "follows",
     ]) {

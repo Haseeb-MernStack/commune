@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { BillingDTO, CheckoutResponse, InsightsDTO, PublicUser } from "@commune/shared";
+import type { BillingDTO, CheckoutResponse, InsightsDTO, SelfUser } from "@commune/shared";
 import { api } from "../lib/api";
+import { goToBillingPage } from "../lib/billingUrl";
 import { useAuth } from "../store/auth";
 
 /**
@@ -15,7 +16,7 @@ export function useBilling(waitForActivation = false) {
   const started = useRef(Date.now());
   const query = useQuery({
     queryKey: ["billing"],
-    queryFn: () => api<BillingDTO>("/billing"),
+    queryFn: ({ signal }) => api<BillingDTO>("/billing", { signal }),
     // Check every 2s for up to a minute after paying; the webhook normally lands within seconds.
     refetchInterval: (q) =>
       waitForActivation && !q.state.data?.plus && Date.now() - started.current < ACTIVATION_WAIT_MS
@@ -29,7 +30,7 @@ export function useBilling(waitForActivation = false) {
   const plus = query.data?.plus;
   useEffect(() => {
     if (plus === undefined || !user || user.plus === plus) return;
-    void api<PublicUser>("/users/me")
+    void api<SelfUser>("/users/me")
       .then(setUser)
       .catch(() => undefined);
   }, [plus, user, setUser]);
@@ -37,29 +38,24 @@ export function useBilling(waitForActivation = false) {
   return query;
 }
 
-/** Sends the browser to a hosted page (checkout or customer portal) returned by the API. */
-const goTo = ({ url }: CheckoutResponse) => {
-  window.location.assign(url);
-};
-
 export function useUpgrade() {
   return useMutation({
     mutationFn: () => api<CheckoutResponse>("/billing/checkout", { method: "POST" }),
-    onSuccess: goTo,
+    onSuccess: goToBillingPage,
   });
 }
 
 export function useBillingPortal() {
   return useMutation({
     mutationFn: () => api<CheckoutResponse>("/billing/portal", { method: "POST" }),
-    onSuccess: goTo,
+    onSuccess: goToBillingPage,
   });
 }
 
 export function useInsights(enabled: boolean) {
   return useQuery({
     queryKey: ["insights"],
-    queryFn: () => api<InsightsDTO>("/insights"),
+    queryFn: ({ signal }) => api<InsightsDTO>("/insights", { signal }),
     enabled,
     staleTime: 60_000,
   });

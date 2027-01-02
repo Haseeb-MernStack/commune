@@ -1,5 +1,30 @@
 # Architecture
 
+## System diagram
+
+```mermaid
+flowchart LR
+    Web["Web app<br/>apps/web"]
+    API["API<br/>apps/api"]
+    RT["Realtime server<br/>apps/realtime - Socket.IO"]
+    DB[(MongoDB)]
+    Cloud["Cloudinary"]
+    Resend["Resend"]
+    Lemon["Lemon Squeezy"]
+    Web -->|"REST /api"| API
+    Web -->|"WebSocket"| RT
+    API --> DB
+    API --> Cloud
+    API --> Resend
+    API --> Lemon
+    API -->|"POST /internal/emit"| RT
+    RT -->|"membership check"| API
+```
+
+**How a request travels:** the web app calls the API over REST (`/api`); the API validates the request, reads or writes MongoDB, and uses Cloudinary, Resend and Lemon Squeezy.
+
+**How a live message travels:** the browser sends a message to the API over REST; the API saves it in MongoDB, then pushes it to the realtime server (`POST /internal/emit`); the realtime server delivers it over WebSocket. See `docs/REALTIME.md`.
+
 ## Overview
 
 Commune is an npm-workspaces monorepo with three packages:
@@ -8,6 +33,12 @@ Commune is an npm-workspaces monorepo with three packages:
   validation and response shapes never drift apart.
 - `apps/api`: Express + Mongoose REST API.
 - `apps/web`: React + Vite single-page app.
+
+## Decisions
+
+The reasoning behind the decisions that shape this project is written down in
+[architecture decision records](adr/README.md). Read them before changing a
+boundary.
 
 ## Auth flow
 
@@ -42,15 +73,23 @@ Commune is an npm-workspaces monorepo with three packages:
 | GET    | /api/users/:username/posts | yes | A user's posts (paginated) |
 | POST   | /api/users/:username/follow | yes | Toggle follow            |
 | GET    | /api/notifications        | yes  | Latest 30 notifications   |
-| GET    | /api/notifications/unread-count | yes | Unread badge count   |
+| GET    | /api/me/counts            | yes  | Unread notification and conversation badge counts |
+| GET    | /api/notifications/unread-count | yes | Deprecated single unread count (older tabs) |
 | POST   | /api/notifications/read   | yes  | Mark all as read          |
 | GET    | /api/posts?cursor&limit   | yes  | Cursor-paginated feed     |
 | POST   | /api/posts                | yes  | Create post               |
 | GET    | /api/posts/:id            | yes  | Single post               |
 | DELETE | /api/posts/:id            | yes  | Delete own post           |
 | POST   | /api/posts/:id/like       | yes  | Toggle like               |
-| GET    | /api/posts/:id/comments   | yes  | List comments             |
+| GET    | /api/posts/:id/comments?cursor&limit | yes | Cursor-paginated comments |
 | POST   | /api/posts/:id/comments   | yes  | Add comment               |
+### Trending posts
+
+`GET /api/public/posts/trending` returns the free posts from the last 24 hours, highest
+score first. The score is `(likeCount + 2 * commentCount) / (1 + ageInHours)`, so a comment
+counts twice as much as a like and older posts decay. Paid posts and posts from suspended
+accounts are excluded, `Post.createdAt` is indexed for the 24-hour window, and the
+response is cached for 60 seconds (`Cache-Control: public, max-age=60`).
 
 ## Data model
 
@@ -71,15 +110,14 @@ plus your own, using the same cursor pagination as the main feed.
 
 ## Notifications
 
-The web app polls `/api/notifications/unread-count` every 30 seconds for the header badge.
-Opening the notifications page marks everything as read. Replacing polling with SSE or
-WebSockets is on the roadmap.
+The web app polls `/api/me/counts` for both the notifications and messages badges: every 30 seconds while realtime is disconnected, backing off when the counts are unchanged, and every 180 seconds while live updates are connected. The older single-count routes (`/api/notifications/unread-count` and `/api/messages/unread-count`) still work for tabs opened before the combined route existed. Opening the notifications page marks everything as read. Replacing polling with SSE or WebSockets is on the roadmap.
 
 ## Deployment notes
 
 - Set `NODE_ENV=production` so the refresh cookie is `Secure`.
 - Serve web and API under the same site (or configure `CLIENT_ORIGIN`) so cookies work.
 - Run behind a reverse proxy; `trust proxy` is set to 1 for correct rate-limit IPs.
+- What the two Vercel projects cost, what the edge caches and which routes make the most requests: [VERCEL.md](VERCEL.md).
 
 ## Image uploads
 

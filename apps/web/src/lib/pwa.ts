@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { whenIdle } from "./idle";
 
 /**
  * Installable-app support: registers the service worker, tracks "update available" and the
@@ -70,7 +71,12 @@ export function registerServiceWorker() {
   // Not in development: a cached dev server is a debugging nightmare.
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
 
-  window.addEventListener("load", () => {
+  // After the page has loaded and the browser is idle, so the worker's download and start-up never
+  // compete with the first screen. (The install prompt listeners above stay immediate: that event
+  // can fire early and would be lost.)
+  window.addEventListener("load", () => whenIdle(register, { timeout: 5000, fallbackDelay: 0 }));
+
+  function register() {
     navigator.serviceWorker
       .register("/sw.js")
       .then((registration) => {
@@ -85,7 +91,7 @@ export function registerServiceWorker() {
         setInterval(() => void registration.update(), 60 * 60 * 1000);
       })
       .catch(() => undefined);
-  });
+  }
 
   // Reload only when the user asked for the update, never on the very first install.
   navigator.serviceWorker.addEventListener("controllerchange", () => {

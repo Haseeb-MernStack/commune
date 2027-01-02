@@ -1,15 +1,21 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
-import type { Page, PostDTO, UserSummaryDTO } from "@commune/shared";
+import { MIN_SEARCH_LENGTH, type Page, type PostDTO, type UserSummaryDTO } from "@commune/shared";
 import { api, withQuery } from "../lib/api";
+import { NO_FILTERS, filterParams, type SearchFilters } from "../lib/searchFilters";
+import { queryKeys } from "../lib/queryKeys";
 
-// The server's "cursor" for search is simply the next page number, as a string.
-export function useSearchPosts(q: string) {
+// The server's `nextCursor` is an opaque position, sent back as `cursor` for the next page.
+export function useSearchPosts(q: string, filters: SearchFilters = NO_FILTERS) {
   return useInfiniteQuery({
-    queryKey: ["search", "posts", q],
-    enabled: q.length >= 2,
+    // The filters are part of the key, so changing one starts a new search from the first page.
+    queryKey: queryKeys.search.posts(q, filters),
+    enabled: q.length >= MIN_SEARCH_LENGTH,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<PostDTO>>(withQuery("/search/posts", { q, page: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<PostDTO>>(
+        withQuery("/search/posts", { q, ...filterParams(filters), cursor: pageParam }),
+        { signal },
+      ),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }
@@ -17,10 +23,10 @@ export function useSearchPosts(q: string) {
 export function useSearchUsers(q: string) {
   return useInfiniteQuery({
     queryKey: ["search", "users", q],
-    enabled: q.length >= 2,
+    enabled: q.length >= MIN_SEARCH_LENGTH,
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<UserSummaryDTO>>(withQuery("/search/users", { q, page: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<UserSummaryDTO>>(withQuery("/search/users", { q, cursor: pageParam }), { signal }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }

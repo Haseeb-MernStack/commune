@@ -3,6 +3,7 @@ import type { Socket } from "socket.io-client";
 import type {
   MessageNewEvent,
   MessageReadEvent,
+  MessageDeletedEvent,
   PresenceEvent,
   TypingEvent,
 } from "@commune/shared";
@@ -30,16 +31,29 @@ const URL = configured && !pointsAtThisSite(configured) ? configured : undefined
 export const realtimeEnabled = Boolean(URL);
 
 const TYPING_SHOWN_MS = 4000;
+const RECONNECT_NOTICE_MS = 3000;
 
 // ---- A tiny store so components can react to connection, typing and presence changes. ----
 interface State {
   connected: boolean;
+  reconnecting: boolean;
+  /** conversation id -> message ids deleted live, kept so older pages cannot bring them back */
+  deletedIds: Record<string, string[]>;
+  /** Bumps when the connection recovers without replaying missed packets. */
+  resyncs: number;
   /** conversation id -> the other person is typing */
   typing: Record<string, boolean>;
   /** user id -> online (only known for people in conversations that are open) */
   presence: Record<string, boolean>;
 }
-let state: State = { connected: false, typing: {}, presence: {} };
+let state: State = {
+  connected: false,
+  reconnecting: false,
+  deletedIds: {},
+  resyncs: 0,
+  typing: {},
+  presence: {},
+};
 const listeners = new Set<() => void>();
 function setState(patch: Partial<State>) {
   state = { ...state, ...patch };
@@ -58,10 +72,12 @@ export function useRealtime<T>(select: (s: State) => T): T {
 }
 /** For code that is not a component (for example a query's refetch interval). */
 export const isRealtimeConnected = () => state.connected;
+export const deletedMessageIds = (conversationId: string) => state.deletedIds[conversationId] ?? [];
 
 // ---- Connection ----
 export interface RealtimeHandlers {
   onMessage: (e: MessageNewEvent) => void;
+  onDeleted: (e: MessageDeletedEvent) => void;
   onRead: (e: MessageReadEvent) => void;
   onNotification: () => void;
   /** After a reconnect, so anything missed while offline can be refetched. */
@@ -72,7 +88,25 @@ let socket: Socket | null = null;
 let hasConnectedBefore = false;
 const wanted = new Set<string>(); // conversations the screen currently shows
 const typingTimers = new Map<string, number>();
+let reconnectTimer: number | null = null;
 let authFailures = 0;
+
+function scheduleReconnectingNotice() {
+  if (!hasConnectedBefore || reconnectTimer !== null) return;
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = null;
+    if (!state.connected || !navigator.onLine) {
+      setState({ connected: false, reconnecting: true });
+    }
+  }, RECONNECT_NOTICE_MS);
+}
+
+function clearReconnectingNotice() {
+  if (reconnectTimer !== null) {
+    window.clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+}
 
 /** Tells the server whether this tab is on screen, so it can skip push notifications meant for a screen you are already looking at. */
 function sendVisibility() {
@@ -121,6 +155,13 @@ export function startRealtime(handlers: RealtimeHandlers): void {
     .catch(() => undefined);
 }
 
+function onOnline() {
+  if (socket?.connected) {
+    clearReconnectingNotice();
+    setState({ connected: true, reconnecting: false });
+  }
+}
+
 function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHandlers): void {
   if (!URL) return;
   const s = io(URL, {
@@ -128,32 +169,51 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
     auth: (cb) => cb({ token: getAccessToken() }),
     transports: ["websocket", "polling"],
     reconnectionDelay: 1000,
-    reconnectionDelayMax: 10_000,
+    reconnectionDelayMax: 30_000,
+    randomizationFactor: 0.5,
   });
   socket = s;
 
   s.on("connect", () => {
     authFailures = 0;
-    setState({ connected: true });
+    clearReconnectingNotice();
+    setState({ connected: true, reconnecting: false });
+    // Always reconcile wanted rooms, including after recovery, so chats opened offline join.
     for (const id of wanted) joinNow(id);
     sendVisibility();
-    if (hasConnectedBefore) handlers.onResync();
+    if (hasConnectedBefore) {
+      setState({ resyncs: state.resyncs + 1 });
+      handlers.onResync();
+    }
     hasConnectedBefore = true;
   });
   s.on("disconnect", (reason) => {
     setState({ connected: false, presence: {}, typing: {} });
+    scheduleReconnectingNotice();
     // The server ends a connection when its token expires: renew and come back.
     if (reason === "io server disconnect") void renewAndReconnect();
   });
   s.on("connect_error", (err) => {
     setState({ connected: false });
+    scheduleReconnectingNotice();
     if (err.message === "unauthorized") void renewAndReconnect();
   });
 
   document.addEventListener("visibilitychange", sendVisibility);
+  window.addEventListener("offline", scheduleReconnectingNotice);
+  window.addEventListener("online", onOnline);
 
   s.on("message:new", handlers.onMessage);
   s.on("message:read", handlers.onRead);
+  s.on("message:deleted", (e: MessageDeletedEvent) => {
+    const existing = state.deletedIds[e.conversationId] ?? [];
+    if (!existing.includes(e.messageId)) {
+      setState({
+        deletedIds: { ...state.deletedIds, [e.conversationId]: [...existing, e.messageId] },
+      });
+    }
+    handlers.onDeleted(e);
+  });
   s.on("notification:new", handlers.onNotification);
   s.on("typing", (e: TypingEvent) => {
     window.clearTimeout(typingTimers.get(e.conversationId));
@@ -176,7 +236,10 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
 
 export function stopRealtime(): void {
   startToken += 1;
+  clearReconnectingNotice();
   document.removeEventListener("visibilitychange", sendVisibility);
+  window.removeEventListener("offline", scheduleReconnectingNotice);
+  window.removeEventListener("online", onOnline);
   socket?.removeAllListeners();
   socket?.disconnect();
   socket = null;
@@ -184,7 +247,14 @@ export function stopRealtime(): void {
   wanted.clear();
   typingTimers.forEach((t) => window.clearTimeout(t));
   typingTimers.clear();
-  state = { connected: false, typing: {}, presence: {} };
+  state = {
+    connected: false,
+    reconnecting: false,
+    deletedIds: {},
+    resyncs: 0,
+    typing: {},
+    presence: {},
+  };
   listeners.forEach((l) => l());
 }
 

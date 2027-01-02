@@ -10,9 +10,12 @@ vi.mock("../services/moderationService.js", async (importOriginal) => ({
 }));
 
 import { createApp } from "../app.js";
+import { Block } from "../models/Block.js";
 import { Community } from "../models/Community.js";
+import { Follow } from "../models/Follow.js";
 import { Membership } from "../models/Membership.js";
 import { Post } from "../models/Post.js";
+import { User } from "../models/User.js";
 import { removePost } from "../services/moderationService.js";
 import { signAccessToken } from "../utils/tokens.js";
 
@@ -204,5 +207,159 @@ describe("deleting posts in a community", () => {
     const res = await request(app).delete(`/api/posts/${postId}`).set(auth);
     expect(res.status).toBe(403);
     expect(removePost).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/communities/:slug/members", () => {
+  type MemberRow = { _id: mongoose.Types.ObjectId; user: mongoose.Types.ObjectId };
+
+  const memberUser = (username: string) => ({
+    _id: oid(),
+    username,
+    bio: "",
+    avatarUrl: null,
+    plusUntil: null,
+  });
+
+  const mockMembers = (opts: {
+    owner: ReturnType<typeof memberUser>;
+    rows: MemberRow[] | ((filter: { _id?: { $lte: mongoose.Types.ObjectId } }) => MemberRow[]);
+    users: ReturnType<typeof memberUser>[];
+    blocked?: mongoose.Types.ObjectId[];
+  }) => {
+    const c = { ...community(), creator: opts.owner._id };
+    vi.spyOn(Community, "findOne").mockReturnValue({
+      lean: () => Promise.resolve(c),
+    } as never);
+    vi.spyOn(Block, "find").mockReturnValue(
+      chain((opts.blocked ?? []).map((id) => ({ blocked: id }))) as never,
+    );
+    vi.spyOn(Membership, "findOne").mockReturnValue(chain({ role: "owner" }) as never);
+    vi.spyOn(User, "findOne").mockReturnValue(chain(opts.owner) as never);
+    const rowsFor = (filter: { _id?: { $lte: mongoose.Types.ObjectId } }) =>
+      typeof opts.rows === "function" ? opts.rows(filter) : opts.rows;
+    vi.spyOn(Membership, "find").mockImplementation(((filter: {
+      _id?: { $lte: mongoose.Types.ObjectId };
+    }) => ({
+      sort: () => ({
+        limit: (n: number) => chain(rowsFor(filter).slice(0, n)),
+      }),
+    })) as never);
+    const byId = new Map(opts.users.map((u) => [u._id.toString(), u]));
+    const userFind = vi
+      .spyOn(User, "find")
+      .mockImplementation(((filter: { _id: { $in: mongoose.Types.ObjectId[] } }) =>
+        chain(filter._id.$in.map((id) => byId.get(id.toString())).filter(Boolean))) as never);
+    vi.spyOn(Follow, "find").mockReturnValue(chain([]) as never);
+    return { userFind };
+  };
+
+  it("puts the owner first and leaves out banned and blocked members", async () => {
+    const owner = memberUser("owner");
+    const alice = memberUser("alice");
+    const bob = memberUser("bob");
+    const carol = memberUser("carol");
+    const dave = memberUser("dave");
+    const erin = memberUser("erin");
+    const { userFind } = mockMembers({
+      owner,
+      rows: [
+        { _id: oid(), user: alice._id },
+        { _id: oid(), user: bob._id },
+        { _id: oid(), user: carol._id },
+        { _id: oid(), user: dave._id },
+        { _id: oid(), user: erin._id },
+      ],
+      // The database answers User.find without the banned member, because the
+      // query asks for banned: { $ne: true }; the mock stands in for that.
+      users: [alice, bob, carol],
+      blocked: [erin._id],
+    });
+    const res = await request(app).get("/api/communities/typescript/members").set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body.nextCursor).toBeNull();
+    expect(res.body.items.map((i: { username: string }) => i.username)).toEqual([
+      "owner",
+      "alice",
+      "bob",
+      "carol",
+    ]);
+    expect(res.body.items.map((i: { role: string }) => i.role)).toEqual([
+      "owner",
+      "member",
+      "member",
+      "member",
+    ]);
+    expect(res.body.items[0]).toMatchObject({
+      id: owner._id.toString(),
+      username: "owner",
+      role: "owner",
+    });
+    expect(userFind).toHaveBeenCalledWith(expect.objectContaining({ banned: { $ne: true } }));
+  });
+
+  it("pages with limit=1: the owner, then one member at a time", async () => {
+    const owner = memberUser("owner");
+    const alice = memberUser("alice");
+    const bob = memberUser("bob");
+    const carol = memberUser("carol");
+    const mA = oid();
+    const mB = oid();
+    const mC = oid();
+    const rows = [
+      { _id: mA, user: alice._id },
+      { _id: mB, user: bob._id },
+      { _id: mC, user: carol._id },
+    ];
+    mockMembers({
+      owner,
+      rows: (filter) => {
+        const cursor = filter._id?.$lte?.toString();
+        if (cursor === mA.toString()) return rows;
+        if (cursor === mB.toString()) return rows.slice(1);
+        if (cursor === mC.toString()) return rows.slice(2);
+        return rows;
+      },
+      users: [alice, bob, carol],
+    });
+    const first = await request(app).get("/api/communities/typescript/members?limit=1").set(auth);
+    expect(first.status).toBe(200);
+    expect(first.body.items.map((i: { username: string }) => i.username)).toEqual(["owner"]);
+    expect(first.body.nextCursor).toBe(mA.toString());
+    const second = await request(app)
+      .get(`/api/communities/typescript/members?limit=1&cursor=${first.body.nextCursor}`)
+      .set(auth);
+    expect(second.status).toBe(200);
+    expect(second.body.items.map((i: { username: string }) => i.username)).toEqual(["alice"]);
+    expect(second.body.nextCursor).toBe(mB.toString());
+    const third = await request(app)
+      .get(`/api/communities/typescript/members?limit=1&cursor=${second.body.nextCursor}`)
+      .set(auth);
+    expect(third.status).toBe(200);
+    expect(third.body.items.map((i: { username: string }) => i.username)).toEqual(["bob"]);
+    expect(third.body.nextCursor).toBe(mC.toString());
+    const fourth = await request(app)
+      .get(`/api/communities/typescript/members?limit=1&cursor=${third.body.nextCursor}`)
+      .set(auth);
+    expect(fourth.status).toBe(200);
+    expect(fourth.body.items.map((i: { username: string }) => i.username)).toEqual(["carol"]);
+    expect(fourth.body.nextCursor).toBeNull();
+  });
+
+  it("rejects an invalid cursor", async () => {
+    const res = await request(app)
+      .get("/api/communities/typescript/members?cursor=not-an-id")
+      .set(auth);
+    expect(res.status).toBe(400);
+  });
+
+  it("404s for an unknown community", async () => {
+    vi.spyOn(Community, "findOne").mockReturnValue({ lean: () => Promise.resolve(null) } as never);
+    const res = await request(app).get("/api/communities/nope/members").set(auth);
+    expect(res.status).toBe(404);
+  });
+
+  it("requires a login", async () => {
+    expect((await request(app).get("/api/communities/typescript/members")).status).toBe(401);
   });
 });

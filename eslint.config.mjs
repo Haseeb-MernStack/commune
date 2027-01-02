@@ -4,6 +4,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
+import jsxA11y from "eslint-plugin-jsx-a11y-x";
 
 export default [
   {
@@ -44,6 +45,31 @@ export default [
     rules: {
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "warn",
+      // The browser's confirm box can be silently suppressed and cannot be styled: use
+      // `confirm` from src/lib/confirm.ts, which opens the app's ConfirmDialog.
+      "no-restricted-globals": [
+        "error",
+        { name: "confirm", message: "Use confirm() from src/lib/confirm.ts instead." },
+      ],
+      "no-restricted-properties": [
+        "error",
+        {
+          object: "window",
+          property: "confirm",
+          message: "Use confirm() from src/lib/confirm.ts instead.",
+        },
+      ],
+    },
+  },
+
+  // Web app: JSX accessibility rules.
+  {
+    files: ["apps/web/**/*.tsx"],
+    plugins: {
+      "jsx-a11y-x": jsxA11y,
+    },
+    rules: {
+      ...jsxA11y.configs.recommended.rules,
     },
   },
 
@@ -54,6 +80,7 @@ export default [
       "apps/realtime/**",
       "packages/**",
       ".github/scripts/**",
+      "scripts/**",
       "apps/web/scripts/**",
       "apps/web/*.config.{ts,js,mjs}",
       "e2e/**",

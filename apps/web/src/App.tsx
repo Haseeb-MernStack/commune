@@ -1,5 +1,5 @@
-import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { Suspense, lazy, useEffect } from "react";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { useAuth } from "./store/auth";
 import Header, { AUTH_PATHS } from "./components/Header";
@@ -19,6 +19,10 @@ import Icon from "./components/Icon";
 import { PageSkeleton } from "./components/Skeleton";
 import LowercaseUsername from "./components/LowercaseUsername";
 import { prefetchLikelyRoutes } from "./lib/prefetch";
+import ScrollRestorer from "./components/ScrollRestorer";
+import ConfirmDialog from "./components/ConfirmDialog";
+import { handleShortcutKey } from "./lib/shortcuts";
+import { applyRobotsMeta } from "./lib/indexing";
 
 const PostPage = lazy(() => import("./pages/PostPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
@@ -28,10 +32,12 @@ const FollowListPage = lazy(() => import("./pages/FollowListPage"));
 const NotificationsPage = lazy(() => import("./pages/NotificationsPage"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
+const ShortcutsDialog = lazy(() => import("./components/ShortcutsDialog"));
 const VerifyEmailPage = lazy(() => import("./pages/VerifyEmailPage"));
 const SearchPage = lazy(() => import("./pages/SearchPage"));
 const CommunitiesPage = lazy(() => import("./pages/CommunitiesPage"));
 const CommunityPage = lazy(() => import("./pages/CommunityPage"));
+const CommunityMembersPage = lazy(() => import("./pages/CommunityMembersPage"));
 const PlusPage = lazy(() => import("./pages/PlusPage"));
 const InsightsPage = lazy(() => import("./pages/InsightsPage"));
 const MessagesPage = lazy(() => import("./pages/MessagesPage"));
@@ -43,6 +49,7 @@ const TermsPage = lazy(() => import("./pages/TermsPage"));
 const ContactPage = lazy(() => import("./pages/ContactPage"));
 const ResetPasswordPage = lazy(() => import("./pages/ResetPassword"));
 const HelpPage = lazy(() => import("./pages/HelpPage"));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 
 const TITLES: Record<string, string> = {
   "/": "Commune: an open source community platform",
@@ -61,6 +68,7 @@ const TITLES: Record<string, string> = {
   "/register": "Sign up",
   "/forgot-password": "Forgot password",
   "/reset-password": "Reset password",
+  "/verify-email": "Verify email",
   "/admin": "Admin",
   "/settings": "Settings",
   "/saved": "Saved",
@@ -68,8 +76,10 @@ const TITLES: Record<string, string> = {
 };
 
 /** Per-page browser title and canonical link, so tabs, history and search engines get real names. */
-function RouteMeta() {
+export function RouteMeta() {
   const { pathname } = useLocation();
+  const [announcement, setAnnouncement] = useState("");
+  const lastPathname = useRef<string | null>(null);
   useEffect(() => {
     const user = /^\/u\/([^/]+)/.exec(pathname)?.[1];
     const community = /^\/c\/([^/]+)/.exec(pathname)?.[1];
@@ -87,8 +97,9 @@ function RouteMeta() {
             ? "Messages"
             : pathname.startsWith("/posts/")
               ? "Post"
-              : "Commune");
-    setBaseTitle(pathname === "/" ? name : `${name} · Commune`);
+              : "Page not found");
+    applyRouteMeta(pathname, name);
+    applyRobotsMeta(pathname);
 
     let link = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!link) {
@@ -98,16 +109,31 @@ function RouteMeta() {
     }
     link.href = `${window.location.origin}${pathname}`;
 
-    // Move keyboard and screen-reader focus to the page content after navigating.
-    document.getElementById("main")?.focus({ preventScroll: true });
+    // Move keyboard and screen-reader focus to the page content after navigating, but not on
+    // the first page load (the ref is null then; StrictMode's second effect run sees the same path).
+    if (lastPathname.current !== null && lastPathname.current !== pathname) {
+      document.getElementById("main")?.focus({ preventScroll: true });
+    }
+    lastPathname.current = pathname;
+    // Tell screen reader users the page changed. A live region only announces a change in its text,
+    // so clear it first and set the title on a later tick; a repeated title is then announced again.
+    setAnnouncement("");
+    const timer = window.setTimeout(() => setAnnouncement(name), 100);
+    return () => window.clearTimeout(timer);
   }, [pathname]);
-  return null;
+  return (
+    <div className="sr-only" aria-live="polite" role="status">
+      {announcement}
+    </div>
+  );
 }
 
 function Protected({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
+  const location = useLocation();
   if (loading) return <PageSkeleton />;
-  return user ? <>{children}</> : <Navigate to="/login" replace />;
+  // Remember the page asked for, so sign-in can send the visitor back to it.
+  return user ? <>{children}</> : <Navigate to="/login" replace state={{ from: location }} />;
 }
 
 /** "/" shows the feed to members and the public Explore page to everyone else. */
@@ -208,6 +234,14 @@ function AppRoutes() {
           }
         />
         <Route
+          path="/c/:slug/members"
+          element={
+            <Protected>
+              <CommunityMembersPage />
+            </Protected>
+          }
+        />
+        <Route
           path="/c/:slug"
           element={
             <Protected>
@@ -260,7 +294,7 @@ function AppRoutes() {
             </Protected>
           }
         />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>
   );
@@ -297,16 +331,43 @@ export default function App() {
   const { user } = useAuth();
   const authPage = AUTH_PATHS.includes(pathname);
   const signedIn = Boolean(user);
+  const navigate = useNavigate();
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   // Once signed in, quietly download the most-used pages so tapping them is instant.
   useEffect(() => {
     if (signedIn) prefetchLikelyRoutes();
   }, [signedIn]);
+  // Global keyboard shortcuts: "?" opens this help, "n" writes a post,
+  // "/" focuses search. They never fire while typing, with a modifier key,
+  // or while a modal dialog is open.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      handleShortcutKey(e, {
+        "?": () => setShortcutsOpen(true),
+        n: () => {
+          const composer = document.querySelector<HTMLTextAreaElement>(
+            'textarea[aria-label="Write a post"]',
+          );
+          if (composer) {
+            composer.focus();
+          } else {
+            navigate("/");
+          }
+        },
+        "/": () => {
+          document.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+        },
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navigate]);
   // Messages need room for two panes, so that page drops the news column.
   const wide = pathname.startsWith("/messages");
 
   const skip = (
-    <a href="#main" className="skip-link">
-      Skip to content
+    <a href="#main" className="skip-link" onClick={() => document.getElementById("main")?.focus()}>
+      Skip to main content
     </a>
   );
 
@@ -315,6 +376,7 @@ export default function App() {
       <>
         {skip}
         <RouteMeta />
+        <ScrollRestorer />
         <PwaBanner />
         <CookieNotice />
         <div className="auth-split">
@@ -334,20 +396,53 @@ export default function App() {
     <>
       {skip}
       <RouteMeta />
+      <ScrollRestorer />
       <Header />
       <VerifyBanner />
       <BadgeSync />
       <Toasts />
+      <ConfirmDialog />
       <PwaBanner />
       <CookieNotice />
       <div className={`shell${user ? " has-left" : ""}${wide ? " wide" : ""}`}>
-        {user && <LeftNav />}
+        {user && <LeftNav onOpenShortcuts={() => setShortcutsOpen(true)} />}
         <main id="main" tabIndex={-1} className="container">
           <AppRoutes />
         </main>
         {!wide && <RightRail />}
       </div>
       <BottomNav />
+      {shortcutsOpen && (
+        <Suspense fallback={null}>
+          <ShortcutsDialog open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+        </Suspense>
+      )}
     </>
   );
+}
+
+const DEFAULT_DESCRIPTION =
+  "Commune is an open source community platform. Share posts, follow people and join the conversation.";
+
+const DESCRIPTIONS: Record<string, string> = {
+  "/explore": "Explore posts, people and communities on Commune, and find conversations to join.",
+  "/news":
+    "Read the latest news on Commune, with topics for technology, world, business, science and sport.",
+  "/contact": "Contact the Commune team, report a problem or ask a question.",
+  "/privacy": "Read Commune's privacy policy and how your data is handled.",
+  "/terms": "Read Commune's terms of use.",
+  "/register": "Create a Commune account to share posts, follow people and join communities.",
+};
+
+/** Sets the page title and meta description for a route, restoring the default description. */
+function applyRouteMeta(pathname: string, name: string) {
+  setBaseTitle(pathname === "/" ? name : `${name} · Commune`);
+  const description = DESCRIPTIONS[pathname] ?? DEFAULT_DESCRIPTION;
+  let meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+  if (!meta) {
+    meta = document.createElement("meta");
+    meta.name = "description";
+    document.head.appendChild(meta);
+  }
+  meta.content = description;
 }

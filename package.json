@@ -14,23 +14,40 @@
   "scripts": {
     "dev": "concurrently -n api, web, realtime -c blue,green,yellow \"npm run dev -w @commune/api\" \"npm run dev -w @commune/web\" \"npm run dev -w @commune/realtime\"",
     "build": "npm run build -w @commune/api && npm run build -w @commune/web && npm run build -w @commune/realtime",
+    "doctor": "node scripts/doctor.mjs",
     "typecheck": "npm run typecheck -w @commune/shared && npm run typecheck -w @commune/api && npm run typecheck -w @commune/web && npm run typecheck -w @commune/realtime",
-    "test": "npm run test -w @commune/api && npm run test -w @commune/realtime",
+    "test": "npm run test -w @commune/api && npm run test -w @commune/realtime && npm run test -w @commune/web",
     "format": "prettier --write .",
-    "lint": "eslint .",
+    "lint": "eslint --cache --cache-location node_modules/.cache/eslint .",
+    "lint:api-docs": "redocly lint docs/openapi.yaml",
     "format:check": "prettier --check .",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "prepare": "husky"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.0",
+    "@redocly/cli": "^2.87.0",
     "concurrently": "^9.0.0",
     "eslint": "^10.14.0",
+    "eslint-plugin-jsx-a11y-x": "^0.2.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.14.0",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.3",
     "prettier": "3.8.1",
     "typescript": "^5.6.0",
     "typescript-eslint": "^8.72.1",
-    "vite": "^6.4.4"
+    "vite": "^6.4.6"
+  },
+  "overrides": {
+    "ws": "^8.23.4"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,mjs}": [
+      "eslint --fix --no-warn-ignored --cache --cache-location node_modules/.cache/eslint",
+      "prettier --write"
+    ],
+    "*.{json,md,css,yml}": "prettier --write"
   }
 }

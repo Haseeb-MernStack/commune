@@ -19,8 +19,8 @@ export function useAdminReports(status: ReportStatus) {
   return useInfiniteQuery({
     queryKey: ["admin-reports", status],
     initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      api<Page<ReportDTO>>(withQuery("/admin/reports", { status, cursor: pageParam })),
+    queryFn: ({ pageParam, signal }) =>
+      api<Page<ReportDTO>>(withQuery("/admin/reports", { status, cursor: pageParam }), { signal }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
 }

@@ -125,6 +125,32 @@ describe("message routes", () => {
     expect(res.body[0].other.username).toBe("samrivers");
   });
 
+  it("count unread conversations, leaving out suspended, blocked, and missing people", async () => {
+    const [fine, suspended, blocked, missing] = [oid(), oid(), oid(), oid()];
+    const convo = (other: mongoose.Types.ObjectId) => ({
+      _id: oid(),
+      participants: [ME, other],
+    });
+    vi.spyOn(Conversation, "find").mockImplementation((() => ({
+      select: () => leanOf([convo(fine), convo(suspended), convo(blocked), convo(missing)]),
+    })) as never);
+    vi.spyOn(User, "find").mockImplementation((() => ({
+      select: () =>
+        leanOf([
+          { _id: fine, username: "sam", banned: false },
+          { _id: suspended, username: "gone", banned: true },
+          { _id: blocked, username: "blocked_one", banned: false },
+        ]),
+    })) as never);
+    vi.spyOn(Block, "find").mockImplementation((() => ({
+      select: () => leanOf([{ blocked }]),
+    })) as never);
+
+    const res = await request(app).get("/api/messages/unread-count").set(auth);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ count: 1 });
+  });
+
   it("hide other people's conversations (404, not 403)", async () => {
     vi.spyOn(Conversation, "findById").mockImplementation((() =>
       leanOf({ _id: oid(), participants: [oid(), oid()], lastMessageAt: new Date() })) as never);
@@ -164,12 +190,256 @@ describe("message routes", () => {
     const res = await request(app).get(`/api/messages/${convoId}?limit=2`).set(auth);
     expect(res.status).toBe(200);
     expect(res.body.items.map((m: { text: string }) => m.text)).toEqual(["m2", "m3"]);
-    expect(res.body.nextCursor).toBe(new Date(base + 2000).toISOString());
+    expect(res.body.nextCursor).toBe(rows[1]!._id.toString());
     // reading the latest page clears the unread counter
     expect(update).toHaveBeenCalledWith(
       { _id: convoId.toString() },
       { $set: { [`unread.${ME}`]: 0 } },
     );
+  });
+
+  it("walks every page without skipping when messages share a timestamp", async () => {
+    const convoId = oid();
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: {},
+      })) as never);
+    // Seven messages, all with the same millisecond. Ids increase in creation order.
+    const sameTime = new Date("2026-10-26T10:00:00Z");
+    const all = Array.from({ length: 7 }, (_, i) => ({
+      _id: oid(),
+      conversation: convoId,
+      sender: OTHER,
+      text: `m${i}`,
+      createdAt: sameTime,
+    }));
+    // A small stand-in for the database: honours the _id cursor and the newest-first sort.
+    type Filter = { _id?: { $lt: mongoose.Types.ObjectId } };
+    const byId = (a: { _id: mongoose.Types.ObjectId }, b: { _id: mongoose.Types.ObjectId }) =>
+      b._id.toString().localeCompare(a._id.toString());
+    vi.spyOn(Message, "find").mockImplementation(((filter: Filter) => {
+      const older = all.filter((m) => !filter._id || m._id.toString() < filter._id.$lt.toString());
+      const newestFirst = [...older].sort(byId);
+      return { sort: () => ({ limit: (n: number) => leanOf(newestFirst.slice(0, n)) }) };
+    }) as never);
+
+    const texts: string[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page++) {
+      const url: string = `/api/messages/${convoId}?limit=3${cursor ? `&cursor=${cursor}` : ""}`;
+      const res: {
+        status: number;
+        body: { items: { text: string }[]; nextCursor: string | null };
+      } = await request(app).get(url).set(auth);
+      expect(res.status).toBe(200);
+      texts.push(...res.body.items.map((m) => m.text));
+      cursor = res.body.nextCursor;
+      if (!cursor) break;
+    }
+    expect(texts.sort()).toEqual(all.map((m) => m.text).sort());
+  });
+
+  it("catches up with messages after an id, capped at 100, and checks membership", async () => {
+    const convoId = oid();
+    const afterId = oid();
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: {},
+      })) as never);
+
+    const newer = [
+      { _id: oid(), conversation: convoId, sender: OTHER, text: "first", createdAt: new Date() },
+      { _id: oid(), conversation: convoId, sender: ME, text: "second", createdAt: new Date() },
+    ];
+    let capturedFilter: Record<string, unknown> | undefined;
+    let capturedLimit: number | undefined;
+    vi.spyOn(Message, "find").mockImplementation(((filter: Record<string, unknown>) => {
+      capturedFilter = filter;
+      return {
+        sort: () => ({
+          limit: (n: number) => {
+            capturedLimit = n;
+            return leanOf(newer);
+          },
+        }),
+      };
+    }) as never);
+
+    const res = await request(app)
+      .get(`/api/messages/${convoId}?after=${afterId}&limit=500`)
+      .set(auth);
+    // limit=500 is rejected by Zod (max 100).
+    expect(res.status).toBe(400);
+
+    const ok = await request(app).get(`/api/messages/${convoId}?after=${afterId}`).set(auth);
+    expect(ok.status).toBe(200);
+    expect(ok.body.items.map((m: { text: string }) => m.text)).toEqual(["first", "second"]);
+    expect(ok.body.nextCursor).toBeNull();
+    expect(capturedLimit).toBe(100);
+    expect((capturedFilter?._id as { $gt: mongoose.Types.ObjectId }).$gt.toString()).toBe(
+      afterId.toString(),
+    );
+
+    // Rejects combining cursor and after.
+    const both = await request(app)
+      .get(`/api/messages/${convoId}?cursor=${afterId}&after=${afterId}`)
+      .set(auth);
+    expect(both.status).toBe(400);
+
+    // Enforces membership: non-participant gets 404.
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [OTHER, oid()],
+        lastMessageAt: new Date(),
+        unread: {},
+      })) as never);
+    const outsider = await request(app).get(`/api/messages/${convoId}?after=${afterId}`).set(auth);
+    expect(outsider.status).toBe(404);
+  });
+  it("delete your own latest message and fix preview and unread", async () => {
+    const convoId = oid();
+    const messageId = oid();
+    const previousAt = new Date("2026-10-26T09:00:00Z");
+    const deletedAt = new Date("2026-10-26T10:00:00Z");
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: { [OTHER.toString()]: 2 },
+      })) as never);
+    const findOne = vi
+      .spyOn(Message, "findOne")
+      .mockImplementationOnce((() =>
+        leanOf({
+          _id: messageId,
+          conversation: convoId,
+          sender: ME,
+          text: "bye",
+          createdAt: deletedAt,
+        })) as never)
+
+      .mockImplementationOnce((() => ({
+        sort: () =>
+          leanOf({
+            _id: oid(),
+            conversation: convoId,
+            sender: OTHER,
+            text: "previous",
+            createdAt: previousAt,
+          }),
+      })) as never);
+    vi.spyOn(Message, "find").mockImplementation((() => ({
+      sort: () => ({
+        limit: () => ({ select: () => leanOf([{ _id: messageId }, { _id: oid() }]) }),
+      }),
+    })) as never);
+    const deleteOne = vi.spyOn(Message, "deleteOne").mockResolvedValue({} as never);
+    const update = vi.spyOn(Conversation, "updateOne").mockResolvedValue({} as never);
+
+    const res = await request(app).delete(`/api/messages/${convoId}/${messageId}`).set(auth);
+    expect(res.status).toBe(204);
+    expect(findOne.mock.calls[0]?.[0]).toEqual({
+      _id: messageId.toString(),
+      conversation: convoId.toString(),
+      sender: ME,
+    });
+    expect(deleteOne).toHaveBeenCalledWith({ _id: messageId });
+    expect(update).toHaveBeenCalledWith(
+      { _id: convoId.toString(), lastMessageAt: { $lte: deletedAt } },
+      {
+        $set: {
+          lastMessageText: "previous",
+          lastMessageSender: OTHER,
+          lastMessageAt: previousAt,
+        },
+      },
+    );
+    expect(update).toHaveBeenCalledWith(
+      { _id: convoId.toString(), [`unread.${OTHER.toString()}`]: { $gt: 0 } },
+      { $inc: { [`unread.${OTHER.toString()}`]: -1 } },
+    );
+  });
+
+  it("404 when deleting a missing message or someone else's", async () => {
+    const convoId = oid();
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: {},
+      })) as never);
+    vi.spyOn(Message, "findOne").mockImplementation((() => leanOf(null)) as never);
+    const deleteOne = vi.spyOn(Message, "deleteOne").mockResolvedValue({} as never);
+
+    const res = await request(app).delete(`/api/messages/${convoId}/${oid()}`).set(auth);
+    expect(res.status).toBe(404);
+    expect(deleteOne).not.toHaveBeenCalled();
+  });
+
+  it("clear a chat for me only when the other person has not cleared", async () => {
+    const convoId = oid();
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: { [ME]: 3 },
+      })) as never);
+    const update = vi
+      .spyOn(Conversation, "findOneAndUpdate")
+      .mockImplementation((() => leanOf({ _id: convoId, participants: [ME, OTHER] })) as never);
+    vi.spyOn(Message, "countDocuments").mockResolvedValue(0 as never);
+    const deleteMany = vi.spyOn(Message, "deleteMany").mockResolvedValue({} as never);
+
+    const res = await request(app).delete(`/api/messages/${convoId}`).set(auth);
+    expect(res.status).toBe(204);
+    expect(update).toHaveBeenCalledWith(
+      { _id: convoId.toString() },
+      { $set: { [`clearedAt.${ME}`]: expect.any(Date), [`unread.${ME}`]: 0 } },
+      { returnDocument: "after" },
+    );
+    expect(deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("remove old messages from the database when both people cleared", async () => {
+    const convoId = oid();
+    const otherClearedAt = new Date("2026-10-26T08:00:00Z");
+    vi.spyOn(Conversation, "findById").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        lastMessageAt: new Date(),
+        unread: {},
+        clearedAt: { [OTHER.toString()]: otherClearedAt },
+      })) as never);
+    vi.spyOn(Conversation, "findOneAndUpdate").mockImplementation((() =>
+      leanOf({
+        _id: convoId,
+        participants: [ME, OTHER],
+        clearedAt: { [OTHER.toString()]: otherClearedAt },
+      })) as never);
+    vi.spyOn(Message, "countDocuments").mockResolvedValue(0 as never);
+    vi.spyOn(Conversation, "updateOne").mockResolvedValue({} as never);
+    const deleteMany = vi.spyOn(Message, "deleteMany").mockResolvedValue({} as never);
+    vi.spyOn(Message, "findOne").mockImplementation((() => ({
+      sort: () => leanOf(null),
+    })) as never);
+
+    const res = await request(app).delete(`/api/messages/${convoId}`).set(auth);
+    expect(res.status).toBe(204);
+    expect(deleteMany).toHaveBeenCalledWith({
+      conversation: convoId.toString(),
+      createdAt: { $lte: otherClearedAt },
+    });
   });
 });
 

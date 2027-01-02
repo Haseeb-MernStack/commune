@@ -100,5 +100,10 @@ Allow: /
 Disallow: /api/
 Disallow: /messages
 Disallow: /admin
+Disallow: /settings
+Disallow: /notifications
+Disallow: /saved
+Disallow: /reset-password
+Disallow: /verify-email
 
 Sitemap: https://commune-mu.vercel.app/sitemap.xml

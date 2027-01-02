@@ -10,8 +10,10 @@
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "make-admin": "tsx src/scripts/makeAdmin.ts",
-    "lowercase-usernames": "tsx src/scripts/lowercaseUsernames.ts"
+    "migrate": "tsx src/scripts/migrate.ts",
+    "counts:check": "tsx src/scripts/checkCounts.ts"
   },
   "dependencies": {
     "@commune/shared": "*",
@@ -23,7 +25,7 @@
     "express-rate-limit": "^7.4.1",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
-    "mongoose": "^8.7.2",
+    "mongoose": "^9.13.5",
     "multer": "^2.0.0",
     "pino": "^9.4.0",
     "pino-http": "^10.3.0",

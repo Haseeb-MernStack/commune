@@ -8,6 +8,7 @@ import type {
   PostDTO,
   ProfileDTO,
   PublicUser,
+  SelfUser,
   ReportDTO,
   ReportReason,
   ReportStatus,
@@ -30,7 +31,7 @@ interface UserLike {
   createdAt: Date;
 }
 
-interface PopulatedAuthor {
+export interface PopulatedAuthor {
   _id: Types.ObjectId;
   username: string;
   avatarUrl?: string | null;
@@ -41,6 +42,10 @@ export interface PopulatedPost {
   _id: Types.ObjectId;
   content: string;
   imageUrl?: string | null;
+  imageWidth?: number | null;
+  imageHeight?: number | null;
+  imageColor?: string | null;
+  imageAlt?: string | null;
   priceCents?: number | null;
   premiumContent?: string | null;
   community?: { slug: string; name: string } | null;
@@ -57,6 +62,7 @@ export interface PopulatedComment {
   content: string;
   author: PopulatedAuthor;
   createdAt: Date;
+  editedAt?: Date | null;
 }
 
 export interface PopulatedNotification {
@@ -99,9 +105,13 @@ export function toPublicUser(u: UserLike): PublicUser {
     avatarUrl: u.avatarUrl ?? null,
     role: u.role === "admin" ? "admin" : "user",
     plus: isPlusActive(u.plusUntil),
-    emailVerified: Boolean(u.emailVerified),
     createdAt: u.createdAt.toISOString(),
   };
+}
+
+/** The signed-in person's own account: public fields plus what only they should see. */
+export function toSelfUser(u: UserLike): SelfUser {
+  return { ...toPublicUser(u), emailVerified: Boolean(u.emailVerified) };
 }
 
 export function toProfileDTO(
@@ -130,6 +140,7 @@ export function toPostDTO(
   likedByMe: boolean,
   unlocked: boolean,
   bookmarkedByMe = false,
+  pinned = false,
 ): PostDTO {
   const paid = p.priceCents != null;
   const locked = paid && !unlocked;
@@ -137,6 +148,10 @@ export function toPostDTO(
     id: p._id.toString(),
     content: p.content,
     imageUrl: p.imageUrl ?? null,
+    imageWidth: p.imageUrl ? (p.imageWidth ?? null) : null,
+    imageHeight: p.imageUrl ? (p.imageHeight ?? null) : null,
+    imageColor: p.imageUrl ? (p.imageColor ?? null) : null,
+    imageAlt: p.imageUrl ? (p.imageAlt ?? null) : null,
     author: toAuthor(p.author),
     likeCount: p.likeCount,
     commentCount: p.commentCount,
@@ -148,6 +163,7 @@ export function toPostDTO(
     premiumContent: paid && !locked ? (p.premiumContent ?? "") : null,
     createdAt: p.createdAt.toISOString(),
     editedAt: p.editedAt ? p.editedAt.toISOString() : null,
+    ...(pinned ? { pinned: true } : {}),
   };
 }
 
@@ -158,6 +174,7 @@ export function toCommentDTO(c: PopulatedComment): CommentDTO {
     content: c.content,
     author: toAuthor(c.author),
     createdAt: c.createdAt.toISOString(),
+    editedAt: c.editedAt?.toISOString() ?? null,
   };
 }
 

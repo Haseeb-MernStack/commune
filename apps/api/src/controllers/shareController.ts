@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { env } from "../config/env.js";
 import { Post } from "../models/Post.js";
 import { User } from "../models/User.js";
+import { singleFlight } from "../services/cache.js";
 import { escapeRegex } from "../utils/regex.js";
 
 /**
@@ -41,6 +42,8 @@ interface Preview {
   title: string;
   description: string;
   image: string;
+  /** Alt text for the image, when the author wrote one. */
+  imageAlt?: string | null;
   path: string;
   card: "summary" | "summary_large_image";
 }
@@ -49,6 +52,7 @@ export function renderPreview(p: Preview): string {
   const url = env.CLIENT_ORIGIN + p.path;
   const title = esc(p.title);
   const desc = esc(p.description);
+  const alt = p.imageAlt ? esc(p.imageAlt) : null;
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -62,11 +66,21 @@ export function renderPreview(p: Preview): string {
 <meta property="og:description" content="${desc}" />
 <meta property="og:url" content="${esc(url)}" />
 <meta property="og:image" content="${esc(p.image)}" />
-<meta name="twitter:card" content="${p.card}" />
+${
+  alt
+    ? `<meta property="og:image:alt" content="${alt}" />
+`
+    : ""
+}<meta name="twitter:card" content="${p.card}" />
 <meta name="twitter:title" content="${title}" />
 <meta name="twitter:description" content="${desc}" />
 <meta name="twitter:image" content="${esc(p.image)}" />
-</head>
+${
+  alt
+    ? `<meta name="twitter:image:alt" content="${alt}" />
+`
+    : ""
+}</head>
 <body><p><a href="${esc(url)}">${title}</a></p></body>
 </html>`;
 }
@@ -91,15 +105,18 @@ export async function postPreview(req: Request, res: Response) {
   const id = String(req.params.id);
   if (!mongoose.isValidObjectId(id)) return send(res, 404, renderPreview(generic));
 
-  const post = await Post.findById(id)
-    .select("content imageUrl priceCents author")
-    .populate("author", "username banned")
-    .lean<{
-      content: string;
-      imageUrl: string | null;
-      priceCents: number | null;
-      author: { username: string; banned?: boolean } | null;
-    }>();
+  const post = await singleFlight(`share:post:${id}`, () =>
+    Post.findById(id)
+      .select("content imageUrl imageAlt priceCents author")
+      .populate("author", "username banned")
+      .lean<{
+        content: string;
+        imageUrl: string | null;
+        imageAlt?: string | null;
+        priceCents: number | null;
+        author: { username: string; banned?: boolean } | null;
+      }>(),
+  );
   if (!post?.author || post.author.banned) return send(res, 404, renderPreview(generic));
 
   const path = `/posts/${id}`;
@@ -124,6 +141,7 @@ export async function postPreview(req: Request, res: Response) {
       title: `${name} on ${SITE}`,
       description: clip(post.content, 200) || `A post by ${name} on ${SITE}.`,
       image: absolute(post.imageUrl),
+      imageAlt: post.imageUrl ? post.imageAlt : null,
       path,
       card: post.imageUrl ? "summary_large_image" : "summary",
     }),
@@ -134,10 +152,13 @@ export async function userPreview(req: Request, res: Response) {
   const username = String(req.params.username);
   if (username.length > 24) return send(res, 404, renderPreview(generic));
 
-  const user = await User.findOne({ username: new RegExp(`^${escapeRegex(username)}$`, "i") })
-    .collation({ locale: "en", strength: 2 })
-    .select("username bio avatarUrl banned")
-    .lean<{ username: string; bio?: string; avatarUrl?: string | null; banned?: boolean }>();
+  const normalized = username.toLowerCase();
+  const user = await singleFlight(`share:user:${normalized}`, () =>
+    User.findOne({ username: new RegExp(`^${escapeRegex(username)}$`, "i") })
+      .collation({ locale: "en", strength: 2 })
+      .select("username bio avatarUrl banned")
+      .lean<{ username: string; bio?: string; avatarUrl?: string | null; banned?: boolean }>(),
+  );
   if (!user || user.banned) return send(res, 404, renderPreview(generic));
 
   // Always the lowercase name, so the shared address is the same one everywhere.

@@ -37,7 +37,7 @@ function post(id = oid()) {
 function setup(p: ReturnType<typeof post> | null, alreadySaved: boolean) {
   mockUser({ role: "user", banned: false });
   vi.spyOn(Post, "findById").mockImplementation((() => chain(p)) as never);
-  vi.spyOn(Block, "exists").mockResolvedValue(null as never);
+  vi.spyOn(Block, "findOne").mockReturnValue(chain(null) as never);
   vi.spyOn(Like, "find").mockImplementation((() => chain([])) as never);
   const remove = vi
     .spyOn(Bookmark, "findOneAndDelete")

@@ -61,23 +61,29 @@ export function cloudinarySignature(params: Record<string, string>, secret: stri
  * Public delivery URL for a stored file name like "<id>.png". f_auto and q_auto let Cloudinary
  * pick the best format and quality for each browser.
  */
-export function cloudImageUrl(fileName: string, square?: number): string {
+export function cloudImageUrl(fileName: string, square?: number, width?: number): string {
   if (!cloud) throw new Error("Cloud storage is not configured");
   const id = fileName.replace(/\.[a-z]+$/, "");
-  return `https://res.cloudinary.com/${cloud.name}/image/upload/${imageTransform(square)}/${FOLDER}/${id}`;
+  return `https://res.cloudinary.com/${cloud.name}/image/upload/${imageTransform(square, width)}/${FOLDER}/${id}`;
 }
 
 /** Sizes a profile photo may be requested at (?s=): small ones load fast in lists and comments. */
 export const AVATAR_SIZES = [64, 128, 256, 512];
 
+/** Widths a post picture may be requested at (?w=), so a phone does not download a 1600px photo. */
+export const POST_WIDTHS = [480, 800, 1200];
+
 /**
  * Cloudinary transformation: automatic format and quality, and for a profile photo a square crop
- * centred on the face at the requested size.
+ * centred on the face at the requested size. A post picture can be limited to a width, which only
+ * ever makes it smaller (c_limit).
  */
-export function imageTransform(square?: number): string {
-  return square && AVATAR_SIZES.includes(square)
-    ? `c_fill,g_face,w_${square},h_${square},f_auto,q_auto`
-    : "f_auto,q_auto";
+export function imageTransform(square?: number, width?: number): string {
+  if (square && AVATAR_SIZES.includes(square)) {
+    return `c_fill,g_face,w_${square},h_${square},f_auto,q_auto`;
+  }
+  if (width && POST_WIDTHS.includes(width)) return `c_limit,w_${width},f_auto,q_auto`;
+  return "f_auto,q_auto";
 }
 
 async function saveStored(name: string, buffer: Buffer): Promise<void> {
@@ -193,6 +199,35 @@ export async function saveImage(buffer: Buffer, ext: ImageExt): Promise<string> 
  * The reference check also stops someone from deleting another user's image by attaching
  * its (public) URL to their own post and then deleting that post.
  */
+/**
+ * The same as deleteUploadIfUnused for many images at once: two queries find which ones are still
+ * used, whatever the number of images, then the unused files are removed.
+ */
+export async function deleteUploadsIfUnused(urls: (string | null | undefined)[]): Promise<void> {
+  const candidates = [
+    ...new Set(urls.filter((u): u is string => !!u && uploadUrlSchema.safeParse(u).success)),
+  ];
+  if (candidates.length === 0) return;
+  try {
+    const [byPosts, byUsers] = await Promise.all([
+      Post.distinct("imageUrl", { imageUrl: { $in: candidates } }),
+      User.distinct("avatarUrl", { avatarUrl: { $in: candidates } }),
+    ]);
+    const used = new Set<unknown>([...byPosts, ...byUsers]);
+    await Promise.all(
+      candidates
+        .filter((url) => !used.has(url))
+        .map((url) =>
+          removeStored(path.basename(url)).catch((err: unknown) =>
+            logger.warn({ err, url }, "Failed to delete upload"),
+          ),
+        ),
+    );
+  } catch (err) {
+    logger.warn({ err }, "Failed to delete uploads");
+  }
+}
+
 export async function deleteUploadIfUnused(url: string | null | undefined): Promise<void> {
   if (!url || !uploadUrlSchema.safeParse(url).success) return;
   try {

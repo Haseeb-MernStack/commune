@@ -9,22 +9,30 @@ import {
 } from "react";
 import type { ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { AuthResponse, LoginInput, PublicUser, RegisterInput } from "@commune/shared";
+import type { AuthResponse, LoginInput, SelfUser, RegisterInput } from "@commune/shared";
 import { releasePushOnLogout } from "../lib/push";
-import { api, bootSession, readSessionHint, setAccessToken, writeSessionHint } from "../lib/api";
+import {
+  api,
+  bootSession,
+  onSessionExpired,
+  readSessionHint,
+  setAccessToken,
+  writeSessionHint,
+} from "../lib/api";
+import { resetClientState } from "../lib/clientState";
 
 // The last known profile, shown instantly on the next visit while the session is re-checked.
 const USER_KEY = "commune_user";
-function readCachedUser(): PublicUser | null {
+function readCachedUser(): SelfUser | null {
   if (readSessionHint() !== "1") return null;
   try {
     const raw = localStorage.getItem(USER_KEY);
-    return raw ? (JSON.parse(raw) as PublicUser) : null;
+    return raw ? (JSON.parse(raw) as SelfUser) : null;
   } catch {
     return null;
   }
 }
-function cacheUser(user: PublicUser | null) {
+function cacheUser(user: SelfUser | null) {
   try {
     if (user) localStorage.setItem(USER_KEY, JSON.stringify(user));
     else localStorage.removeItem(USER_KEY);
@@ -34,13 +42,13 @@ function cacheUser(user: PublicUser | null) {
 }
 
 interface AuthState {
-  user: PublicUser | null;
+  user: SelfUser | null;
   loading: boolean;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   loginWithGoogle: (credential: string) => Promise<void>;
   logout: () => Promise<void>;
-  setUser: (user: PublicUser | null) => void;
+  setUser: (user: SelfUser | null) => void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -48,7 +56,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   // With a cached profile the app renders as logged in straight away (left menu, feed shell)
   // and the session is confirmed in the background. Known guests never wait at all.
-  const [user, setUserState] = useState<PublicUser | null>(readCachedUser);
+  const [user, setUserState] = useState<SelfUser | null>(readCachedUser);
   // Wait only when there is nothing to show yet: first visit (unknown) or a session without a cached profile.
   const [loading, setLoading] = useState(() => {
     const hint = readSessionHint();
@@ -61,11 +69,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const cacheOwner = useRef<string | null>(user?.id ?? null);
 
   const setUser = useCallback(
-    (next: PublicUser | null) => {
+    (next: SelfUser | null) => {
       const nextId = next?.id ?? null;
       if (cacheOwner.current !== null && cacheOwner.current !== nextId) {
         // Signed out, session ended, or a different person signed in on this browser tab.
-        queryClient.clear();
+        resetClientState(queryClient);
       }
       cacheOwner.current = nextId;
       cacheUser(next);
@@ -91,6 +99,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       alive = false;
     };
   }, [setUser]);
+
+  // A request found the session over and could not renew it: sign out this tab.
+  useEffect(
+    () =>
+      onSessionExpired(() => {
+        if (cacheOwner.current === null) return;
+        writeSessionHint("0");
+        setUser(null);
+      }),
+    [setUser],
+  );
 
   // Signing out in one tab signs out every tab, so a forgotten tab never stays logged in.
   useEffect(() => {

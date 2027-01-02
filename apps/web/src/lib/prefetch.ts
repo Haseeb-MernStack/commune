@@ -1,3 +1,5 @@
+import { whenIdle } from "./idle";
+
 /**
  * Downloads the code for pages BEFORE the person opens them, so a tap feels instant.
  * The import paths match the lazy() imports in App.tsx, so the bundler uses the same file.
@@ -40,9 +42,5 @@ export function prefetchLikelyRoutes() {
       window.setTimeout(() => prefetchRoute(p), i * 400),
     );
   };
-  const idle = (
-    window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }
-  ).requestIdleCallback;
-  if (idle) idle(run, { timeout: 4000 });
-  else window.setTimeout(run, 2500);
+  whenIdle(run, { timeout: 4000, fallbackDelay: 2500 });
 }

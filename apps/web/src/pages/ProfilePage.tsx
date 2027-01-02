@@ -1,21 +1,28 @@
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import Avatar from "../components/Avatar";
 import AvatarEditor, { PhotoNotice } from "../components/AvatarEditor";
 import EarningsCard from "../components/EarningsCard";
+import EmptyState from "../components/EmptyState";
 import Icon from "../components/Icon";
 import PlusBadge from "../components/PlusBadge";
 import PostList from "../components/PostList";
+import PostMenu from "../components/PostMenu";
 import { ProfileSkeleton } from "../components/Skeleton";
 import { useBanUser, useUnbanUser } from "../hooks/useModeration";
 import { useAvatarAllowance, useProfilePhoto } from "../hooks/useProfilePhoto";
 import { useProfile, useToggleFollow, useUpdateProfile, useUserPosts } from "../hooks/useSocial";
 import { useRemoveBlock, useSetBlock } from "../hooks/useBlocks";
+import { formatCount, formatDate } from "../lib/format";
 import { hueFor } from "../lib/hue";
+import { copyLink, shareContent } from "../lib/share";
 import { useAuth } from "../store/auth";
+import { BIO_MAX_LENGTH } from "@commune/shared";
+import { confirm } from "../lib/confirm";
 
-const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+const JOINED: Intl.DateTimeFormatOptions = { month: "long", year: "numeric" };
+const ProfileQrSheet = lazy(() => import("../components/ProfileQrSheet"));
 
 export default function ProfilePage() {
   const { username = "" } = useParams();
@@ -32,6 +39,13 @@ export default function ProfilePage() {
   const photo = useProfilePhoto(allowance.data);
   const [editing, setEditing] = useState(false);
   const [bio, setBio] = useState("");
+  const [qrOpen, setQrOpen] = useState(false);
+
+  const bioRemaining = BIO_MAX_LENGTH - bio.length;
+
+  const bioCountState = bioRemaining <= 0 ? "at-limit" : bioRemaining <= 20 ? "near" : "normal";
+
+  const bioCountHint = bioRemaining <= 20 ? `${bioRemaining} characters remaining.` : "";
 
   if (profile.isLoading) return <ProfileSkeleton />;
   if (profile.isError || !profile.data) return <p className="error center">User not found.</p>;
@@ -41,11 +55,15 @@ export default function ProfilePage() {
   const isAdmin = me?.role === "admin";
   const hue = hueFor(p.username);
 
-  const suspend = () => {
-    if (!window.confirm(`Suspend @${p.username}? They will be logged out and unable to post.`))
-      return;
-    const removePosts = window.confirm("Also delete all of their posts?");
-    ban.mutate(removePosts);
+  const suspend = async () => {
+    const answer = await confirm({
+      title: `Suspend @${p.username}?`,
+      body: "They will be logged out and unable to post.",
+      confirmLabel: "Suspend",
+      danger: true,
+      checkbox: { label: "Also delete all of their posts (can't be undone)" },
+    });
+    if (answer.confirmed) ban.mutate(answer.checked);
   };
 
   const startEditing = () => {
@@ -58,7 +76,51 @@ export default function ProfilePage() {
     update.mutate({ bio }, { onSuccess: () => setEditing(false) });
   };
 
-  const joined = new Date(p.createdAt).toLocaleDateString("en", { month: "long", year: "numeric" });
+  const shareProfile = () => {
+    const profilePath = `/u/${p.username}`;
+    void shareContent({
+      title: `@${p.username} on Commune`,
+      url: `${window.location.origin}${profilePath}`,
+      to: profilePath,
+      copiedBody: "Share this profile with anyone.",
+    });
+  };
+
+  const shareButton = (
+    <button
+      type="button"
+      className="btn btn-outline"
+      onClick={shareProfile}
+      aria-label={`Share @${p.username}'s profile`}
+    >
+      <Icon name="share" size={18} /> Share
+    </button>
+  );
+
+  const profileMenu = (
+    <PostMenu
+      label={`More options for @${p.username}'s profile`}
+      items={[
+        {
+          key: "qr",
+          label: "QR code",
+          icon: "qr",
+          onSelect: () => setQrOpen(true),
+        },
+        {
+          key: "copy",
+          label: "Copy link",
+          icon: "link",
+          onSelect: () => {
+            const profilePath = `/u/${encodeURIComponent(p.username)}`;
+            void copyLink({ to: profilePath, copiedBody: "Share this profile with anyone." });
+          },
+        },
+      ]}
+    />
+  );
+
+  const joined = formatDate(p.createdAt, JOINED, "en");
 
   return (
     <>
@@ -78,9 +140,13 @@ export default function ProfilePage() {
             <div className="profile-actions">
               {isMe ? (
                 !editing && (
-                  <button className="btn btn-outline" onClick={startEditing}>
-                    Edit profile
-                  </button>
+                  <>
+                    <button className="btn btn-outline" onClick={startEditing}>
+                      Edit profile
+                    </button>
+                    {shareButton}
+                    {profileMenu}
+                  </>
                 )
               ) : (
                 <>
@@ -97,6 +163,8 @@ export default function ProfilePage() {
                   >
                     <Icon name="mail" size={18} /> Message
                   </Link>
+                  {shareButton}
+                  {profileMenu}
 
                   {p.blockKind ? (
                     <button
@@ -118,11 +186,15 @@ export default function ProfilePage() {
                       <button
                         className="btn btn-outline"
                         disabled={setBlock.isPending}
-                        onClick={() =>
-                          window.confirm(
-                            `Block @${p.username}? They won't be able to follow, message or comment on you.`,
-                          ) && setBlock.mutate({ username: p.username, kind: "block" })
-                        }
+                        onClick={async () => {
+                          const ok = await confirm({
+                            title: `Block @${p.username}?`,
+                            body: "They won't be able to follow, message or comment on you, and you won't see their posts. You can unblock them later from Settings.",
+                            confirmLabel: "Block",
+                            danger: true,
+                          });
+                          if (ok) setBlock.mutate({ username: p.username, kind: "block" });
+                        }}
                       >
                         <Icon name="block" size={18} /> Block
                       </button>
@@ -140,17 +212,28 @@ export default function ProfilePage() {
             <p className="profile-joined">Joined {joined}</p>
           </div>
 
+          {editing && p.bio && <p className="profile-bio print-only">{p.bio}</p>}
           {editing ? (
             <form onSubmit={save} className="profile-edit">
               <textarea
+                id="profile-bio"
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                maxLength={160}
+                maxLength={BIO_MAX_LENGTH}
                 rows={3}
                 placeholder="Tell the community about yourself"
+                aria-describedby="profile-bio-count"
               />
               <div className="composer-footer">
-                <span className="muted">{bio.length}/160</span>
+                <span
+                  id="profile-bio-count"
+                  className={`composer-count composer-count--${bioCountState}`}
+                >
+                  {bio.length}/{BIO_MAX_LENGTH}
+                  <span className="sr-only" aria-live="polite">
+                    {bioCountHint}
+                  </span>
+                </span>
                 <span className="row">
                   <button type="button" className="btn btn-ghost" onClick={() => setEditing(false)}>
                     Done
@@ -174,7 +257,6 @@ export default function ProfilePage() {
             <PhotoNotice allowance={allowance.data} photo={photo} hasPhoto={!!p.avatarUrl} />
           )}
 
-          {follow.isError && <p className="error">{follow.error.message}</p>}
           {(setBlock.isError || removeBlock.isError) && (
             <p className="error">{(setBlock.error ?? removeBlock.error)?.message}</p>
           )}
@@ -204,7 +286,7 @@ export default function ProfilePage() {
         <dl className="profile-stats">
           <div>
             <dt>Posts</dt>
-            <dd>{compact.format(p.postCount ?? 0)}</dd>
+            <dd>{formatCount(p.postCount ?? 0)}</dd>
           </div>
           <div>
             <dt>
@@ -214,7 +296,7 @@ export default function ProfilePage() {
                 <Link to={`/u/${p.username}/followers`}>Followers</Link>
               )}
             </dt>
-            <dd>{compact.format(p.followerCount)}</dd>
+            <dd>{formatCount(p.followerCount)}</dd>
           </div>
           <div>
             <dt>
@@ -224,7 +306,7 @@ export default function ProfilePage() {
                 <Link to={`/u/${p.username}/following`}>Following</Link>
               )}
             </dt>
-            <dd>{compact.format(p.followingCount)}</dd>
+            <dd>{formatCount(p.followingCount)}</dd>
           </div>
         </dl>
 
@@ -238,7 +320,33 @@ export default function ProfilePage() {
       <h2 className="profile-section">
         <Icon name="image" size={18} /> Posts
       </h2>
-      <PostList query={posts} emptyMessage="No posts yet." />
+      <PostList
+        query={posts}
+        emptyMessage="No posts yet."
+        emptyState={
+          <EmptyState
+            icon="image"
+            title="No posts yet"
+            description={
+              isMe
+                ? "Share your first post with the community."
+                : `@${p.username} hasn't shared any posts yet.`
+            }
+            action={
+              isMe ? (
+                <Link className="btn" to="/">
+                  Create a post
+                </Link>
+              ) : undefined
+            }
+          />
+        }
+      />
+      {qrOpen && (
+        <Suspense fallback={null}>
+          <ProfileQrSheet username={p.username} open={qrOpen} onClose={() => setQrOpen(false)} />
+        </Suspense>
+      )}
     </>
   );
 }

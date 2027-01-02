@@ -1,0 +1,31 @@
+// This file is a template, not a migration.
+//
+// The loader in runner.ts only loads files matching
+// /^\d+-.+\.(ts|js|mjs)$/, excluding `.d.ts` and `.test.` files. This
+// file is named `_template.ts.example`, so it does not match that
+// pattern and is never loaded as a migration.
+//
+// To write a new migration, copy this file to
+// `apps/api/src/migrations/NNNN-short-name.ts`, where `NNNN` is one
+// higher than the last migration number, and fill in `up` below. See
+// `docs/MIGRATIONS.md` for the full guide.
+//
+// Rules for `up`:
+// - Use `db.collection("...")` and the raw MongoDB driver only. Never
+//   import a Mongoose model: models change, and a migration must keep
+//   doing exactly what it did when it was written.
+// - Make `up` idempotent: guard the update so a second run changes
+//   nothing. Only touch rows that still need the change.
+// - For a large collection, work in batches instead of updating every
+//   row in one call.
+
+import type { Db } from "./runner.js";
+
+export async function up(db: Db): Promise<void> {
+  await db.collection("collection-name").updateMany(
+    // Only rows that still need the change. Rows already in the wanted
+    // state must not match, so running this twice changes nothing.
+    { field: { $ne: "wanted-value" } },
+    { $set: { field: "wanted-value" } },
+  );
+}
