@@ -75,7 +75,7 @@ The web app calls the API through the same-origin `/api` rewrite, so its request
 
 ## Request size limits
 
-A request past one of these limits is refused with a 4xx before it reaches a route. The values are in `apps/api/src/config/requestLimits.ts` and the checks in `apps/api/src/middleware/requestLimits.ts`.
+A request past one of these limits is refused with a 4xx before it reaches a route. The values are in `apps/api/src/config/requestLimits.ts` and the checks in `apps/api/src/middleware/requestLimits.ts`; the type is checked in `apps/api/src/middleware/contentType.ts`.
 
 | What | Limit | Answer |
 | --- | --- | --- |
@@ -84,6 +84,7 @@ A request past one of these limits is refused with a 4xx before it reaches a rou
 | Query parameters, a repeated name counted each time | 20 | 400 `BAD_REQUEST` |
 | Nested or list parameters (`a[b]=1`, `a[]=1`) | not accepted | 400 `BAD_REQUEST` |
 | JSON body | 32 KB | 413 `PAYLOAD_TOO_LARGE` |
+| Type of a body sent with a write | `application/json`, or a form on the upload route | 415 `UNSUPPORTED_MEDIA_TYPE` |
 | Keys and list items in a JSON body, at every level | 100 | 400 `BAD_REQUEST` |
 | Requests on one keep-alive connection | 1,000 | the connection is closed and the client opens a new one |
 

@@ -11,6 +11,7 @@ import { logger } from "./config/logger.js";
 import { asyncHandler } from "./utils/errors.js";
 import { resolveRequestId } from "./utils/requestId.js";
 import { resolveRequestLogLevel } from "./utils/requestLogLevel.js";
+import { requireJsonBody } from "./middleware/contentType.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.js";
 import { blockAiBots, noStore, originGuard } from "./middleware/security.js";
 import { globalLimiter } from "./middleware/rateLimit.js";
@@ -121,6 +122,7 @@ export function createApp() {
   app.post("/api/webhooks/lemonsqueezy", rawBody, asyncHandler(lemonSqueezyWebhook));
 
   // 32 KB covers max-length posts (2000 + 5000 chars) in 3-byte UTF-8 scripts plus metadata.
+  app.use(requireJsonBody);
   app.use(express.json({ limit: "32kb" }));
   app.use(bodyFieldLimit);
   app.use(cookieParser());
