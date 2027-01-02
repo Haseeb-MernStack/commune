@@ -131,6 +131,66 @@ export function averageColor(img: CanvasImageSource): string | null {
   }
 }
 
+/** The longest side, in pixels, of the small picture shown in the composer. */
+export const PREVIEW_MAX_SIDE = 640;
+
+export interface PhotoPreview {
+  /** An object URL of the small picture. The caller revokes it when done. */
+  url: string;
+  /** The size and main colour of the original photo, as `measureImage` reports them. */
+  size: ImageSize;
+}
+
+/**
+ * Whether `makePreview` can run here. GIFs are excluded so they keep their animation in the
+ * composer; the caller then shows the original file as before.
+ */
+export function canMakePreview(file: File): boolean {
+  return (
+    typeof createImageBitmap === "function" &&
+    typeof document !== "undefined" &&
+    typeOf(file) !== "image/gif"
+  );
+}
+
+/**
+ * A small picture of a photo for the composer, plus the photo's real size and colour.
+ *
+ * Showing the chosen file directly makes the browser keep the whole decoded camera picture in
+ * memory for as long as it is on screen (a 12 megapixel photo is about 48 MB), and reading its
+ * size decodes it a second time. Here the photo is decoded once, drawn into a small canvas and
+ * released at once, so only the small picture stays in memory. Returns null when the browser
+ * cannot do this; the caller then falls back to the original file.
+ */
+export async function makePreview(file: File): Promise<PhotoPreview | null> {
+  if (!canMakePreview(file)) return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const { width, height } = bitmap;
+    if (width <= 0 || height <= 0) return null;
+    const scale = Math.min(1, PREVIEW_MAX_SIDE / Math.max(width, height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const color = averageColor(canvas);
+    // WebP keeps transparency; a browser that cannot write it returns PNG, which is also fine.
+    const blob = await toBlob(canvas, "image/webp", 0.8);
+    if (!blob) return null;
+    return {
+      url: URL.createObjectURL(blob),
+      size: { width, height, ...(color ? { color } : {}) },
+    };
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close();
+  }
+}
+
 /**
  * The pixel size of an image the browser can open, or null when it cannot be read. Posts store
  * it so feeds can reserve the image's space before it loads; the upload keeps the same shape.

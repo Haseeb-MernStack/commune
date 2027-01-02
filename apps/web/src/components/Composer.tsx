@@ -5,7 +5,13 @@ import { useCreatePost } from "../hooks/usePosts";
 import { useUploadImage } from "../hooks/useUpload";
 import { assetUrl } from "../lib/api";
 import { DRAFT_SAVE_DELAY, clearDraft, readDraft, writeDraft } from "../lib/draft";
-import { measureImage, validateImage, type ImageSize } from "../lib/images";
+import {
+  canMakePreview,
+  makePreview,
+  measureImage,
+  validateImage,
+  type ImageSize,
+} from "../lib/images";
 import {
   FREE_POST_LENGTH,
   IMAGE_ALT_LENGTH,
@@ -109,13 +115,33 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
     setImageUrl(null);
     setLastFile(file);
     setImageSize(null);
-    const localUrl = URL.createObjectURL(file);
-    setPreview(localUrl);
     const mine = ++attempt.current;
-    // Sent with the post so feeds can reserve the image's space; the post works without it.
-    void measureImage(localUrl).then((size) => {
-      if (mine === attempt.current) setImageSize(size);
-    });
+    // Show the original file, and read its size from it (this decodes the whole photo).
+    const showOriginal = () => {
+      const localUrl = URL.createObjectURL(file);
+      setPreview(localUrl);
+      // Sent with the post so feeds can reserve the image's space; the post works without it.
+      void measureImage(localUrl).then((size) => {
+        if (mine === attempt.current) setImageSize(size);
+      });
+    };
+    if (canMakePreview(file)) {
+      // A small picture keeps far less memory than the decoded camera photo.
+      void makePreview(file).then((result) => {
+        if (mine !== attempt.current) {
+          if (result) URL.revokeObjectURL(result.url);
+          return;
+        }
+        if (result) {
+          setPreview(result.url);
+          setImageSize(result.size);
+        } else {
+          showOriginal();
+        }
+      });
+    } else {
+      showOriginal();
+    }
     upload.mutate(file, {
       onSuccess: ({ url }) => {
         if (mine !== attempt.current) return;
