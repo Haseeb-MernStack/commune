@@ -3,7 +3,7 @@ import type { ApiErrorBody, ApiErrorCode } from "@commune/shared";
 import { logger } from "../config/logger.js";
 import { recordError } from "../services/errorTracker.js";
 import { runInBackground } from "../utils/background.js";
-import { AppError } from "../utils/errors.js";
+import { AppError, codeForStatus } from "../utils/errors.js";
 import { validRequestId } from "../utils/requestId.js";
 
 /**
@@ -43,16 +43,17 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   if (err instanceof SyntaxError && "body" in err) {
     return res.status(400).json(errorBody(req, "Invalid JSON", "INVALID_JSON"));
   }
-  // Body too large or other client errors raised by the body parser
+  // Body too large, cut off, in an unknown charset or encoding, or other client errors raised by
+  // the body parser
   const status = (err as { status?: number; statusCode?: number }).status;
   if (typeof status === "number" && status >= 400 && status < 500) {
-    return res
-      .status(status)
-      .json(
-        status === 413
-          ? errorBody(req, "Request is too large", "PAYLOAD_TOO_LARGE")
-          : errorBody(req, "Invalid request", "BAD_REQUEST"),
-      );
+    const message =
+      status === 413
+        ? "Request is too large"
+        : status === 415
+          ? "The charset or encoding of the request body is not supported"
+          : "Invalid request";
+    return res.status(status).json(errorBody(req, message, codeForStatus(status)));
   }
   // A malformed id in a URL (not a valid ObjectId)
   if ((err as { name?: string }).name === "CastError") {

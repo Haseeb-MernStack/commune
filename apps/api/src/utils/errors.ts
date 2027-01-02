@@ -18,6 +18,8 @@ export function codeForStatus(status: number): ApiErrorCode {
       return "PAYLOAD_TOO_LARGE";
     case 414:
       return "URI_TOO_LONG";
+    case 415:
+      return "UNSUPPORTED_MEDIA_TYPE";
     case 429:
       return "RATE_LIMITED";
     case 431:
