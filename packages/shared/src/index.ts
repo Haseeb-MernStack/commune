@@ -768,6 +768,10 @@ export interface MessageDeletedEvent {
   conversationId: string;
   messageId: string;
 }
+/** Sent to each connection before the realtime service stops, so they don't all come back at once. */
+export interface ServerRestartEvent {
+  delayMs: number;
+}
 /** Sent between the two people in a conversation. */
 export interface TypingEvent {
   conversationId: string;

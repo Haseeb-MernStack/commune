@@ -6,6 +6,7 @@ import type { Config } from "./config.js";
 import { TokenBucket } from "./limits.js";
 import { log } from "./log.js";
 import { Membership } from "./membership.js";
+import { closeInGroups, reconnectDelay } from "./shutdown.js";
 
 /** Events the API is allowed to push to users. Anything else is refused. */
 const PUSHABLE_EVENTS = new Set([
@@ -90,6 +91,7 @@ export function createRealtimeServer(config: Config, membership?: Membership) {
     });
   });
 
+  let closing = false;
   const io = new Server(httpServer, {
     serveClient: false,
     cors: { origin: config.clientOrigin },
@@ -105,10 +107,11 @@ export function createRealtimeServer(config: Config, membership?: Membership) {
       skipMiddlewares: false,
     },
     // Browsers must come from the web app. Requests without an Origin are not browsers; they
-    // still need a valid token below.
+    // still need a valid token below. While the service stops, a client it just closed is refused
+    // and tries again later.
     allowRequest: (req, cb) => {
       const origin = req.headers.origin;
-      cb(null, !origin || origin === config.clientOrigin);
+      cb(null, !closing && (!origin || origin === config.clientOrigin));
     },
   });
 
@@ -281,9 +284,20 @@ export function createRealtimeServer(config: Config, membership?: Membership) {
     io,
     /** Number of users with at least one open connection. */
     onlineUsers: () => online.size,
-    close: () =>
-      new Promise<void>((resolve) => {
+    close: async () => {
+      closing = true;
+      await closeInGroups([...io.sockets.sockets.values()], (socket) => {
+        socket.emit("server:restart", { delayMs: reconnectDelay() });
+        // Not socket.disconnect(): the browser takes that for an expired token and renews it at once.
+        socket.conn.close();
+      });
+      // A client on HTTP polling only hears it with its next request.
+      for (let i = 0; i < 10 && io.engine.clientsCount > 0; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      await new Promise<void>((resolve) => {
         void io.close(() => resolve());
-      }),
+      });
+    },
   };
 }
