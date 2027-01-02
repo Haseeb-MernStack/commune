@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import type { PublicUser } from "@commune/shared";
+import type { SelfUser } from "@commune/shared";
 import { verifyEmailSchema } from "@commune/shared";
 import { api } from "../lib/api";
 import { clearLinkToken, readLinkToken } from "../lib/linkToken";
@@ -29,16 +29,28 @@ export default function VerifyEmailPage() {
       return;
     }
     api("/auth/verify-email", { method: "POST", body: parsed.data })
-      .then(async () => {
-        setStatus("done");
-        // Refresh the cached account so the "confirm your email" banner disappears.
-        if (user) setUser(await api<PublicUser>("/users/me"));
-      })
+      .then(() => setStatus("done"))
       .catch((err: unknown) => {
         setStatus("failed");
         setMessage(err instanceof Error ? err.message : "Something went wrong");
       });
-  }, [params, user, setUser]);
+  }, [params]);
+
+  // Once the address is confirmed, refresh the signed-in account so the "confirm your email"
+  // banner goes away. This waits for the account when the session is still loading (a new or
+  // in-app browser), runs once per account, and a failure here leaves the success message alone.
+  const refreshedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (status !== "done" || !user || user.emailVerified || refreshedFor.current === user.id) {
+      return;
+    }
+    refreshedFor.current = user.id;
+    api<SelfUser>("/users/me")
+      .then(setUser)
+      .catch(() => {
+        /* The banner stays until the next reload; the address is confirmed either way. */
+      });
+  }, [status, user, setUser]);
 
   return (
     <div className="card auth">

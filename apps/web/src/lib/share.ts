@@ -47,7 +47,8 @@ export async function copyLink({
   } catch {
     showToast({
       title: "Could not copy the link",
-      body: "Copy this page's address from the address bar instead.",
+      // The address bar often shows another page (the feed, a profile), so give the link itself.
+      body: `Copy this link instead: ${targetUrl}`,
       to,
     });
     return false;

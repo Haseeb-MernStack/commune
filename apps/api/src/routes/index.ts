@@ -3,6 +3,7 @@ import {
   banUserSchema,
   completeUploadSchema,
   clientErrorSchema,
+  slowInteractionSchema,
   pushPreferencesSchema,
   pushSubscribeSchema,
   pushUnsubscribeSchema,
@@ -24,11 +25,15 @@ import {
   googleLoginSchema,
   loginSchema,
   paginationSchema,
+  postPageQuerySchema,
+  securityEventsQuerySchema,
+  createApiTokenSchema,
   registerSchema,
   deleteAccountSchema,
   reportQuerySchema,
   resetPasswordSchema,
   resolveReportSchema,
+  searchPostsQuerySchema,
   searchQuerySchema,
   updateProfileSchema,
   verifyEmailSchema,
@@ -40,6 +45,7 @@ import * as internal from "../controllers/internalController.js";
 import * as monitor from "../controllers/monitorController.js";
 import * as contact from "../controllers/contactController.js";
 import * as messages from "../controllers/messageController.js";
+import * as me from "../controllers/meController.js";
 import * as news from "../controllers/newsController.js";
 import * as billing from "../controllers/billingController.js";
 import * as insights from "../controllers/insightsController.js";
@@ -57,6 +63,7 @@ import * as uploads from "../controllers/uploadController.js";
 import * as data from "../controllers/dataController.js";
 import * as users from "../controllers/userController.js";
 import * as blocks from "../controllers/blockController.js";
+import * as tokens from "../controllers/tokenController.js";
 import { requireActive, requireAdmin, requireAuth, requirePlus } from "../middleware/auth.js";
 import {
   authLimiter,
@@ -85,15 +92,15 @@ import { validate } from "../middleware/validate.js";
 import { asyncHandler } from "../utils/errors.js";
 
 // Per-account allowances for things that cost money or storage, counted in the database.
-const UPLOAD_QUOTA = [
+export const UPLOAD_QUOTA = [
   { limit: 20, windowMs: HOUR },
   { limit: 60, windowMs: DAY },
 ];
-const POST_EDIT_QUOTA = [
+export const POST_EDIT_QUOTA = [
   { limit: 30, windowMs: HOUR },
   { limit: 100, windowMs: DAY },
 ];
-const CHECKOUT_QUOTA = [
+export const CHECKOUT_QUOTA = [
   { limit: 10, windowMs: HOUR },
   { limit: 30, windowMs: DAY },
 ];
@@ -124,6 +131,14 @@ router.post(
   clientErrorLimiter,
   validate(clientErrorSchema),
   asyncHandler(monitor.reportClientError),
+);
+
+// Slow interactions from a small sample of browsers (see apps/web/src/lib/vitals.ts).
+router.post(
+  "/vitals/slow-interactions",
+  clientErrorLimiter,
+  validate(slowInteractionSchema),
+  asyncHandler(monitor.reportSlowInteraction),
 );
 
 // Content-Security-Policy violation reports. Browsers send them as application/csp-report or
@@ -217,7 +232,7 @@ router.post(
   asyncHandler(uploads.complete),
 );
 
-// Users. "/users/me" must be declared before "/users/:username".
+// Users. "/users/me" and "/users/suggestions" must be declared before "/users/:username".
 router.get("/users/me", requireAuth, asyncHandler(users.me));
 router.get("/users/me/privacy", requireAuth, asyncHandler(users.getPrivacy));
 router.patch(
@@ -236,6 +251,13 @@ router.patch(
   asyncHandler(users.updateMe),
 );
 router.get("/users/me/export", requireAuth, dataLimiter, asyncHandler(data.exportMyData));
+router.get(
+  "/users/me/security-events",
+  requireAuth,
+  readLimiter,
+  validate(securityEventsQuerySchema, "query"),
+  asyncHandler(data.listMySecurityEvents),
+);
 router.delete(
   "/users/me",
   requireAuth,
@@ -244,12 +266,23 @@ router.delete(
   requireActive,
   asyncHandler(data.deleteMyAccount),
 );
+router.get("/users/me/tokens", requireAuth, readLimiter, asyncHandler(tokens.list));
+router.post(
+  "/users/me/tokens",
+  requireAuth,
+  authLimiter,
+  validate(createApiTokenSchema),
+  requireActive,
+  asyncHandler(tokens.create),
+);
+router.delete("/users/me/tokens/:id", requireAuth, requireActive, asyncHandler(tokens.revoke));
+router.get("/users/suggestions", requireAuth, readLimiter, asyncHandler(users.suggestions));
 router.get("/users/me/earnings", requireAuth, asyncHandler(payments.earnings));
 router.get("/users/:username", requireAuth, asyncHandler(users.getProfile));
 router.get(
   "/users/:username/posts",
   requireAuth,
-  validate(paginationSchema, "query"),
+  validate(postPageQuerySchema, "query"),
   asyncHandler(users.userPosts),
 );
 router.get(
@@ -270,6 +303,10 @@ router.post(
   requireActive,
   asyncHandler(users.toggleFollow),
 );
+
+// Badge counts. One request returns both numbers; the two older single-count routes stay
+// available so tabs opened before this endpoint existed keep working.
+router.get("/me/counts", requireAuth, asyncHandler(me.counts));
 
 // Notifications
 router.get("/notifications", requireAuth, asyncHandler(notifications.list));
@@ -307,7 +344,7 @@ router.get(
   "/search/posts",
   requireAuth,
   searchLimiter,
-  validate(searchQuerySchema, "query"),
+  validate(searchPostsQuerySchema, "query"),
   asyncHandler(search.posts),
 );
 
@@ -330,7 +367,7 @@ router.get("/communities/:slug", requireAuth, asyncHandler(communities.get));
 router.get(
   "/communities/:slug/posts",
   requireAuth,
-  validate(paginationSchema, "query"),
+  validate(postPageQuerySchema, "query"),
   asyncHandler(communities.posts),
 );
 router.get(
@@ -351,7 +388,7 @@ router.delete(
 router.get(
   "/posts",
   requireAuth,
-  validate(paginationSchema, "query"),
+  validate(postPageQuerySchema, "query"),
   asyncHandler(posts.listPosts),
 );
 router.post(
@@ -421,6 +458,7 @@ router.get(
   asyncHandler(admin.listReports),
 );
 router.get("/admin/errors", ...adminOnly, asyncHandler(monitor.listErrors));
+router.get("/admin/slow-interactions", ...adminOnly, asyncHandler(monitor.listSlowInteractions));
 router.post("/admin/errors/:id/resolve", ...adminOnly, asyncHandler(monitor.resolveError));
 router.post("/admin/reports/:id/dismiss", ...adminOnly, asyncHandler(admin.dismissReport));
 router.post(
@@ -496,6 +534,14 @@ router.post(
   asyncHandler(messages.send),
 );
 
+router.delete(
+  "/messages/:id/:messageId",
+  requireAuth,
+  messageLimiter,
+  asyncHandler(messages.deleteMessage),
+);
+router.delete("/messages/:id", requireAuth, messageLimiter, asyncHandler(messages.clearChat));
+
 // User Block Routes
 
 // next to the other /users/me routes (before "/users/:username")
@@ -518,3 +564,11 @@ router.delete(
   asyncHandler(blocks.remove),
 );
 router.delete("/comments/:id", requireAuth, requireActive, asyncHandler(posts.deleteComment));
+router.patch(
+  "/comments/:id",
+  requireAuth,
+  validate(createCommentSchema),
+  userQuota("comment_edit", POST_EDIT_QUOTA),
+  requireActive,
+  asyncHandler(posts.updateComment),
+);

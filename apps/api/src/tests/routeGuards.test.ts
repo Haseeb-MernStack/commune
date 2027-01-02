@@ -3,6 +3,7 @@ import { Router } from "express";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
 import { requireActive, requireAdmin, requireAuth } from "../middleware/auth.js";
+import { TOKEN_ROUTES } from "../config/tokenScopes.js";
 import { router } from "../routes/index.js";
 
 /**
@@ -30,6 +31,8 @@ const PUBLIC_ROUTES: Record<string, string> = {
 
   // Browser reports; they can happen before sign-in. Rate limited and size capped.
   "POST /api/client-errors": "browser error reports, can happen before sign-in",
+  "POST /api/vitals/slow-interactions":
+    "sampled browser reports of a slow click, no personal data, rate limited",
   "POST /api/csp-report": "Content-Security-Policy violation reports sent by the browser itself",
 
   // Auth: these are how a person gets (or recovers) a session, so they cannot need one.
@@ -112,7 +115,7 @@ function apiRoutes(): RouteInfo[] {
   const app = createApp() as Express & { _router: { stack: Layer[] } };
   const appLevel = app._router.stack.filter((l: Layer) => l.route);
   return [
-    ...collectRoutes(router.stack as Layer[], "/api"),
+    ...collectRoutes(router.stack as unknown as Layer[], "/api"),
     ...collectRoutes(appLevel, "", "/api/"),
   ];
 }
@@ -180,6 +183,9 @@ describe("every API route is authenticated or explicitly public (#423)", () => {
     expect(routes.length).toBeGreaterThan(50);
     expect(routes.some((r) => r.key === "POST /api/webhooks/lemonsqueezy")).toBe(true);
     expect(routes.some((r) => r.path.startsWith("/api/admin/"))).toBe(true);
+    expect(
+      routes.some((r) => r.key === "GET /api/me/counts" && r.handlers.includes(requireAuth)),
+    ).toBe(true);
   });
 
   it("has no unprotected route, no stale allow-list entry and guarded admin routes", () => {
@@ -235,7 +241,69 @@ describe("every API route is authenticated or explicitly public (#423)", () => {
     it("refuses a nested router it cannot inspect", () => {
       const parent = Router();
       parent.use("/inner", Router());
-      expect(() => collectRoutes(parent.stack as Layer[], "/api")).toThrow(/not a plain route/);
+      expect(() => collectRoutes(parent.stack as unknown as Layer[], "/api")).toThrow(
+        /not a plain route/,
+      );
     });
+  });
+});
+
+/**
+ * Personal access tokens (#562). Every route has exactly one set of allowed ways to sign in:
+ * "public" (no sign-in), "session" (a signed-in browser or app) or "session or token" (also a
+ * read-only personal access token). Routes are session-only unless TOKEN_ROUTES lists them, so a
+ * new route is out of a token's reach until someone decides otherwise on purpose.
+ */
+type AuthKinds = "public" | "session" | "session or token";
+
+function authKinds(r: RouteInfo, publicRoutes: Record<string, string>): AuthKinds {
+  if (r.key in publicRoutes) return "public";
+  return r.key in TOKEN_ROUTES ? "session or token" : "session";
+}
+
+describe("personal access tokens are limited to listed read routes (#562)", () => {
+  const routes = apiRoutes();
+  const tokenRoutes = routes.filter((r) => authKinds(r, PUBLIC_ROUTES) === "session or token");
+
+  it("gives every route one set of allowed auth kinds", () => {
+    const kinds = new Set(routes.map((r) => authKinds(r, PUBLIC_ROUTES)));
+    expect([...kinds].sort()).toEqual(["public", "session", "session or token"]);
+  });
+
+  it("lists only real GET routes that require sign-in", () => {
+    expect(tokenRoutes.map((r) => r.key).sort()).toEqual(Object.keys(TOKEN_ROUTES).sort());
+    for (const r of tokenRoutes) {
+      expect(r.key.startsWith("GET "), `${r.key} must be a read route`).toBe(true);
+      expect(r.handlers.includes(requireAuth), `${r.key} must run requireAuth`).toBe(true);
+    }
+  });
+
+  it("never opens account, billing, messages, notifications, admin or token management", () => {
+    const closed = [
+      "/api/admin/",
+      "/api/billing",
+      "/api/messages",
+      "/api/notifications",
+      "/api/push",
+      "/api/payments",
+      "/api/users/me/tokens",
+      "/api/users/me/export",
+      "/api/users/me/security-events",
+      "/api/users/me/privacy",
+      "/api/users/me/blocks",
+      "/api/users/me/earnings",
+    ];
+    for (const r of tokenRoutes) {
+      for (const prefix of closed) {
+        expect(r.path.startsWith(prefix), `${r.key} must not be reachable with a token`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("keeps routes that change things out of reach", () => {
+    const writes = routes.filter((r) => !r.key.startsWith("GET "));
+    for (const r of writes) expect(authKinds(r, PUBLIC_ROUTES)).not.toBe("session or token");
   });
 });

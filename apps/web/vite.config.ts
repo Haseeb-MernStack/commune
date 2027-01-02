@@ -1,5 +1,6 @@
 import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react";
+import { preloadPrimaryFont } from "./src/vite/fontPreload";
 
 // Resolve the shared package straight from its TypeScript source instead of relying on the
 // node_modules link or a build step, so a clean checkout (Vercel, CI) builds without extras.
@@ -9,7 +10,7 @@ const sharedEntry = decodeURIComponent(
 ).replace(/^\/([A-Za-z]:)/, "$1");
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react() as unknown as PluginOption],
+  plugins: [react() as unknown as PluginOption, preloadPrimaryFont()],
   resolve: { alias: { "@commune/shared": sharedEntry } },
   server: { port: 5173 },
   // Production bundles contain no console calls or debugger statements, so nothing can leak

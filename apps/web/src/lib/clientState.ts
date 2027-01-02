@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { DRAFT_PREFIX } from "./draft";
 import { stopRealtime } from "./realtime";
 
 /**
@@ -8,7 +9,7 @@ import { stopRealtime } from "./realtime";
  * the previous account.
  */
 const ACCOUNT_KEYS = ["commune_user"];
-const ACCOUNT_KEY_PREFIXES = ["commune:recent-searches:"];
+const ACCOUNT_KEY_PREFIXES = ["commune:recent-searches:", DRAFT_PREFIX];
 
 export function isAccountKey(key: string): boolean {
   return ACCOUNT_KEYS.includes(key) || ACCOUNT_KEY_PREFIXES.some((p) => key.startsWith(p));

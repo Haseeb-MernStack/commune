@@ -1,3 +1,4 @@
+import { bumpCount } from "../services/profileCounts.js";
 import mongoose from "mongoose";
 import type { Request, Response } from "express";
 import { FREE_POST_LENGTH } from "@commune/shared";
@@ -12,17 +13,22 @@ import { Post } from "../models/Post.js";
 import { notify } from "../services/notificationService.js";
 import { unlockedPostIds } from "../services/purchaseService.js";
 import { removePost } from "../services/moderationService.js";
+import { lightWrite } from "../config/lightWrite.js";
+import { runOutsideBudget } from "../config/requestBudget.js";
 import { PostView } from "../models/PostView.js";
+import { cache } from "../services/cache.js";
 import { User } from "../models/User.js";
+import { runInBackground } from "../utils/background.js";
 import { isPlusActive } from "../utils/plan.js";
 import { badRequest, forbidden, notFound } from "../utils/errors.js";
 import {
   toCommentDTO,
   toPostDTO,
+  type PopulatedAuthor,
   type PopulatedComment,
   type PopulatedPost,
 } from "../utils/serializers.js";
-import { assertNotBlockedBy, hiddenAuthorIds } from "../services/blockService.js";
+import { assertNotBlockedBy, excludedAuthorIds } from "../services/blockService.js";
 
 const AUTHOR_FIELDS = "username avatarUrl plusUntil";
 const COMMUNITY_FIELDS = "slug name";
@@ -104,42 +110,60 @@ export async function presentPosts(userId: string, posts: PopulatedPost[]): Prom
 }
 
 /**
- * Sends one cursor-paginated page of posts matching `baseFilter`.
+ * Sends one cursor-paginated page of posts matching `baseFilter`. On a profile, `pin` is the pinned
+ * post and its author, who the caller has already loaded.
  * Expects validated pagination params in res.locals.query (see the validate middleware).
  */
 export async function sendPostPage(
   req: Request,
   res: Response,
   baseFilter: Record<string, unknown>,
-  pinnedId: mongoose.Types.ObjectId | null = null,
+  pin: { postId: mongoose.Types.ObjectId; author: PopulatedAuthor } | null = null,
 ) {
-  const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
+  const { cursor, after, limit } = (
+    res.locals as { query: { cursor?: string; after?: string; limit: number } }
+  ).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
+  if (after && !mongoose.isValidObjectId(after)) throw badRequest("Invalid cursor");
+  if (cursor && after) throw badRequest("Send either cursor or after, not both");
 
   // A pinned post is shown once, first, on the first page only, so the rest of the list leaves it out.
   const idFilter = {
     ...(cursor ? { $lt: cursor } : {}),
-    ...(pinnedId ? { $ne: pinnedId } : {}),
+    ...(after ? { $gt: after } : {}),
+    ...(pin ? { $ne: pin.postId } : {}),
   };
   const filter = Object.keys(idFilter).length > 0 ? { ...baseFilter, _id: idFilter } : baseFilter;
-  const pinned =
-    pinnedId && !cursor
-      ? ((await Post.findOne({ ...baseFilter, _id: pinnedId })
-          .select(WITHOUT_PREMIUM)
-          .populate("author", AUTHOR_FIELDS)
-          .populate("community", COMMUNITY_FIELDS)
-          .lean()) as unknown as PopulatedPost | null)
-      : null;
-  const rows = (await Post.find(filter)
-    .select(WITHOUT_PREMIUM)
-    .sort({ _id: -1 })
-    .limit(limit + 1)
-    .populate("author", AUTHOR_FIELDS)
-    .populate("community", COMMUNITY_FIELDS)
-    .lean()) as unknown as PopulatedPost[];
-
-  const hasMore = rows.length > limit;
-  const posts = hasMore ? rows.slice(0, limit) : rows;
+  const loadPinned = async (): Promise<PopulatedPost | null> => {
+    if (!pin) return null;
+    const post = (await Post.findOne({ ...baseFilter, _id: pin.postId })
+      .select(WITHOUT_PREMIUM)
+      .populate("community", COMMUNITY_FIELDS)
+      .lean()) as unknown as PopulatedPost | null;
+    return post && { ...post, author: pin.author };
+  };
+  // `after` reads the nearest newer posts (oldest first), then puts them back in newest-first order.
+  const loadPage = () =>
+    Post.find(filter)
+      .select(WITHOUT_PREMIUM)
+      .sort({ _id: after ? 1 : -1 })
+      .limit(limit + 1)
+      .populate("author", AUTHOR_FIELDS)
+      .populate("community", COMMUNITY_FIELDS)
+      .lean() as unknown as Promise<PopulatedPost[]>;
+  // The first page always shows the pinned post, so both are read at the same time.
+  const [found, pinnedOnFirstPage] = await Promise.all([
+    loadPage(),
+    cursor || after ? null : loadPinned(),
+  ]);
+  const rows = after ? [...found].reverse() : found;
+  // With `after`, the extra row is the newest one: it means there is still more above this page.
+  const hasMore = found.length > limit;
+  const posts = hasMore ? (after ? rows.slice(1) : rows.slice(0, limit)) : rows;
+  // The top of the list is the page with neither cursor, or an `after` page with nothing newer.
+  const atTop = after ? !hasMore : !cursor;
+  // Whether an `after` page reaches the top is only known once it is read.
+  const pinned = after && atTop ? await loadPinned() : pinnedOnFirstPage;
   const shown = pinned ? [pinned, ...posts] : posts;
   const ids = shown.map((p) => p._id);
   const [liked, saved, unlocked] = await Promise.all([
@@ -159,14 +183,20 @@ export async function sendPostPage(
         p === pinned,
       );
     }),
-    nextCursor: hasMore ? (posts[posts.length - 1]?._id.toString() ?? null) : null,
+    // Going older: another page exists when the extra row came back. Going newer (after), the
+    // posts below this page are always still there, so there is an older page to continue with.
+    nextCursor: (after ? posts.length > 0 : hasMore)
+      ? (posts[posts.length - 1]?._id.toString() ?? null)
+      : null,
+    // A page that does not start at the top says where to ask for the page above it.
+    previousCursor: atTop ? null : (posts[0]?._id.toString() ?? null),
   };
   res.json(body);
 }
 
 export async function listPosts(req: Request, res: Response) {
   const { feed } = (res.locals as { query: { feed: "all" | "following" } }).query;
-  const hidden = await hiddenAuthorIds(req.userId!);
+  const hidden = await excludedAuthorIds(req.userId!, req);
 
   const baseFilter: Record<string, unknown> = {};
   if (feed === "following") {
@@ -218,11 +248,13 @@ export async function createPost(req: Request, res: Response) {
     ...(req.body.imageUrl && req.body.imageWidth && req.body.imageHeight
       ? { imageWidth: req.body.imageWidth, imageHeight: req.body.imageHeight }
       : {}),
+    ...(req.body.imageUrl && req.body.imageColor ? { imageColor: req.body.imageColor } : {}),
     // A description only makes sense with an image.
     ...(req.body.imageUrl && req.body.imageAlt ? { imageAlt: req.body.imageAlt } : {}),
     priceCents: req.body.priceCents ?? null,
     premiumContent: req.body.priceCents != null ? req.body.premiumContent : null,
   });
+  await bumpCount(req.userId!, "postCount", 1);
   const post = await loadPost(created._id.toString());
   // The author can always read their own paid content.
   res.status(201).json(toPostDTO(post, false, true));
@@ -303,42 +335,78 @@ export async function unpinPost(req: Request, res: Response) {
   res.json({ pinned: false });
 }
 
-/** Toggles the current user's like. The unique index makes this safe under concurrent clicks. */
-export async function toggleLike(req: Request, res: Response) {
-  const id = param(req, "id");
+/** Changes a post's like count and returns the post with the new count, in one call. */
+async function changeLikeCount(id: string, delta: 1 | -1): Promise<PopulatedPost> {
+  const post = (await Post.findOneAndUpdate(
+    { _id: id },
+    { $inc: { likeCount: delta } },
+    { returnDocument: "after" },
+  )
+    .populate("author", AUTHOR_FIELDS)
+    .populate("community", COMMUNITY_FIELDS)
+    .lean()) as unknown as PopulatedPost | null;
+  if (!post) throw notFound("Post not found");
+  return post;
+}
+
+/** Saves a new like and returns the post as it is afterwards. */
+async function addLike(id: string, userId: string, username: string): Promise<PopulatedPost> {
   const target = await Post.findById(id).select("author").lean();
   if (!target) throw notFound("Post not found");
-
-  await assertNotBlockedBy(req.userId!, target.author);
-
-  const removed = await Like.findOneAndDelete({ post: id, user: req.userId });
-  if (removed) {
-    await Post.updateOne({ _id: id }, { $inc: { likeCount: -1 } });
-  } else {
-    try {
-      await Like.create({ post: id, user: req.userId });
-      await Post.updateOne({ _id: id }, { $inc: { likeCount: 1 } });
-      await notify({ user: target.author, actor: req.userId!, type: "like", post: id });
-    } catch (err) {
-      // A concurrent request already created the like; treat as success.
-      if ((err as { code?: number }).code !== 11000) throw err;
-    }
+  const { muted } = await assertNotBlockedBy(userId, target.author);
+  try {
+    await Like.create({ post: id, user: userId });
+  } catch (err) {
+    // A concurrent request already created the like and counts it; treat as success.
+    if ((err as { code?: number }).code === 11000) return loadPost(id);
+    throw err;
   }
+  const post = await changeLikeCount(id, 1);
+  // The answer does not depend on it. Outside the request's budget, so that it is still created
+  // when the person leaves right after the click.
+  runInBackground(
+    () =>
+      runOutsideBudget(() =>
+        notify({
+          user: target.author,
+          actor: userId,
+          actorName: username,
+          muted,
+          type: "like",
+          post: id,
+        }),
+      ),
+    "like notification",
+  );
+  return post;
+}
 
-  const post = await loadPost(id);
-  const liked = await likedSet(req.userId!, [post._id]);
+/**
+ * Toggles the current user's like. The unique index makes this safe under concurrent clicks.
+ * Only a new like is refused when the author has blocked the viewer: taking one back never is.
+ */
+export async function toggleLike(req: Request, res: Response) {
+  const id = param(req, "id");
+  const removed = await Like.findOneAndDelete({ post: id, user: req.userId });
+  const post = removed
+    ? await changeLikeCount(id, -1)
+    : await addLike(id, req.userId!, req.account!.username);
+  const liked = new Set(removed ? [] : [post._id.toString()]);
   res.json(await withViewer(req.userId!, post, liked));
 }
 
-/** Saves or un-saves a post for the signed-in person. Saves are private to them. */
+/**
+ * Saves or un-saves a post for the signed-in person. Saves are private to them.
+ * A block stops a new save, never the removal of an old one.
+ */
 export async function toggleBookmark(req: Request, res: Response) {
   const id = param(req, "id");
   const target = await Post.findById(id).select("author").lean();
   if (!target) throw notFound("Post not found");
-  await assertNotBlockedBy(req.userId!, target.author);
 
   const removed = await Bookmark.findOneAndDelete({ post: id, user: req.userId });
   if (!removed) {
+    await assertNotBlockedBy(req.userId!, target.author);
     try {
       await Bookmark.create({ post: id, user: req.userId });
     } catch (err) {
@@ -356,17 +424,44 @@ export async function toggleBookmark(req: Request, res: Response) {
 export async function listSaved(req: Request, res: Response) {
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
-  const hidden = new Set((await hiddenAuthorIds(req.userId!)).map(String));
+  const hidden = await excludedAuthorIds(req.userId!, req);
 
-  const rows = await Bookmark.find({
-    user: req.userId,
-    ...(cursor ? { _id: { $lt: cursor } } : {}),
-  })
-    .sort({ _id: -1 })
-    .limit(limit + 1)
-    .lean();
+  let rows: Array<{ _id: mongoose.Types.ObjectId; post: mongoose.Types.ObjectId }>;
+  if (hidden.length > 0) {
+    rows = (await Bookmark.aggregate([
+      {
+        $match: {
+          user: new mongoose.Types.ObjectId(req.userId!),
+          ...(cursor ? { _id: { $lt: new mongoose.Types.ObjectId(cursor) } } : {}),
+        },
+      },
+      { $sort: { _id: -1 } },
+      {
+        $lookup: {
+          from: Post.collection.name,
+          localField: "post",
+          foreignField: "_id",
+          as: "postDoc",
+        },
+      },
+      { $unwind: "$postDoc" },
+      { $match: { "postDoc.author": { $nin: hidden } } },
+      { $limit: limit + 1 },
+      { $project: { _id: 1, post: 1 } },
+    ])) as Array<{ _id: mongoose.Types.ObjectId; post: mongoose.Types.ObjectId }>;
+  } else {
+    rows = (await Bookmark.find({
+      user: req.userId,
+      ...(cursor ? { _id: { $lt: cursor } } : {}),
+    })
+      .sort({ _id: -1 })
+      .limit(limit + 1)
+      .lean()) as Array<{ _id: mongoose.Types.ObjectId; post: mongoose.Types.ObjectId }>;
+  }
+
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
+  const hiddenSet = new Set(hidden.map(String));
 
   const found = (await Post.find({ _id: { $in: page.map((b) => b.post) } })
     .select(WITHOUT_PREMIUM)
@@ -376,7 +471,7 @@ export async function listSaved(req: Request, res: Response) {
   const byId = new Map(found.map((p) => [p._id.toString(), p]));
   const posts = page
     .map((b) => byId.get(b.post.toString()))
-    .filter((p): p is PopulatedPost => !!p && !hidden.has(String(p.author._id)));
+    .filter((p): p is PopulatedPost => !!p && !hiddenSet.has(String(p.author._id)));
 
   const body: Page<PostDTO> = {
     items: await presentPosts(req.userId!, posts),
@@ -393,7 +488,7 @@ export async function listComments(req: Request, res: Response) {
   const id = param(req, "id");
   const { cursor, limit } = (res.locals as { query: { cursor?: string; limit: number } }).query;
   if (cursor && !mongoose.isValidObjectId(cursor)) throw badRequest("Invalid cursor");
-  const hidden = await hiddenAuthorIds(req.userId!);
+  const hidden = await excludedAuthorIds(req.userId!, req);
 
   const rows = (await Comment.find({
     post: id,
@@ -418,11 +513,18 @@ export async function addComment(req: Request, res: Response) {
   const id = param(req, "id");
   const target = await Post.findById(id).select("author").lean();
   if (!target) throw notFound("Post not found");
-  await assertNotBlockedBy(req.userId!, target.author);
+  const { muted } = await assertNotBlockedBy(req.userId!, target.author);
 
   const created = await Comment.create({ post: id, author: req.userId, content: req.body.content });
   await Post.updateOne({ _id: id }, { $inc: { commentCount: 1 } });
-  await notify({ user: target.author, actor: req.userId!, type: "comment", post: id });
+  await notify({
+    user: target.author,
+    actor: req.userId!,
+    actorName: req.account!.username,
+    muted,
+    type: "comment",
+    post: id,
+  });
 
   const comment = (await Comment.findById(created._id)
     .populate("author", AUTHOR_FIELDS)
@@ -430,23 +532,39 @@ export async function addComment(req: Request, res: Response) {
   res.status(201).json(toCommentDTO(comment));
 }
 
+/** How long a "this viewer already counted today" note is kept: a UTC day plus some slack. */
+const VIEW_NOTE_SECONDS = 26 * 60 * 60;
+
 /**
  * Counts a view of a post: once per viewer per day, never the author's own. Called by the web
  * app when a post page is opened; powers the Insights dashboard.
+ *
+ * Opening the same post again the same day is the common case, so a short note in the shared
+ * cache (see services/cache.ts) answers it without touching the database. The database stays the
+ * source of truth: its unique index still decides what counts, so a lost or missing note can only
+ * cost one extra check, never a wrong count.
  */
 export async function trackView(req: Request, res: Response) {
   const id = param(req, "id");
+  if (!mongoose.isValidObjectId(id)) throw notFound("Post not found");
+  const day = new Date().toISOString().slice(0, 10);
+  const note = `view:${id}:${req.userId}:${day}`;
+  if ((await cache.get(note)) !== null) {
+    res.status(204).end();
+    return;
+  }
   const post = await Post.findById(id).select("author").lean();
   if (!post) throw notFound("Post not found");
   if (post.author.toString() !== req.userId) {
-    const day = new Date().toISOString().slice(0, 10);
     const result = await PostView.updateOne(
       { post: id, viewer: req.userId, day },
       { $setOnInsert: { author: post.author, createdAt: new Date() } },
-      { upsert: true },
+      // A lost view record only means one view is counted again: lighter write (docs/DATABASE.md).
+      { upsert: true, ...lightWrite() },
     );
     if (result.upsertedCount > 0) await Post.updateOne({ _id: id }, { $inc: { viewCount: 1 } });
   }
+  await cache.set(note, 1, VIEW_NOTE_SECONDS);
   res.status(204).end();
 }
 
@@ -464,8 +582,10 @@ export async function deleteComment(req: Request, res: Response) {
     post?.author.toString() === req.userId ||
     req.userRole === "admin";
   if (!allowed) throw forbidden("You can only delete your own comments");
-  await Comment.deleteOne({ _id: comment._id });
-  if (post) {
+  // Two deletes of one comment (its author and the post's author at once, or a repeated request)
+  // both pass the checks above; only the one that actually removed it lowers the count.
+  const { deletedCount } = await Comment.deleteOne({ _id: comment._id });
+  if (deletedCount === 1 && post) {
     // The count never goes below zero, even if it drifted.
     await Post.updateOne(
       { _id: post._id, commentCount: { $gt: 0 } },
@@ -473,4 +593,40 @@ export async function deleteComment(req: Request, res: Response) {
     );
   }
   res.status(204).end();
+}
+
+//Allows user to Edit their own comment
+export async function updateComment(req: Request, res: Response) {
+  const id = param(req, "id");
+  const { content } = req.body as { content: string };
+
+  // Find the comment
+  const comment = await Comment.findById(id).select("author content").lean();
+
+  if (!comment) throw notFound("Comment not found");
+
+  // Only the original comment author can edit it
+  if (comment.author.toString() !== req.userId) {
+    throw forbidden("You can only edit your own comments");
+  }
+
+  // Update only if the content has actually changed
+  if (content !== comment.content) {
+    await Comment.updateOne(
+      { _id: id },
+      {
+        $set: {
+          content,
+          editedAt: new Date(),
+        },
+      },
+    );
+  }
+
+  // Fetch the updated comment with author details
+  const updatedComment = (await Comment.findById(id)
+    .populate("author", AUTHOR_FIELDS)
+    .lean()) as unknown as PopulatedComment;
+
+  res.json(toCommentDTO(updatedComment));
 }

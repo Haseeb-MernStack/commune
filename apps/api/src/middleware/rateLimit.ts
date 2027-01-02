@@ -40,6 +40,16 @@ export function requestIdentity(req: Pick<Request, "headers" | "ip">): {
   return { key: `ip:${req.ip ?? "unknown"}`, signedIn: false };
 }
 
+/**
+ * Key for limiters that sit behind `requireAuth`. Those routes always have a signed-in account,
+ * so they count against it rather than the address: otherwise everyone on one campus, office or
+ * mobile network shares a single allowance for messages, reports, uploads and the rest. Falls
+ * back to `requestIdentity` if a limiter is ever mounted before `requireAuth`.
+ */
+export function accountKey(req: Pick<Request, "headers" | "ip" | "userId">): string {
+  return req.userId ? `user:${req.userId}` : requestIdentity(req).key;
+}
+
 export const globalLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: (req) => (requestIdentity(req).signedIn ? SIGNED_IN_LIMIT : ANONYMOUS_LIMIT),
@@ -53,6 +63,7 @@ export const globalLimiter = rateLimit({
 export const uploadLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 30,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -62,6 +73,7 @@ export const uploadLimiter = rateLimit({
 export const reportLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -97,6 +109,7 @@ export const emailLimiter = rateLimit({
 export const checkoutLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 20,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -106,6 +119,7 @@ export const checkoutLimiter = rateLimit({
 export const searchLimiter = rateLimit({
   windowMs: 60 * 1000,
   limit: 40,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -116,6 +130,7 @@ export const searchLimiter = rateLimit({
 export const viewLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 200,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -135,6 +150,7 @@ export const publicLimiter = rateLimit({
 export const communityLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 10,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -145,6 +161,7 @@ export const communityLimiter = rateLimit({
 export const messageLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   limit: 60,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -155,6 +172,7 @@ export const messageLimiter = rateLimit({
 export const newChatLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 20,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -165,6 +183,7 @@ export const newChatLimiter = rateLimit({
 export const pushLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   limit: 30,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -175,6 +194,7 @@ export const pushLimiter = rateLimit({
 export const testPushLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   limit: 3,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -185,6 +205,7 @@ export const testPushLimiter = rateLimit({
 export const readLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
   limit: 300,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -214,6 +235,7 @@ export const contactLimiter = rateLimit({
 export const dataLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   limit: 5,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,
@@ -224,6 +246,7 @@ export const dataLimiter = rateLimit({
 export const blockLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 60,
+  keyGenerator: accountKey,
   standardHeaders: "draft-7",
   legacyHeaders: false,
   skip,

@@ -1,3 +1,5 @@
+import type { InsertManyOptions } from "mongoose";
+import { lightWrite } from "../config/lightWrite.js";
 import { QuotaLog } from "../models/QuotaLog.js";
 import { AppError } from "../utils/errors.js";
 
@@ -48,8 +50,10 @@ const waitText = (ms: number) => (ms >= DAY ? "a day" : ms >= HOUR ? "an hour" :
  */
 export async function consumeQuota(rules: QuotaRule[], message?: string): Promise<void> {
   if (rules.length === 0) return;
+  // A lost row means a use is not counted, never a wrong refusal: lighter write (docs/DATABASE.md).
   const rows = await QuotaLog.insertMany(
     rules.map((r) => ({ bucket: r.bucket, subject: r.subject.toLowerCase().slice(0, 200) })),
+    lightWrite<InsertManyOptions>(),
   );
   const now = Date.now();
   let exceeded: Window | null = null;

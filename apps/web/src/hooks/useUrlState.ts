@@ -13,6 +13,9 @@ import { useSearchParams } from "react-router-dom";
  * | Admin       | `view`    | reports, errors                                     |
  * | Admin       | `status`  | open, resolved, dismissed                           |
  * | Search      | `type`    | people, posts (next to the free-text `q`)           |
+ * | Search      | `since`   | any, day, week, month, year (posts only)            |
+ * | Search      | `media`   | any, image (posts only)                             |
+ * | Search      | `from`    | anyone, following (posts only)                      |
  */
 
 /** Marks a navigation that only changes the view in place, so `ScrollRestorer` does not move. */

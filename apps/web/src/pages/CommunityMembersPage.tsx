@@ -3,6 +3,7 @@ import { useAuth } from "../store/auth";
 import { useCommunity, useCommunityMembers } from "../hooks/useCommunities";
 import { useLoadMoreOnVisible } from "../hooks/useInfiniteScroll";
 import { RowsSkeleton } from "../components/Skeleton";
+import LoadMoreError from "../components/LoadMoreError";
 import Icon from "../components/Icon";
 import { PersonRow } from "./FollowListPage";
 
@@ -11,15 +12,24 @@ export default function CommunityMembersPage() {
   const navigate = useNavigate();
   const { user: me } = useAuth();
   const { data: community } = useCommunity(slug);
-  const { data, isLoading, isError, error, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useCommunityMembers(slug);
+  const {
+    data,
+    isLoading,
+    isError,
+    error,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+  } = useCommunityMembers(slug);
   const items = data?.pages.flatMap((p) => p.items) ?? [];
   const sentinelRef = useLoadMoreOnVisible(
     () => void fetchNextPage(),
-    hasNextPage && !isFetchingNextPage && !isError,
+    hasNextPage && !isFetchingNextPage && (!isError || isFetchNextPageError),
+    isFetchNextPageError,
   );
 
-  if (isError) {
+  if (isError && !isFetchNextPageError) {
     throw error;
   }
 
@@ -56,7 +66,10 @@ export default function CommunityMembersPage() {
             ))}
           </ul>
           <div ref={sentinelRef} />
-          {hasNextPage && (
+          {isFetchNextPageError && !isFetchingNextPage && (
+            <LoadMoreError what="members" onRetry={() => void fetchNextPage()} />
+          )}
+          {hasNextPage && (isFetchingNextPage || !isFetchNextPageError) && (
             <button
               className="btn btn-outline load-more"
               onClick={() => void fetchNextPage()}

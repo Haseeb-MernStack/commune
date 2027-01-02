@@ -48,7 +48,7 @@ describe("DELETE /api/comments/:id", () => {
   it("lets the comment's author delete it and lowers the count", async () => {
     mockUser({ role: "user", banned: false });
     mockStoredComment(ME);
-    const remove = vi.spyOn(Comment, "deleteOne").mockResolvedValue({} as never);
+    const remove = vi.spyOn(Comment, "deleteOne").mockResolvedValue({ deletedCount: 1 } as never);
     const decrement = vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
     const res = await call(app, "delete", `/api/comments/${COMMENT_ID}`, token);
     expect(res.status).toBe(204);
@@ -69,7 +69,7 @@ describe("DELETE /api/comments/:id", () => {
   it("lets the post's author delete someone else's comment", async () => {
     mockUser({ role: "user", banned: false });
     mockStoredComment(OTHER, ME);
-    vi.spyOn(Comment, "deleteOne").mockResolvedValue({} as never);
+    vi.spyOn(Comment, "deleteOne").mockResolvedValue({ deletedCount: 1 } as never);
     vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
     const res = await call(app, "delete", `/api/comments/${COMMENT_ID}`, token);
     expect(res.status).toBe(204);
@@ -78,7 +78,7 @@ describe("DELETE /api/comments/:id", () => {
   it("lets an admin delete someone else's comment", async () => {
     mockUser({ role: "admin", banned: false });
     mockStoredComment(OTHER);
-    vi.spyOn(Comment, "deleteOne").mockResolvedValue({} as never);
+    vi.spyOn(Comment, "deleteOne").mockResolvedValue({ deletedCount: 1 } as never);
     vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
     const res = await call(app, "delete", `/api/comments/${COMMENT_ID}`, token);
     expect(res.status).toBe(204);
@@ -87,11 +87,44 @@ describe("DELETE /api/comments/:id", () => {
   it("does not let someone else delete the comment", async () => {
     mockUser({ role: "user", banned: false });
     mockStoredComment(OTHER);
-    const remove = vi.spyOn(Comment, "deleteOne").mockResolvedValue({} as never);
+    const remove = vi.spyOn(Comment, "deleteOne").mockResolvedValue({ deletedCount: 1 } as never);
     const decrement = vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
     const res = await call(app, "delete", `/api/comments/${COMMENT_ID}`, token);
     expect(res.status).toBe(403);
     expect(remove).not.toHaveBeenCalled();
+    expect(decrement).not.toHaveBeenCalled();
+  });
+
+  it("lowers the count once when the same comment is deleted twice at the same time", async () => {
+    mockUser({ role: "user", banned: false });
+    // Both requests find the comment and pass the checks; only one delete removes it.
+    mockStoredComment(ME, ME);
+    let stored = 1;
+    vi.spyOn(Comment, "deleteOne").mockImplementation((async () => {
+      const deletedCount = stored;
+      stored = 0;
+      return { acknowledged: true, deletedCount };
+    }) as never);
+    const decrement = vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
+    const [first, second] = await Promise.all([
+      call(app, "delete", `/api/comments/${COMMENT_ID}`, token),
+      call(app, "delete", `/api/comments/${COMMENT_ID}`, token),
+    ]);
+    expect(first.status).toBe(204);
+    expect(second.status).toBe(204);
+    expect(decrement).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not lower the count when the comment was already gone", async () => {
+    mockUser({ role: "user", banned: false });
+    mockStoredComment(ME);
+    vi.spyOn(Comment, "deleteOne").mockResolvedValue({
+      acknowledged: true,
+      deletedCount: 0,
+    } as never);
+    const decrement = vi.spyOn(Post, "updateOne").mockResolvedValue({} as never);
+    const res = await call(app, "delete", `/api/comments/${COMMENT_ID}`, token);
+    expect(res.status).toBe(204);
     expect(decrement).not.toHaveBeenCalled();
   });
 

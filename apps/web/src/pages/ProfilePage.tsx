@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Suspense, lazy, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import Avatar from "../components/Avatar";
@@ -9,18 +9,20 @@ import Icon from "../components/Icon";
 import PlusBadge from "../components/PlusBadge";
 import PostList from "../components/PostList";
 import PostMenu from "../components/PostMenu";
-import ProfileQrSheet from "../components/ProfileQrSheet";
 import { ProfileSkeleton } from "../components/Skeleton";
 import { useBanUser, useUnbanUser } from "../hooks/useModeration";
 import { useAvatarAllowance, useProfilePhoto } from "../hooks/useProfilePhoto";
 import { useProfile, useToggleFollow, useUpdateProfile, useUserPosts } from "../hooks/useSocial";
 import { useRemoveBlock, useSetBlock } from "../hooks/useBlocks";
-import { formatCount } from "../lib/format";
+import { formatCount, formatDate } from "../lib/format";
 import { hueFor } from "../lib/hue";
 import { copyLink, shareContent } from "../lib/share";
 import { useAuth } from "../store/auth";
 import { BIO_MAX_LENGTH } from "@commune/shared";
 import { confirm } from "../lib/confirm";
+
+const JOINED: Intl.DateTimeFormatOptions = { month: "long", year: "numeric" };
+const ProfileQrSheet = lazy(() => import("../components/ProfileQrSheet"));
 
 export default function ProfilePage() {
   const { username = "" } = useParams();
@@ -118,7 +120,7 @@ export default function ProfilePage() {
     />
   );
 
-  const joined = new Date(p.createdAt).toLocaleDateString("en", { month: "long", year: "numeric" });
+  const joined = formatDate(p.createdAt, JOINED, "en");
 
   return (
     <>
@@ -210,6 +212,7 @@ export default function ProfilePage() {
             <p className="profile-joined">Joined {joined}</p>
           </div>
 
+          {editing && p.bio && <p className="profile-bio print-only">{p.bio}</p>}
           {editing ? (
             <form onSubmit={save} className="profile-edit">
               <textarea
@@ -339,7 +342,11 @@ export default function ProfilePage() {
           />
         }
       />
-      <ProfileQrSheet username={p.username} open={qrOpen} onClose={() => setQrOpen(false)} />
+      {qrOpen && (
+        <Suspense fallback={null}>
+          <ProfileQrSheet username={p.username} open={qrOpen} onClose={() => setQrOpen(false)} />
+        </Suspense>
+      )}
     </>
   );
 }

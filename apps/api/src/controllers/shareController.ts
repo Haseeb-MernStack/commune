@@ -3,6 +3,7 @@ import type { Request, Response } from "express";
 import { env } from "../config/env.js";
 import { Post } from "../models/Post.js";
 import { User } from "../models/User.js";
+import { singleFlight } from "../services/cache.js";
 import { escapeRegex } from "../utils/regex.js";
 
 /**
@@ -104,16 +105,18 @@ export async function postPreview(req: Request, res: Response) {
   const id = String(req.params.id);
   if (!mongoose.isValidObjectId(id)) return send(res, 404, renderPreview(generic));
 
-  const post = await Post.findById(id)
-    .select("content imageUrl imageAlt priceCents author")
-    .populate("author", "username banned")
-    .lean<{
-      content: string;
-      imageUrl: string | null;
-      imageAlt?: string | null;
-      priceCents: number | null;
-      author: { username: string; banned?: boolean } | null;
-    }>();
+  const post = await singleFlight(`share:post:${id}`, () =>
+    Post.findById(id)
+      .select("content imageUrl imageAlt priceCents author")
+      .populate("author", "username banned")
+      .lean<{
+        content: string;
+        imageUrl: string | null;
+        imageAlt?: string | null;
+        priceCents: number | null;
+        author: { username: string; banned?: boolean } | null;
+      }>(),
+  );
   if (!post?.author || post.author.banned) return send(res, 404, renderPreview(generic));
 
   const path = `/posts/${id}`;
@@ -149,10 +152,13 @@ export async function userPreview(req: Request, res: Response) {
   const username = String(req.params.username);
   if (username.length > 24) return send(res, 404, renderPreview(generic));
 
-  const user = await User.findOne({ username: new RegExp(`^${escapeRegex(username)}$`, "i") })
-    .collation({ locale: "en", strength: 2 })
-    .select("username bio avatarUrl banned")
-    .lean<{ username: string; bio?: string; avatarUrl?: string | null; banned?: boolean }>();
+  const normalized = username.toLowerCase();
+  const user = await singleFlight(`share:user:${normalized}`, () =>
+    User.findOne({ username: new RegExp(`^${escapeRegex(username)}$`, "i") })
+      .collation({ locale: "en", strength: 2 })
+      .select("username bio avatarUrl banned")
+      .lean<{ username: string; bio?: string; avatarUrl?: string | null; banned?: boolean }>(),
+  );
   if (!user || user.banned) return send(res, 404, renderPreview(generic));
 
   // Always the lowercase name, so the shared address is the same one everywhere.

@@ -11,7 +11,7 @@ import { badRequest, conflict, forbidden, notFound } from "../utils/errors.js";
 import { escapeRegex } from "../utils/regex.js";
 import { toCommunityDTO } from "../utils/serializers.js";
 import { sendPostPage } from "./postController.js";
-import { blockedByMeIds, hiddenAuthorIds } from "../services/blockService.js";
+import { blockedByMeIds, excludedAuthorIds } from "../services/blockService.js";
 
 const MAX_COMMUNITIES_FREE = 5;
 const MAX_COMMUNITIES_PLUS = 20;
@@ -122,9 +122,7 @@ export async function leave(req: Request, res: Response) {
 
 export async function posts(req: Request, res: Response) {
   const community = await findBySlug(req.params.slug);
-  await sendPostPage(req, res, { community: community._id });
-
-  const hidden = await hiddenAuthorIds(req.userId!);
+  const hidden = await excludedAuthorIds(req.userId!, req);
   await sendPostPage(req, res, {
     community: community._id,
     ...(hidden.length > 0 ? { author: { $nin: hidden } } : {}),
@@ -154,7 +152,7 @@ export async function members(req: Request, res: Response) {
   const firstPage = cursor === undefined;
 
   const ownerId = community.creator.toString();
-  const blockedIds = new Set((await blockedByMeIds(viewerId)).map((id) => id.toString()));
+  const blockedIds = new Set((await blockedByMeIds(viewerId, req)).map((id) => id.toString()));
 
   // The owner is pinned to the first page, so their membership is read apart and the
   // page holds one fewer ordinary member. A missing, banned or blocked owner is skipped.

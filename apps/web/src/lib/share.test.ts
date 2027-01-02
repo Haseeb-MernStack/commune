@@ -107,15 +107,29 @@ describe("share helpers", () => {
     });
   });
 
-  it("shows an error toast when clipboard is unavailable or writeText fails", async () => {
+  it("shows the exact link in the error toast when the clipboard is unavailable", async () => {
     vi.stubGlobal("navigator", {});
 
-    const copied = await copyLink({ to: "/u/bob" });
+    const copied = await copyLink({ to: "/posts/abc" });
 
     expect(copied).toBe(false);
     expect(showToastSpy).toHaveBeenCalledWith({
       title: "Could not copy the link",
-      body: "Copy this page's address from the address bar instead.",
+      body: `Copy this link instead: ${window.location.origin}/posts/abc`,
+      to: "/posts/abc",
+    });
+  });
+
+  it("shows the exact link in the error toast when writeText rejects", async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error("Permission denied"));
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+
+    const copied = await copyLink({ to: "/u/bob", url: "https://commune.example/u/bob?ref=qr" });
+
+    expect(copied).toBe(false);
+    expect(showToastSpy).toHaveBeenCalledWith({
+      title: "Could not copy the link",
+      body: "Copy this link instead: https://commune.example/u/bob?ref=qr",
       to: "/u/bob",
     });
   });

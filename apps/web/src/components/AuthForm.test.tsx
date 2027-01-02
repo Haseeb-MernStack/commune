@@ -117,6 +117,19 @@ describe("AuthForm in log-in mode", () => {
     expect(h.navigate).toHaveBeenCalledWith("/", { replace: true });
   });
 
+  it("returns to the page the visitor was asked to sign in for (#694)", async () => {
+    h.login.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderForm("login", {
+      pathname: "/login",
+      state: { from: { pathname: "/posts/abc", search: "?ref=share" } },
+    });
+    await user.type(ui.email(), "sam@example.com");
+    await user.type(ui.password(), "correct-horse");
+    await user.click(ui.submit("Log in"));
+    expect(h.navigate).toHaveBeenCalledWith("/posts/abc?ref=share", { replace: true });
+  });
+
   it("shows a busy state while the request is running", async () => {
     const pending = deferred();
     h.login.mockReturnValue(pending.promise);

@@ -3,7 +3,9 @@ import { Fragment, memo } from "react";
 import { Link } from "react-router-dom";
 import Avatar from "../components/Avatar";
 import Icon from "../components/Icon";
+import LoadMoreError from "../components/LoadMoreError";
 import PlusBadge from "../components/PlusBadge";
+import SuggestedPeople from "../components/SuggestedPeople";
 import AdSlot, { FEED_AD_SLOT } from "../components/AdSlot";
 import RelativeTime from "../components/RelativeTime";
 import { PostListSkeleton } from "../components/Skeleton";
@@ -43,10 +45,11 @@ const ExploreView = memo(function ExploreView({
   const trending = useTrendingPosts(tab === "trending");
   const query = tab === "trending" ? trending : latest;
   const posts = query.data?.pages.flatMap((p) => p.items) ?? [];
-  const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = query;
+  const { hasNextPage, isFetchingNextPage, isError, isFetchNextPageError, fetchNextPage } = query;
   const sentinel = useLoadMoreOnVisible(
     () => void fetchNextPage(),
-    hasNextPage && !isFetchingNextPage && !isError,
+    hasNextPage && !isFetchingNextPage && (!isError || isFetchNextPageError),
+    isFetchNextPageError,
   );
 
   return (
@@ -70,6 +73,8 @@ const ExploreView = memo(function ExploreView({
           </div>
         )}
       </section>
+      {/* The right column already shows this on wide screens. */}
+      {user && <SuggestedPeople className="suggest-inline" />}
       <div className="tabs" role="tablist" aria-label="Explore posts">
         <button
           type="button"
@@ -91,7 +96,9 @@ const ExploreView = memo(function ExploreView({
         </button>
       </div>
       {query.isLoading && <PostListSkeleton />}
-      {query.isError && <p className="error center">{query.error.message}</p>}
+      {query.isError && !isFetchNextPageError && (
+        <p className="error center">{query.error.message}</p>
+      )}
       {query.isSuccess && posts.length === 0 && (
         <p className="muted center">
           {tab === "trending"
@@ -142,7 +149,10 @@ const ExploreView = memo(function ExploreView({
       ))}
       {isFetchingNextPage && <PostListSkeleton count={1} />}
       {query.hasNextPage && <div ref={sentinel} aria-hidden="true" />}
-      {query.hasNextPage && !isFetchingNextPage && (
+      {isFetchNextPageError && !isFetchingNextPage && (
+        <LoadMoreError what="posts" onRetry={() => void fetchNextPage()} />
+      )}
+      {query.hasNextPage && !isFetchingNextPage && !isFetchNextPageError && (
         <button className="btn btn-ghost block" onClick={() => void query.fetchNextPage()}>
           Load more
         </button>

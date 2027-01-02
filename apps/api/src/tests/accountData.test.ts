@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+import { hashPassword } from "../utils/password.js";
 import mongoose from "mongoose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deleteAccountSchema } from "@commune/shared";
@@ -18,6 +18,8 @@ import { Purchase } from "../models/Purchase.js";
 import { PushSubscription } from "../models/PushSubscription.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { AuthToken } from "../models/AuthToken.js";
+import { ApiToken } from "../models/ApiToken.js";
+import { SecurityEvent } from "../models/SecurityEvent.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
 import { removePosts } from "../services/moderationService.js";
@@ -41,6 +43,8 @@ function chain(result: unknown) {
   return q as never;
 }
 
+const ACCOUNT_HASH = await hashPassword("correct-horse");
+
 function mockAccount(extra: Record<string, unknown> = {}) {
   const account = {
     _id: oid(USER_ID),
@@ -48,7 +52,7 @@ function mockAccount(extra: Record<string, unknown> = {}) {
     email: "alice@example.com",
     role: "user",
     banned: false,
-    passwordHash: bcrypt.hashSync("correct-horse", 4),
+    passwordHash: ACCOUNT_HASH,
     ...extra,
   };
   vi.spyOn(User, "findById").mockImplementation((() => chain(account)) as never);
@@ -66,6 +70,7 @@ function mockEverythingElse() {
   vi.spyOn(Membership, "find").mockReturnValue(chain([]));
   vi.spyOn(Membership, "deleteMany").mockResolvedValue({} as never);
   vi.spyOn(Community, "updateMany").mockResolvedValue({} as never);
+  vi.spyOn(Follow, "find").mockReturnValue(chain([]));
   vi.spyOn(Follow, "deleteMany").mockResolvedValue({} as never);
   vi.spyOn(Notification, "deleteMany").mockResolvedValue({} as never);
   vi.spyOn(PostView, "deleteMany").mockResolvedValue({} as never);
@@ -75,6 +80,8 @@ function mockEverythingElse() {
   vi.spyOn(PushSubscription, "deleteMany").mockResolvedValue({} as never);
   vi.spyOn(RefreshToken, "deleteMany").mockResolvedValue({} as never);
   vi.spyOn(AuthToken, "deleteMany").mockResolvedValue({} as never);
+  vi.spyOn(SecurityEvent, "deleteMany").mockResolvedValue({} as never);
+  vi.spyOn(ApiToken, "deleteMany").mockResolvedValue({} as never);
   return vi.spyOn(User, "updateOne").mockResolvedValue({} as never);
 }
 
@@ -111,6 +118,17 @@ describe("GET /api/users/me/export", () => {
     vi.spyOn(Conversation, "find").mockReturnValue(chain([]));
     vi.spyOn(Message, "find").mockReturnValue(chain([]));
     vi.spyOn(User, "find").mockReturnValue(chain([]));
+    vi.spyOn(SecurityEvent, "find").mockReturnValue(
+      chain([
+        {
+          _id: oid("507f1f77bcf86cd799439031"),
+          type: "sign_in",
+          ip: "203.0.113.0/24",
+          device: "Firefox on Windows",
+          createdAt: new Date("2026-12-01T00:00:00Z"),
+        },
+      ]),
+    );
   });
 
   it("returns the person's own data as a download and never a password hash", async () => {
@@ -120,6 +138,14 @@ describe("GET /api/users/me/export", () => {
     expect(res.headers["cache-control"]).toBe("no-store");
     expect(res.body.account.username).toBe("Alice");
     expect(res.body.posts[0].premiumContent).toBe("secret");
+    expect(res.body.securityActivity).toEqual([
+      {
+        type: "sign_in",
+        network: "203.0.113.0/24",
+        device: "Firefox on Windows",
+        at: "2026-12-01T00:00:00.000Z",
+      },
+    ]);
     expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|\$2[aby]\$/);
   });
 });
@@ -194,6 +220,9 @@ describe("DELETE /api/users/me", () => {
     });
 
     expect(res.status).toBe(204);
+    // The security activity goes with the account.
+    expect(SecurityEvent.deleteMany).toHaveBeenCalledWith({ user: expect.anything() });
+    expect(ApiToken.deleteMany).toHaveBeenCalledWith({ user: expect.anything() });
     // One query for the bought posts, whatever the number of posts (#416).
     expect(distinct).toHaveBeenCalledTimes(1);
     expect(removed).toHaveBeenCalledTimes(1);

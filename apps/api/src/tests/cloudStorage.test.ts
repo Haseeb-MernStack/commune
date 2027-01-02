@@ -55,6 +55,8 @@ describe("GET /uploads/:file in cloud mode", () => {
       `https://res.cloudinary.com/democloud/image/upload/f_auto,q_auto/commune/${ID}`,
     );
     expect(res.headers["cache-control"]).toMatch(/immutable/);
+    // `s-maxage` is what lets the CDN answer without running the function.
+    expect(res.headers["cache-control"]).toMatch(/s-maxage=2592000/);
   });
 
   it("returns 404 for names that are not our upload references", async () => {

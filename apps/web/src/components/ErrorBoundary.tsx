@@ -1,13 +1,22 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
 import { reportError } from "../lib/report";
 
-const RELOAD_KEY = "commune_chunk_reload";
+export const RELOAD_KEY = "commune_chunk_reload";
+// Wait a few minutes before allowing another automatic reload so a persistent failure stops
+// after one try, while a tab left open across multiple deployments can still recover.
+export const RELOAD_COOLDOWN_MS = 5 * 60 * 1000;
 
 /** A page file that no longer exists: the site was updated while this tab was open. */
 function isStaleChunk(error: Error): boolean {
   return /Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
     error.message,
   );
+}
+
+function shouldAutoReload(now: number): boolean {
+  const raw = sessionStorage.getItem(RELOAD_KEY);
+  const last = raw ? Number(raw) : NaN;
+  return !Number.isFinite(last) || now - last >= RELOAD_COOLDOWN_MS;
 }
 
 interface State {
@@ -29,8 +38,9 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, St
   componentDidCatch(error: Error, _info: ErrorInfo) {
     if (isStaleChunk(error)) {
       try {
-        if (sessionStorage.getItem(RELOAD_KEY) !== "1") {
-          sessionStorage.setItem(RELOAD_KEY, "1");
+        const now = Date.now();
+        if (shouldAutoReload(now)) {
+          sessionStorage.setItem(RELOAD_KEY, String(now));
           window.location.reload();
           return;
         }

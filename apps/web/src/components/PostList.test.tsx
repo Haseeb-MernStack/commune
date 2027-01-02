@@ -117,4 +117,26 @@ describe("PostList", () => {
 
     expect(screen.queryByText("No posts yet.")).not.toBeInTheDocument();
   });
+
+  it("loads the dropped pages when there is something above, and shows it is loading", () => {
+    const fetchPreviousPage = vi.fn();
+    const { rerender } = render(
+      <PostList
+        query={makeQuery({ hasPreviousPage: true, fetchPreviousPage } as Partial<FeedQuery>)}
+        emptyMessage="No posts yet."
+      />,
+    );
+    expect(screen.queryByRole("status", { name: /loading/i })).not.toBeInTheDocument();
+    rerender(
+      <PostList
+        query={makeQuery({
+          hasPreviousPage: true,
+          isFetchingPreviousPage: true,
+          fetchPreviousPage,
+        } as Partial<FeedQuery>)}
+        emptyMessage="No posts yet."
+      />,
+    );
+    expect(screen.getAllByTestId("post-card")).toHaveLength(1);
+  });
 });

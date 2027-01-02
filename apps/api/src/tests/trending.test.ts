@@ -3,6 +3,7 @@ import request from "supertest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { Post } from "../models/Post.js";
+import { User } from "../models/User.js";
 import { TRENDING_WINDOW_MS, sortTrending, trendingScore } from "../utils/trending.js";
 
 const app = createApp();
@@ -49,46 +50,37 @@ describe("sortTrending", () => {
 
 function queryChain(result: unknown) {
   const chain: Record<string, unknown> = {};
-  for (const step of ["sort", "limit", "populate"]) chain[step] = vi.fn(() => chain);
+  for (const step of ["select", "sort", "limit", "populate"]) chain[step] = vi.fn(() => chain);
   chain.lean = () => Promise.resolve(result);
   return chain;
 }
 
 describe("GET /api/public/posts/trending", () => {
   const author = { _id: new mongoose.Types.ObjectId(), username: "sam", avatarUrl: null };
-  const row = (
-    content: string,
-    likeCount: number,
-    commentCount: number,
-    ageHours: number,
-    banned = false,
-  ) => ({
+  const bannedId = new mongoose.Types.ObjectId();
+  const row = (content: string, likeCount: number, commentCount: number, ageHours: number) => ({
     _id: new mongoose.Types.ObjectId(),
     content,
     imageUrl: null,
-    author: { ...author, banned },
+    author,
     likeCount,
     commentCount,
     createdAt: hoursAgo(ageHours),
   });
 
-  it("orders the last day's free posts by score and hides suspended authors", async () => {
+  it("orders the last day's free posts by score and excludes suspended authors in the query", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(now);
+    vi.spyOn(User, "find").mockReturnValue(queryChain([{ _id: bannedId }]) as never);
     const find = vi
       .spyOn(Post, "find")
-      .mockReturnValue(
-        queryChain([
-          row("Old hit", 10, 0, 9),
-          row("Fresh", 0, 1, 0),
-          row("Banned hit", 20, 0, 1, true),
-        ]) as never,
-      );
+      .mockReturnValue(queryChain([row("Old hit", 10, 0, 9), row("Fresh", 0, 1, 0)]) as never);
     const res = await request(app).get("/api/public/posts/trending");
     expect(res.status).toBe(200);
     expect(find).toHaveBeenCalledWith({
       priceCents: null,
       createdAt: { $gte: new Date(now.getTime() - TRENDING_WINDOW_MS) },
+      author: { $nin: [bannedId] },
     });
     expect(res.body.items.map((p: { content: string }) => p.content)).toEqual(["Fresh", "Old hit"]);
     expect(res.body.nextCursor).toBeNull();
@@ -100,5 +92,51 @@ describe("GET /api/public/posts/trending", () => {
     const res = await request(app).get("/api/public/posts/trending");
     expect(res.status).toBe(200);
     expect(res.body.items).toEqual([]);
+  });
+
+  it("caches the ranked trending list across repeat requests and different limits within the TTL", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+    const find = vi
+      .spyOn(Post, "find")
+      .mockReturnValue(queryChain([row("Old hit", 10, 0, 9), row("Fresh", 0, 1, 0)]) as never);
+
+    const first = await request(app).get("/api/public/posts/trending?limit=10");
+    const second = await request(app).get("/api/public/posts/trending?limit=1");
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(first.body.items.map((p: { content: string }) => p.content)).toEqual([
+      "Fresh",
+      "Old hit",
+    ]);
+    expect(second.body.items).toEqual([first.body.items[0]]);
+    expect(second.headers["cache-control"]).toMatch(/max-age=60/);
+
+    // Once the TTL expires, the next request refreshes from the database.
+    vi.setSystemTime(new Date(now.getTime() + 61_000));
+    const afterExpiry = await request(app).get("/api/public/posts/trending?limit=10");
+    expect(afterExpiry.status).toBe(200);
+    expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not cache a failed database query", async () => {
+    const failingChain: Record<string, unknown> = {};
+    for (const step of ["sort", "limit", "populate"]) failingChain[step] = () => failingChain;
+    failingChain.lean = () => Promise.reject(new Error("db down"));
+
+    const find = vi
+      .spyOn(Post, "find")
+      .mockReturnValueOnce(failingChain as never)
+      .mockReturnValueOnce(queryChain([row("Recovered", 5, 0, 1)]) as never);
+
+    const failed = await request(app).get("/api/public/posts/trending");
+    expect(failed.status).toBe(500);
+
+    const recovered = await request(app).get("/api/public/posts/trending");
+    expect(recovered.status).toBe(200);
+    expect(recovered.body.items.map((p: { content: string }) => p.content)).toEqual(["Recovered"]);
+    expect(find).toHaveBeenCalledTimes(2);
   });
 });

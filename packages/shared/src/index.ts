@@ -13,8 +13,42 @@ export const usernameSchema = z
   .max(24)
   .regex(/^[a-z0-9_]+$/, "Lowercase letters, numbers and underscores only");
 
+/**
+ * Names nobody can register: "me" is a route ("/users/me" is matched before "/users/:username"),
+ * and the others could pass for the site itself. One list for the API and the web app.
+ */
+export const RESERVED_USERNAMES: readonly string[] = [
+  "me",
+  "admin",
+  "administrator",
+  "api",
+  "support",
+  "help",
+  "moderator",
+  "root",
+  "system",
+  "staff",
+  "security",
+  "commune",
+];
+
+export function isReservedUsername(username: string): boolean {
+  return RESERVED_USERNAMES.includes(username.trim().toLowerCase());
+}
+
+/**
+ * A username someone picks for a new account. Lookups keep using `usernameSchema`, so an account
+ * that already has one of these names can still be found.
+ */
+export const newUsernameSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .refine((name) => !isReservedUsername(name), "This username is reserved, please pick another one")
+  .pipe(usernameSchema);
+
 export const registerSchema = z.object({
-  username: usernameSchema,
+  username: newUsernameSchema,
   email: z.string().trim().toLowerCase().email(),
   password: z.string().min(8).max(128),
 });
@@ -87,6 +121,12 @@ export const PLUS_POST_LENGTH = 2000;
 /** Pixel size of an attached image, measured in the browser so feeds can reserve its space. */
 export const imageDimensionSchema = z.number().int().min(1).max(20000);
 
+/** The main colour of an image as "#rrggbb", measured in the browser and shown while it loads. */
+export const imageColorSchema = z
+  .string()
+  .regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #a1b2c3")
+  .transform((v) => v.toLowerCase());
+
 /** Most characters an image description may have. */
 export const IMAGE_ALT_LENGTH = 300;
 
@@ -105,6 +145,7 @@ export const createPostSchema = z
     imageUrl: uploadUrlSchema.nullish(),
     imageWidth: imageDimensionSchema.nullish(),
     imageHeight: imageDimensionSchema.nullish(),
+    imageColor: imageColorSchema.nullish(),
     imageAlt: imageAltSchema.nullish(),
     // Setting a price makes the post paid: premiumContent is shown only after purchase.
     // Slug of a community the author belongs to; the post then appears in that community.
@@ -127,10 +168,29 @@ export const createPostSchema = z
 
 /** Search results come in pages of 20, up to 10 pages. */
 export const SEARCH_PAGE_SIZE = 20;
+/** The shortest search the API accepts; the search box and page explain it. */
+export const MIN_SEARCH_LENGTH = 2;
 export const searchQuerySchema = z.object({
-  q: z.string().trim().min(2, "Type at least 2 characters").max(50),
+  q: z
+    .string()
+    .trim()
+    .min(MIN_SEARCH_LENGTH, `Type at least ${MIN_SEARCH_LENGTH} characters`)
+    .max(50),
   // Opaque position returned as `nextCursor`; the API checks it and caps the depth.
   cursor: z.string().max(200).optional(),
+});
+
+/** How far back post search can be narrowed. The API turns the word into a date, never the client. */
+export const SEARCH_SINCE = ["day", "week", "month", "year"] as const;
+export type SearchSince = (typeof SEARCH_SINCE)[number];
+
+/** GET /search/posts: the words, plus optional filters. Any other value is a 400. */
+export const searchPostsQuerySchema = searchQuerySchema.extend({
+  /** Only posts that have an image. */
+  hasImage: z.enum(["true", "false"]).optional(),
+  /** Only posts by people the signed-in person follows. */
+  following: z.enum(["true", "false"]).optional(),
+  since: z.enum(SEARCH_SINCE).optional(),
 });
 
 export const createCommentSchema = z.object({
@@ -151,6 +211,15 @@ export const paginationSchema = z.object({
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
   feed: z.enum(["all", "following"]).default("all"),
+});
+
+/**
+ * GET /posts, /users/:username/posts and /communities/:slug/posts: a page of posts, newest first.
+ * `cursor` continues older, `after` loads the page of posts just newer than that id (used to load
+ * back pages the web app dropped from memory). Only one of the two may be sent.
+ */
+export const postPageQuerySchema = paginationSchema.extend({
+  after: z.string().optional(),
 });
 
 /** GET /users/:username/followers and /following: a page of people, newest first. */
@@ -232,6 +301,9 @@ export type NewsTopic = (typeof NEWS_TOPICS)[number];
 export const newsQuerySchema = z.object({
   topic: z.enum(NEWS_TOPICS).default("top"),
 });
+
+/** Days a contact form message is kept. The database removes it afterwards; the privacy page says so. */
+export const CONTACT_MESSAGE_RETENTION_DAYS = 180;
 
 export const contactSchema = z.object({
   name: z.string().trim().min(2, "Enter your name").max(60),
@@ -316,8 +388,12 @@ export interface PublicUser {
   role: Role;
   /** Has an active Commune Plus subscription. */
   plus: boolean;
-  emailVerified: boolean;
   createdAt: string;
+}
+
+/** The signed-in person's own account. Fields here are never sent about anyone else. */
+export interface SelfUser extends PublicUser {
+  emailVerified: boolean;
 }
 
 export interface AuthorDTO {
@@ -335,6 +411,8 @@ export interface PostDTO {
   /** Size of the image in pixels when it was measured on upload; older posts have none. */
   imageWidth?: number | null;
   imageHeight?: number | null;
+  /** The main colour of the image ("#rrggbb"), a placeholder until it loads; older posts have none. */
+  imageColor?: string | null;
   /** The author's description of the image, for screen readers; null when not given. */
   imageAlt?: string | null;
   author: AuthorDTO;
@@ -372,6 +450,12 @@ export interface FollowListItemDTO extends UserSummaryDTO {
   followedByMe: boolean;
   /** This person follows the viewer. */
   followsYou: boolean;
+}
+
+/** A person suggested under "Who to follow". */
+export interface SuggestedPersonDTO extends FollowListItemDTO {
+  /** How many of the people the viewer follows also follow this person. */
+  mutualCount: number;
 }
 
 export interface BillingDTO {
@@ -444,16 +528,96 @@ export interface CommentDTO {
   content: string;
   author: AuthorDTO;
   createdAt: string;
+  editedAt: string | null;
 }
 
 export interface AuthResponse {
-  user: PublicUser;
+  user: SelfUser;
   accessToken: string;
+}
+
+/** GET /users/me/security-events */
+export const securityEventsQuerySchema = z.object({
+  cursor: z.string().max(40).optional(),
+});
+
+/** Things recorded in a person's security activity list. */
+export const SECURITY_EVENT_TYPES = [
+  "account_created",
+  "sign_in",
+  "password_reset",
+  "email_verified",
+  "account_locked",
+  "token_created",
+  "token_used",
+  "token_revoked",
+  "refresh_reuse",
+] as const;
+export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
+
+/** One line of the security activity list. Only the owner can read their own. */
+export interface SecurityEventDTO {
+  id: string;
+  type: SecurityEventType;
+  /** A /24 (IPv4) or /48 (IPv6) network, never a full address. Null when unknown. */
+  ip: string | null;
+  /** "Browser on System". */
+  device: string;
+  createdAt: string;
+}
+
+/**
+ * What a personal access token may do. Every scope is read-only (there are no write scopes yet).
+ * Which routes each scope opens is decided in one place: apps/api/src/config/tokenScopes.ts.
+ */
+export const TOKEN_SCOPES = ["read:profile", "read:posts"] as const;
+export type TokenScope = (typeof TOKEN_SCOPES)[number];
+
+/** Every token has an end date: one of these many days from creation. */
+export const TOKEN_EXPIRY_DAYS = [7, 30, 90, 365] as const;
+/** Most tokens one account may have at a time (not revoked, not expired). */
+export const MAX_ACTIVE_TOKENS = 5;
+/** Tokens start with this, so a leaked one is easy to recognise and scan for. */
+export const TOKEN_PREFIX = "cmn_";
+
+/** POST /users/me/tokens */
+export const createApiTokenSchema = z.object({
+  name: z.string().trim().min(1, "Give the token a name").max(60),
+  scopes: z
+    .array(z.enum(TOKEN_SCOPES))
+    .min(1, "Choose at least one scope")
+    .max(TOKEN_SCOPES.length)
+    .transform((list) => [...new Set(list)]),
+  expiresInDays: z.union([z.literal(7), z.literal(30), z.literal(90), z.literal(365)]),
+});
+export type CreateApiTokenInput = z.infer<typeof createApiTokenSchema>;
+
+/** A token as listed in Settings. The secret itself is never part of it. */
+export interface ApiTokenDTO {
+  id: string;
+  name: string;
+  /** The first characters of the token, to recognise it in a list. */
+  prefix: string;
+  scopes: TokenScope[];
+  createdAt: string;
+  expiresAt: string;
+  /** Null until first used; then updated at most once an hour. */
+  lastUsedAt: string | null;
+}
+
+/** The answer to creating a token: the only time the secret is ever shown. */
+export interface CreatedApiTokenDTO extends ApiTokenDTO {
+  token: string;
 }
 
 export interface Page<T> {
   items: T[];
   nextCursor: string | null;
+  /**
+   * Post lists only: send as `after` to get the page just above this one, or null/absent when this
+   * page starts at the top of the list.
+   */
+  previousCursor?: string | null;
 }
 
 export interface ProfileDTO extends PublicUser {
@@ -535,6 +699,44 @@ export const clientErrorSchema = z.object({
 });
 export type ClientErrorInput = z.infer<typeof clientErrorSchema>;
 
+/** Only these characters can appear in a reported element description, script address or name. */
+const SAFE_TEXT = /^[\w\-.:/@#[\]="' ]*$/;
+
+/**
+ * Sent by the browser when a click, tap or key press was slow. It says what was slow and which
+ * scripts were running, never what was on the page: no text, no query string, no account.
+ */
+export const slowInteractionSchema = z.object({
+  /** The route pattern, such as `/posts/:id`, never the real address. */
+  route: z.string().trim().min(1).max(100).regex(SAFE_TEXT),
+  /** A tag and at most one data attribute, such as `button[data-testid="like"]`. */
+  target: z.string().trim().max(80).regex(SAFE_TEXT).default(""),
+  /** How long the interaction took to the next paint, in milliseconds. */
+  duration: z.number().int().min(0).max(60_000),
+  scripts: z
+    .array(
+      z.object({
+        /** Script address without query string or fragment. */
+        source: z.string().max(200).regex(SAFE_TEXT),
+        function: z.string().max(100).regex(SAFE_TEXT).default(""),
+        duration: z.number().int().min(0).max(60_000),
+      }),
+    )
+    .max(5)
+    .default([]),
+});
+export type SlowInteractionInput = z.infer<typeof slowInteractionSchema>;
+
+/** The worst interaction of one route and element over the last day, for the admin page. */
+export interface SlowInteractionDTO {
+  route: string;
+  target: string;
+  worst: number;
+  count: number;
+  lastSeen: string;
+  scripts: SlowInteractionInput["scripts"];
+}
+
 export interface ErrorEventDTO {
   id: string;
   source: "api" | "web" | "csp";
@@ -552,7 +754,7 @@ export interface ErrorEventDTO {
 // ---- Realtime (Socket.IO) ----
 
 /** Events the API pushes to users through the realtime service. */
-export type PushedEvent = "message:new" | "message:read" | "notification:new";
+export type PushedEvent = "message:new" | "message:read" | "message:deleted" | "notification:new";
 
 export interface MessageNewEvent {
   message: MessageDTO;
@@ -560,6 +762,11 @@ export interface MessageNewEvent {
 export interface MessageReadEvent {
   conversationId: string;
   readerId: string;
+}
+
+export interface MessageDeletedEvent {
+  conversationId: string;
+  messageId: string;
 }
 /** Sent between the two people in a conversation. */
 export interface TypingEvent {
@@ -645,8 +852,10 @@ export const API_ERROR_CODES = [
   "CONFLICT",
   "EMAIL_TAKEN",
   "PAYLOAD_TOO_LARGE",
+  "URI_TOO_LONG",
   "RATE_LIMITED",
   "QUOTA_EXCEEDED",
+  "HEADERS_TOO_LARGE",
   "INTERNAL",
   "BAD_GATEWAY",
   "SERVICE_UNAVAILABLE",

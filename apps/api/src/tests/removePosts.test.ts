@@ -5,9 +5,10 @@ import { Comment } from "../models/Comment.js";
 import { Like } from "../models/Like.js";
 import { Notification } from "../models/Notification.js";
 import { Post } from "../models/Post.js";
+import { PostView } from "../models/PostView.js";
 import { Report } from "../models/Report.js";
 import { User } from "../models/User.js";
-import { REMOVE_POSTS_BATCH, removePosts } from "../services/moderationService.js";
+import { REMOVE_POSTS_BATCH, removePost, removePosts } from "../services/moderationService.js";
 
 type Row = { _id: mongoose.Types.ObjectId; imageUrl: string | null };
 
@@ -30,19 +31,30 @@ let related: Spy[];
 let deletePosts: Spy;
 
 beforeEach(() => {
+  const emptyFind = () => {
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "limit"]) q[m] = () => q;
+    q.lean = () => Promise.resolve([]);
+    return q as never;
+  };
   related = [
     vi.spyOn(Comment, "deleteMany").mockResolvedValue({} as never),
     vi.spyOn(Like, "deleteMany").mockResolvedValue({} as never),
     vi.spyOn(Bookmark, "deleteMany").mockResolvedValue({} as never),
     vi.spyOn(Notification, "deleteMany").mockResolvedValue({} as never),
+    vi.spyOn(PostView, "deleteMany").mockResolvedValue({} as never),
     vi.spyOn(Report, "updateMany").mockResolvedValue({} as never),
   ] as unknown as Spy[];
+  for (const model of [Comment, Like, Bookmark, Notification, PostView]) {
+    vi.spyOn(model, "find").mockImplementation(emptyFind);
+  }
   deletePosts = vi.spyOn(Post, "deleteMany").mockResolvedValue({} as never) as unknown as Spy;
   vi.spyOn(Post, "distinct").mockResolvedValue([] as never);
   vi.spyOn(User, "distinct").mockResolvedValue([] as never);
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -63,7 +75,7 @@ describe("removePosts (#416)", () => {
     expect(removed.map(String).sort()).toEqual(posts.map((p) => String(p._id)).sort());
   });
 
-  it("removes comments, likes, bookmarks and notifications of the batch and resolves open reports", async () => {
+  it("removes comments, likes, bookmarks, notifications and views of the batch and resolves open reports", async () => {
     const [a, b] = ids(2) as [mongoose.Types.ObjectId, mongoose.Types.ObjectId];
     mockPosts([
       { _id: a, imageUrl: null },
@@ -72,10 +84,10 @@ describe("removePosts (#416)", () => {
 
     await removePosts([a, b], "admin-1");
 
-    for (const spy of related.slice(0, 4)) {
+    for (const spy of related.slice(0, 5)) {
       expect(spy).toHaveBeenCalledWith({ post: { $in: [a, b] } });
     }
-    expect(related[4]).toHaveBeenCalledWith(
+    expect(related[5]).toHaveBeenCalledWith(
       { post: { $in: [a, b] }, status: "open" },
       { $set: expect.objectContaining({ status: "resolved", resolvedBy: "admin-1" }) },
     );
@@ -117,5 +129,34 @@ describe("removePosts (#416)", () => {
     const find = mockPosts([]);
     await removePosts([]);
     expect(find).not.toHaveBeenCalled();
+  });
+});
+
+describe("removePost (#685)", () => {
+  it("removes the post's views with it, so Insights stops counting them", async () => {
+    vi.useFakeTimers();
+    const id = new mongoose.Types.ObjectId().toString();
+    const viewRowId = new mongoose.Types.ObjectId();
+    const deleteOne = vi.fn().mockResolvedValue({});
+    vi.spyOn(Post, "findById").mockReturnValue({
+      select: () => Promise.resolve({ imageUrl: null, deleteOne }),
+    } as never);
+    let viewRows = [{ _id: viewRowId }];
+    vi.spyOn(PostView, "find").mockImplementation((() => {
+      const q: Record<string, unknown> = {};
+      for (const m of ["select", "limit"]) q[m] = () => q;
+      q.lean = () => Promise.resolve(viewRows);
+      return q;
+    }) as never);
+    vi.spyOn(PostView, "deleteMany").mockImplementation((() => {
+      viewRows = [];
+      return Promise.resolve({ deletedCount: 1 });
+    }) as never);
+
+    await removePost(id);
+    await vi.runAllTimersAsync();
+
+    expect(deleteOne).toHaveBeenCalledOnce();
+    expect(PostView.deleteMany).toHaveBeenCalledWith({ _id: { $in: [viewRowId] } });
   });
 });

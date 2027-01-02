@@ -162,3 +162,19 @@ describe("profile photo delivery", () => {
     expect(imageTransform(undefined)).toBe("f_auto,q_auto");
   });
 });
+
+describe("post picture delivery", () => {
+  it("limits the width to the allowed sizes, only ever shrinking", () => {
+    expect(imageTransform(undefined, 800)).toBe("c_limit,w_800,f_auto,q_auto");
+    expect(imageTransform(undefined, 480)).toBe("c_limit,w_480,f_auto,q_auto");
+  });
+
+  it("ignores widths that are not on the list, so nobody can ask for arbitrary variants", () => {
+    expect(imageTransform(undefined, 123)).toBe("f_auto,q_auto");
+    expect(imageTransform(undefined, 100000)).toBe("f_auto,q_auto");
+  });
+
+  it("a profile photo size wins over a width", () => {
+    expect(imageTransform(128, 800)).toBe("c_fill,g_face,w_128,h_128,f_auto,q_auto");
+  });
+});

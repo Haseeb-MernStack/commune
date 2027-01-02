@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import bcrypt from "bcryptjs";
 import mongoose from "mongoose";
 import type { DeleteAccountInput } from "@commune/shared";
 import { AuthToken } from "../models/AuthToken.js";
@@ -17,10 +16,19 @@ import { PostView } from "../models/PostView.js";
 import { Purchase } from "../models/Purchase.js";
 import { PushSubscription } from "../models/PushSubscription.js";
 import { RefreshToken } from "../models/RefreshToken.js";
+import { ApiToken } from "../models/ApiToken.js";
+import { SecurityEvent } from "../models/SecurityEvent.js";
 import { Subscription } from "../models/Subscription.js";
 import { User } from "../models/User.js";
+import { clearPublicFeedCache } from "../controllers/publicController.js";
+import { invalidateAccount } from "./accountCache.js";
+import { invalidateBannedAuthors } from "./bannedAuthors.js";
+import { invalidateBlocks } from "./blockService.js";
 import { AppError, badRequest, forbidden, notFound } from "../utils/errors.js";
+import { hashPassword, verifyPassword } from "../utils/password.js";
+import { settleOwnedCommunities } from "./communityOwnership.js";
 import { removePosts } from "./moderationService.js";
+import { bumpCounts } from "./profileCounts.js";
 import { disconnectUser } from "./realtime.js";
 import { deleteUploadIfUnused } from "./uploadService.js";
 import { Block } from "../models/Block.js";
@@ -48,47 +56,74 @@ export async function buildDataExport(userId: string) {
     .lean()) as unknown as Row | null;
   if (!user) throw notFound("User not found");
 
-  const [posts, comments, likes, following, memberships, purchases, subscription, conversations] =
-    await Promise.all([
-      Post.find({ author: uid })
-        .sort({ _id: -1 })
-        .limit(EXPORT_LIMIT)
-        .populate("community", "slug")
-        .lean() as unknown as Promise<Row[]>,
-      Comment.find({ author: uid })
-        .sort({ _id: -1 })
-        .limit(EXPORT_LIMIT)
-        .lean() as unknown as Promise<Row[]>,
-      Like.find({ user: uid }).sort({ _id: -1 }).limit(EXPORT_LIMIT).lean() as unknown as Promise<
-        Row[]
-      >,
-      Follow.find({ follower: uid })
-        .limit(EXPORT_LIMIT)
-        .populate("following", "username")
-        .lean() as unknown as Promise<Row[]>,
-      Membership.find({ user: uid })
-        .populate("community", "slug name")
-        .lean() as unknown as Promise<Row[]>,
-      Purchase.find({ user: uid })
-        .sort({ _id: -1 })
-        .limit(EXPORT_LIMIT)
-        .lean() as unknown as Promise<Row[]>,
-      Subscription.findOne({ user: uid }).lean() as unknown as Promise<Row | null>,
-      Conversation.find({ participants: uid }).select("participants").lean() as unknown as Promise<
-        Row[]
-      >,
-    ]);
+  const [
+    posts,
+    comments,
+    likes,
+    following,
+    memberships,
+    purchases,
+    subscription,
+    conversations,
+    securityEvents,
+  ] = await Promise.all([
+    Post.find({ author: uid })
+      .sort({ _id: -1 })
+      .limit(EXPORT_LIMIT)
+      .populate("community", "slug")
+      .lean() as unknown as Promise<Row[]>,
+    Comment.find({ author: uid })
+      .sort({ _id: -1 })
+      .limit(EXPORT_LIMIT)
+      .lean() as unknown as Promise<Row[]>,
+    Like.find({ user: uid }).sort({ _id: -1 }).limit(EXPORT_LIMIT).lean() as unknown as Promise<
+      Row[]
+    >,
+    Follow.find({ follower: uid })
+      .limit(EXPORT_LIMIT)
+      .populate("following", "username")
+      .lean() as unknown as Promise<Row[]>,
+    Membership.find({ user: uid }).populate("community", "slug name").lean() as unknown as Promise<
+      Row[]
+    >,
+    Purchase.find({ user: uid }).sort({ _id: -1 }).limit(EXPORT_LIMIT).lean() as unknown as Promise<
+      Row[]
+    >,
+    Subscription.findOne({ user: uid }).lean() as unknown as Promise<Row | null>,
+    Conversation.find({ participants: uid })
+      .select("participants clearedAt")
+      .lean() as unknown as Promise<Row[]>,
+    SecurityEvent.find({ user: uid })
+      .sort({ _id: -1 })
+      .limit(EXPORT_LIMIT)
+      .lean() as unknown as Promise<Row[]>,
+  ]);
 
-  // Messages the person wrote, with the other person's username so the thread makes sense.
-  const messages = (await Message.find({ sender: uid })
-    .sort({ createdAt: -1 })
-    .limit(EXPORT_LIMIT)
-    .lean()) as unknown as Row[];
   const peerOf = new Map<string, string>();
   for (const c of conversations) {
     const other = (c.participants as Id[]).find((p) => String(p) !== userId);
     if (other) peerOf.set(String(c._id), String(other));
   }
+  const clearedOf = new Map<string, Date>();
+  for (const c of conversations) {
+    const raw = c.clearedAt as Map<string, unknown> | Record<string, unknown> | undefined;
+    const value = raw instanceof Map ? raw.get(userId) : raw?.[userId];
+    if (value) clearedOf.set(String(c._id), new Date(value as string));
+  }
+  // Messages the person wrote, with the other person's username so the thread makes sense.
+  // Cleared messages are left out in the query itself, before the limit, so they
+  // cannot fill the export and push out older messages that are still visible.
+  const clearedFilters = [...clearedOf].map(([conversation, cleared]) => ({
+    conversation,
+    createdAt: { $lte: cleared },
+  }));
+  const visibleMessages = (await Message.find({
+    sender: uid,
+    ...(clearedFilters.length ? { $nor: clearedFilters } : {}),
+  })
+    .sort({ createdAt: -1 })
+    .limit(EXPORT_LIMIT)
+    .lean()) as unknown as Row[];
   const peers = (await User.find({ _id: { $in: [...new Set(peerOf.values())] } })
     .select("username")
     .lean()) as unknown as Row[];
@@ -148,7 +183,13 @@ export async function buildDataExport(userId: string) {
           endsAt: iso(subscription.endsAt as Date | null),
         }
       : null,
-    messagesSent: messages.map((m) => ({
+    securityActivity: securityEvents.map((e) => ({
+      type: e.type,
+      network: e.ip ?? null,
+      device: e.device ?? null,
+      at: iso(e.createdAt),
+    })),
+    messagesSent: visibleMessages.map((m) => ({
       to: nameOf.get(peerOf.get(String(m.conversation)) ?? "") ?? null,
       text: m.text,
       sentAt: iso(m.createdAt),
@@ -166,6 +207,29 @@ const BILLING_STATES = ["active", "on_trial", "past_due", "paused", "unpaid"];
  *    they bought; and
  *  - payment records, which must be kept for accounting.
  */
+const COUNT_BATCH = 1000;
+
+/**
+ * Before this person's follows are deleted: the people they followed lose a follower and the
+ * people who followed them follow one person fewer. Each of those people has exactly one follow
+ * record with this person, so every counter moves by one.
+ */
+async function settleFollowCounts(uid: mongoose.Types.ObjectId): Promise<void> {
+  for (const [match, other, field] of [
+    [{ follower: uid }, "following", "followerCount"],
+    [{ following: uid }, "follower", "followingCount"],
+  ] as const) {
+    const rows = (await Follow.find(match).select(other).lean()) as unknown as Record<
+      string,
+      mongoose.Types.ObjectId
+    >[];
+    const ids = rows.map((r) => r[other]).filter((id): id is mongoose.Types.ObjectId => !!id);
+    for (let i = 0; i < ids.length; i += COUNT_BATCH) {
+      await bumpCounts(ids.slice(i, i + COUNT_BATCH), field, -1);
+    }
+  }
+}
+
 export async function deleteAccount(userId: string, input: DeleteAccountInput): Promise<void> {
   const uid = new mongoose.Types.ObjectId(userId);
   const user = (await User.findById(uid)
@@ -178,12 +242,12 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
     throw badRequest("Type your username exactly to confirm");
   }
   // Password accounts must prove it is really them. Accounts that only use Google sign-in have
-  // no password they know, and the confirmation above is the check.
-  if (input.password !== undefined && input.password !== "") {
-    const ok = await bcrypt.compare(input.password, String(user.passwordHash));
+  // no password they know, and the confirmation above is the check. Which kind of account this is
+  // comes from the stored account, never from what the request sends.
+  if (!user.googleId) {
+    if (!input.password) throw badRequest("Enter your password to delete your account");
+    const ok = await verifyPassword(input.password, String(user.passwordHash));
     if (!ok) throw forbidden("That password is not correct");
-  } else if (!user.googleId) {
-    throw badRequest("Enter your password to delete your account");
   }
 
   const sub = (await Subscription.findOne({ user: uid })
@@ -232,6 +296,9 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
   await Like.deleteMany({ user: uid });
   await Bookmark.deleteMany({ user: uid });
 
+  // Communities this account owns get a new owner, or are removed when nobody else is in them.
+  await settleOwnedCommunities(uid);
+
   const joined = (await Membership.find({ user: uid })
     .select("community")
     .lean()) as unknown as Row[];
@@ -243,8 +310,10 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
   }
   await Membership.deleteMany({ user: uid });
 
+  await settleFollowCounts(uid);
   await Follow.deleteMany({ $or: [{ follower: uid }, { following: uid }] });
   await Block.deleteMany({ $or: [{ blocker: uid }, { blocked: uid }] });
+  await invalidateBlocks(String(uid));
   await Notification.deleteMany({ $or: [{ user: uid }, { actor: uid }] });
   await PostView.deleteMany({ viewer: uid });
 
@@ -262,6 +331,8 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
     PushSubscription.deleteMany({ user: uid }),
     RefreshToken.deleteMany({ user: uid }),
     AuthToken.deleteMany({ user: uid }),
+    SecurityEvent.deleteMany({ user: uid }),
+    ApiToken.deleteMany({ user: uid }),
   ]);
   await deleteUploadIfUnused(user.avatarUrl as string | null | undefined);
 
@@ -281,10 +352,17 @@ export async function deleteAccount(userId: string, input: DeleteAccountInput): 
         plusUntil: null,
         pushMessages: false,
         pushSocial: false,
-        passwordHash: await bcrypt.hash(shell, 10),
+        passwordHash: await hashPassword(shell),
+        // Every follow in either direction was removed above.
+        followerCount: 0,
+        followingCount: 0,
       },
       $unset: { googleId: 1 },
     },
   );
-  await disconnectUser(userId);
+  invalidateAccount(userId);
+  await Promise.all([
+    invalidateBannedAuthors().then(() => clearPublicFeedCache(true)),
+    disconnectUser(userId),
+  ]);
 }

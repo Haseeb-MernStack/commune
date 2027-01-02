@@ -71,7 +71,6 @@ function makeProfile(overrides: Partial<ProfileDTO> = {}): ProfileDTO {
     avatarUrl: null,
     role: "user",
     plus: false,
-    emailVerified: true,
     createdAt: "2025-01-15T00:00:00.000Z",
     postCount: 3,
     followerCount: 12,
@@ -112,7 +111,6 @@ describe("ProfilePage Share button", () => {
         avatarUrl: null,
         role: "user",
         plus: false,
-        emailVerified: true,
         createdAt: "2025-01-01T00:00:00.000Z",
       },
     });
@@ -275,7 +273,6 @@ describe("ProfilePage empty posts", () => {
         avatarUrl: null,
         role: "user",
         plus: false,
-        emailVerified: true,
         createdAt: "2025-01-01T00:00:00.000Z",
       },
     });

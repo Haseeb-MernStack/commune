@@ -16,8 +16,12 @@ export function codeForStatus(status: number): ApiErrorCode {
       return "CONFLICT";
     case 413:
       return "PAYLOAD_TOO_LARGE";
+    case 414:
+      return "URI_TOO_LONG";
     case 429:
       return "RATE_LIMITED";
+    case 431:
+      return "HEADERS_TOO_LARGE";
     case 502:
       return "BAD_GATEWAY";
     case 503:

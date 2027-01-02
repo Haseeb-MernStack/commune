@@ -3,6 +3,11 @@ import { Schema, model } from "mongoose";
 const refreshTokenSchema = new Schema({
   user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
   tokenHash: { type: String, required: true, unique: true },
+  // Every token that descends from one sign-in shares a family, so a stolen token can be cut off
+  // together with its descendants. Older documents have none; their own _id stands in.
+  family: { type: Schema.Types.ObjectId, index: true },
+  // Set when the token is swapped for a new one. Kept for a while so a replay can be noticed.
+  usedAt: { type: Date, default: null },
   // MongoDB removes the document automatically once expiresAt has passed.
   expiresAt: { type: Date, required: true, index: { expireAfterSeconds: 0 } },
 });

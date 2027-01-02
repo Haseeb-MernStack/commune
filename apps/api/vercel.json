@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "release-please--branches--main--components--commune": false
+    }
+  },
   "framework": null,
   "installCommand": "cd ../.. && npm install --include=dev",
   "buildCommand": "npm run build:vercel",

@@ -1,5 +1,5 @@
 import { env } from "../config/env.js";
-import disposableDomainsList from "../data/disposableDomains.json";
+import disposableDomainsList from "../data/disposableDomains.json" with { type: "json" };
 
 /**
  * Blocks sign-ups from throwaway inbox services, using a list bundled with the app. No email

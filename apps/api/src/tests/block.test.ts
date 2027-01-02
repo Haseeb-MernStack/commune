@@ -4,6 +4,7 @@ import { setBlockSchema } from "@commune/shared";
 import { createApp } from "../app.js";
 import { Block } from "../models/Block.js";
 import { Comment } from "../models/Comment.js";
+import { Community } from "../models/Community.js";
 import { Conversation } from "../models/Conversation.js";
 import { Follow } from "../models/Follow.js";
 import { Bookmark } from "../models/Bookmark.js";
@@ -40,7 +41,8 @@ const lookUp = (user: Record<string, unknown> = {}) =>
     collation: () => chain({ _id: OTHER, username: "sam", banned: false, ...user }),
   } as never);
 /** The other person has blocked me. */
-const theyBlockedMe = () => vi.spyOn(Block, "exists").mockResolvedValue({ _id: oid() } as never);
+const theyBlockedMe = () =>
+  vi.spyOn(Block, "findOne").mockReturnValue(chain({ _id: oid(), kind: "block" }));
 const hiding = (...ids: mongoose.Types.ObjectId[]) =>
   vi.spyOn(Block, "find").mockReturnValue(chain(ids.map((blocked) => ({ blocked }))));
 
@@ -88,12 +90,8 @@ describe("PUT and DELETE /api/users/:username/block", () => {
     expect(
       (await call(app, "put", "/api/users/sam/block", token).send({ kind: "block" })).status,
     ).toBe(204);
-    expect(unfollow).toHaveBeenCalledWith({
-      $or: [
-        { follower: ME, following: OTHER },
-        { follower: OTHER, following: ME },
-      ],
-    });
+    expect(unfollow).toHaveBeenCalledWith({ follower: ME, following: OTHER });
+    expect(unfollow).toHaveBeenCalledWith({ follower: OTHER, following: ME });
   });
 
   it("DELETE unmutes or unblocks", async () => {
@@ -140,6 +138,20 @@ describe("feeds, search and notifications hide muted and blocked people", () => 
     expect(find).toHaveBeenCalledWith({ author: { $nin: [OTHER] } });
   });
 
+  it("a community feed excludes them, and answers once", async () => {
+    const community = oid();
+    vi.spyOn(Community, "findOne").mockReturnValue({
+      lean: () => Promise.resolve({ _id: community, slug: "typescript" }),
+    } as never);
+    hiding(OTHER);
+    const find = vi.spyOn(Post, "find").mockReturnValue(chain([]));
+    vi.spyOn(Like, "find").mockReturnValue(chain([]));
+    vi.spyOn(Bookmark, "find").mockReturnValue(chain([]));
+    expect((await call(app, "get", "/api/communities/typescript/posts", token)).status).toBe(200);
+    expect(find).toHaveBeenCalledTimes(1);
+    expect(find).toHaveBeenCalledWith({ community, author: { $nin: [OTHER] } });
+  });
+
   it("the following feed drops them from the list of authors", async () => {
     hiding(OTHER);
     vi.spyOn(Follow, "find").mockReturnValue(chain([{ following: OTHER }, { following: THIRD }]));
@@ -181,12 +193,12 @@ describe("feeds, search and notifications hide muted and blocked people", () => 
     expect(find).toHaveBeenCalledWith({ user: ME, actor: { $nin: [OTHER] } });
   });
 
-  it("no new notification is created from someone I muted or blocked", async () => {
-    theyBlockedMe(); // Block.exists is also what notify() asks
+  it("no new notification is created from someone I muted", async () => {
     const upsert = vi.spyOn(Notification, "updateOne").mockResolvedValue({} as never);
     const create = vi.spyOn(Notification, "create").mockResolvedValue({} as never);
-    await notify({ user: oid(), actor: ME, type: "like", post: POST });
-    await notify({ user: oid(), actor: ME, type: "comment", post: POST });
+    const muted = { user: oid(), actor: ME, actorName: "me", muted: true, post: POST };
+    await notify({ ...muted, type: "like" });
+    await notify({ ...muted, type: "comment" });
     expect(upsert).not.toHaveBeenCalled();
     expect(create).not.toHaveBeenCalled();
   });
@@ -217,9 +229,21 @@ describe("a blocked person cannot act, and cannot tell why", () => {
 
   it("like", async () => {
     vi.spyOn(Post, "findById").mockReturnValue(chain({ author: OTHER }));
+    vi.spyOn(Like, "findOneAndDelete").mockResolvedValue(null as never);
     theyBlockedMe();
     const create = vi.spyOn(Like, "create");
     const res = await call(app, "post", `/api/posts/${POST}/like`, token);
+    expect(res.status).toBe(403);
+    expect(res.body.error).toBe(BLOCKED_MESSAGE);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("save a post", async () => {
+    vi.spyOn(Post, "findById").mockReturnValue(chain({ author: OTHER }));
+    vi.spyOn(Bookmark, "findOneAndDelete").mockResolvedValue(null as never);
+    theyBlockedMe();
+    const create = vi.spyOn(Bookmark, "create");
+    const res = await call(app, "post", `/api/posts/${POST}/bookmark`, token);
     expect(res.status).toBe(403);
     expect(res.body.error).toBe(BLOCKED_MESSAGE);
     expect(create).not.toHaveBeenCalled();
@@ -258,5 +282,50 @@ describe("a blocked person cannot act, and cannot tell why", () => {
     const res = await call(app, "post", "/api/messages/with/sam", token).send({ text: "hi" });
     expect(res.status).toBe(403);
     expect(res.body.error).toMatch(/unblock/i);
+  });
+});
+
+describe("a blocked person can still take back what they did before", () => {
+  /** The post as the toggle reads it back for the response. */
+  const stored = {
+    _id: POST,
+    author: { _id: OTHER, username: "sam", avatarUrl: null, plusUntil: null },
+    content: "hi",
+    likeCount: 0,
+    commentCount: 0,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+  };
+  const readBack = () => vi.spyOn(Post, "findById").mockReturnValue(chain(stored));
+
+  it("unlike, and the counter goes down", async () => {
+    const blocked = theyBlockedMe();
+    vi.spyOn(Like, "findOneAndDelete").mockResolvedValue({ _id: oid() } as never);
+    vi.spyOn(Bookmark, "find").mockReturnValue(chain([]));
+    const update = vi.spyOn(Post, "findOneAndUpdate").mockReturnValue(chain(stored));
+    const create = vi.spyOn(Like, "create");
+    const res = await call(app, "post", `/api/posts/${POST}/like`, token);
+    expect(res.status).toBe(200);
+    expect(res.body.likedByMe).toBe(false);
+    expect(update).toHaveBeenCalledWith(
+      { _id: POST },
+      { $inc: { likeCount: -1 } },
+      { returnDocument: "after" },
+    );
+    expect(create).not.toHaveBeenCalled();
+    expect(blocked).not.toHaveBeenCalled();
+  });
+
+  it("remove a saved post", async () => {
+    readBack();
+    const blocked = theyBlockedMe();
+    vi.spyOn(Bookmark, "findOneAndDelete").mockResolvedValue({ _id: oid() } as never);
+    vi.spyOn(Like, "find").mockReturnValue(chain([]));
+    vi.spyOn(Bookmark, "find").mockReturnValue(chain([]));
+    const create = vi.spyOn(Bookmark, "create");
+    const res = await call(app, "post", `/api/posts/${POST}/bookmark`, token);
+    expect(res.status).toBe(200);
+    expect(res.body.bookmarkedByMe).toBe(false);
+    expect(create).not.toHaveBeenCalled();
+    expect(blocked).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, memo, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, MouseEvent } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -20,6 +20,7 @@ import { useHiddenPosts } from "../lib/pendingDeletes";
 import { confirm } from "../lib/confirm";
 import { useToggleBookmark } from "../hooks/useBookmarks";
 import { useDoubleTap } from "../hooks/useDoubleTap";
+import { useAutosize } from "../hooks/useAutosize";
 import { formatPrice, useCheckout } from "../hooks/usePayments";
 import { useSetBlock } from "../hooks/useBlocks";
 import { assetUrl } from "../lib/api";
@@ -27,9 +28,8 @@ import { copyLink, shareContent } from "../lib/share";
 import Avatar from "./Avatar";
 import Icon from "./Icon";
 import PlusBadge from "./PlusBadge";
-import ImageViewer from "./ImageViewer";
 import PostImage from "./PostImage";
-import { formatCount, formatExactCount } from "../lib/format";
+import { formatCount, formatDateTime, formatExactCount } from "../lib/format";
 import { hueFor } from "../lib/hue";
 import RelativeTime from "./RelativeTime";
 import { previewText } from "../lib/preview";
@@ -37,14 +37,19 @@ import { tap } from "../lib/haptics";
 import PostMenu, { type MenuItem } from "./PostMenu";
 import ReportForm from "./ReportForm";
 
-export default function PostCard({
+const ImageViewer = lazy(() => import("./ImageViewer"));
+
+function PostCard({
   post,
   fullText = false,
   highlight,
+  priority = false,
 }: {
   post: PostDTO;
   fullText?: boolean;
   highlight?: string;
+  /** The first post on a page: its picture is fetched at once instead of lazily. */
+  priority?: boolean;
 }) {
   const { user } = useAuth();
   const like = useToggleLike();
@@ -58,6 +63,9 @@ export default function PostCard({
   const bookmark = useToggleBookmark();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(post.content);
+  const editRef = useRef<HTMLTextAreaElement>(null);
+  // "" while closed, so opening the editor re-runs the sizing on the filled text.
+  useAutosize(editRef, editing ? draft : "");
   const [altDraft, setAltDraft] = useState(post.imageAlt ?? "");
   const cardRef = useRef<HTMLElement>(null);
   const restoreEditFocus = useRef(false);
@@ -208,7 +216,7 @@ export default function PostCard({
   if (hidden.has(post.id)) return null;
 
   return (
-    <article ref={cardRef} className="card post ig-post">
+    <article ref={cardRef} className="card post ig-post" data-post-id={post.id}>
       {post.pinned && (
         <div className="pinned-label muted">
           <Icon name="pin" size={14} />
@@ -233,16 +241,13 @@ export default function PostCard({
             <Link
               to={`/posts/${post.id}`}
               className="post-time muted"
-              title={new Date(post.createdAt).toLocaleString()}
+              title={formatDateTime(post.createdAt)}
             >
               <span aria-hidden="true">· </span>
               <RelativeTime value={post.createdAt} />
             </Link>
             {post.editedAt && (
-              <span
-                className="post-edited muted"
-                title={`Edited ${new Date(post.editedAt).toLocaleString()}`}
-              >
+              <span className="post-edited muted" title={`Edited ${formatDateTime(post.editedAt)}`}>
                 · edited
               </span>
             )}
@@ -269,11 +274,17 @@ export default function PostCard({
           label={`More options for the post by @${post.author.username}`}
         />
       </header>
+      {editing && post.content && (
+        <p className="post-body print-only">
+          <RichText text={post.content} />
+        </p>
+      )}
       {editing ? (
         <div className="post-edit">
           {/* eslint-disable jsx-a11y-x/no-autofocus -- Editing starts only after the user selects Edit post, so focusing the editor is intentional. */}
           <textarea
-            className="input"
+            ref={editRef}
+            className="input autosize"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -281,7 +292,6 @@ export default function PostCard({
               if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) save();
             }}
             maxLength={max}
-            rows={Math.min(10, Math.max(3, draft.split("\n").length + 1))}
             aria-label="Edit your post"
             autoFocus
           />
@@ -368,21 +378,21 @@ export default function PostCard({
       )}
       {post.imageUrl && (
         <>
-          <button
-            type="button"
-            className="image-open"
-            aria-label={`View the picture by @${post.author.username} full screen`}
-            onClick={onImageTap}
-          >
-            <PostImage post={post} />
-          </button>
+          <PostImage
+            post={post}
+            priority={priority}
+            onOpen={onImageTap}
+            openLabel={`View the picture by @${post.author.username} full screen`}
+          />
           {viewing && (
-            <ImageViewer
-              src={assetUrl(post.imageUrl) ?? ""}
-              alt={post.imageAlt || `Post by @${post.author.username}`}
-              caption={`@${post.author.username}`}
-              onClose={() => setViewing(false)}
-            />
+            <Suspense fallback={null}>
+              <ImageViewer
+                src={assetUrl(post.imageUrl) ?? ""}
+                alt={post.imageAlt || `Post by @${post.author.username}`}
+                caption={`@${post.author.username}`}
+                onClose={() => setViewing(false)}
+              />
+            </Suspense>
           )}
         </>
       )}
@@ -512,3 +522,6 @@ export default function PostCard({
     </article>
   );
 }
+
+/** Memoised so that a change to one post re-renders its card and not the whole list. */
+export default memo(PostCard);

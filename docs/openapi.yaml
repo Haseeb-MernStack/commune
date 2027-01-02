@@ -45,8 +45,10 @@ info:
     | `CONFLICT` | 409 | It already exists or was already done. |
     | `EMAIL_TAKEN` | 409 | The email or username is already used by another account. |
     | `PAYLOAD_TOO_LARGE` | 413 | The body or file is too large. |
+    | `URI_TOO_LONG` | 414 | The path and query string are over 2,000 characters. |
     | `RATE_LIMITED` | 429 | Too many requests in a short time; wait and try again. |
     | `QUOTA_EXCEEDED` | 429 | An account quota (uploads, checkouts) is used up for now. |
+    | `HEADERS_TOO_LARGE` | 431 | The request headers are over 16 KB in total. |
     | `INTERNAL` | 500 | Something went wrong on the server. |
     | `BAD_GATEWAY` | 502 | A service the API depends on did not answer. |
     | `SERVICE_UNAVAILABLE` | 503 | A feature is not available right now. |
@@ -256,6 +258,11 @@ paths:
         Uses the refresh cookie to issue a new access token. The refresh cookie is single-use: the
         response sets a new one and the old one stops working. Send no body.
 
+        If an old cookie is presented again after a short grace period (a few seconds, so two tabs
+        refreshing together are not affected), the server treats the session as copied: every session
+        that came from the same sign-in is ended, the event is added to the account's security
+        activity, and the answer is 401.
+
         **Rate limit:** 300 requests per 15 minutes per IP address. This route has its own count, so
         many people sharing one address do not use up the sign-in limit by keeping their sessions alive.
       security:
@@ -352,7 +359,7 @@ paths:
             schema:
               $ref: "#/components/schemas/ResetPasswordRequest"
             example:
-              token: example-token-value
+              token: "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
               password: another-example-password-456
       responses:
         "204":
@@ -385,7 +392,7 @@ paths:
             schema:
               $ref: "#/components/schemas/VerifyEmailRequest"
             example:
-              token: example-token-value
+              token: "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
       responses:
         "204":
           description: The email address is confirmed. No content.
@@ -598,6 +605,7 @@ paths:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/After"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Feed"
       responses:
@@ -1217,6 +1225,61 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
   /comments/{id}:
+    patch:
+      tags: [Posts]
+      operationId: updateComment
+      summary: Edit your comment
+      description: |
+        Changes the text of one of your own comments. Comments are plain text, 1 to 300 characters. Saving the same text again changes nothing and does not add an "edited" label.
+
+        **Rate limit:** 30 edits per hour and 100 per day, per account. These are counted in addition to the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/CommentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateCommentRequest"
+            example:
+              content: Nice work, thank you for sharing this!
+      responses:
+        "200":
+          description: The comment after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Comment"
+        "400":
+          description: The id or the comment is not valid, for example the comment is empty or over 300 characters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Invalid id
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The comment is not yours, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: You can only edit your own comments
+        "404":
+          description: No comment has that id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Comment not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
     delete:
       tags: [Posts]
       operationId: deleteComment
@@ -1409,6 +1472,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/CommunitySlug"
         - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/After"
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
@@ -1563,7 +1627,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PublicUser"
+                $ref: "#/components/schemas/SelfUser"
               example:
                 id: 665f1c2ab0e4a1d2c3b4a5f6
                 username: sam
@@ -1614,7 +1678,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PublicUser"
+                $ref: "#/components/schemas/SelfUser"
               example:
                 id: 665f1c2ab0e4a1d2c3b4a5f6
                 username: sam
@@ -1859,6 +1923,145 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
+  /users/me/security-events:
+    get:
+      tags: [Users]
+      operationId: listMySecurityEvents
+      summary: List your security activity
+      description: |
+        Returns what happened to the signed-in person's account in the last 90 days, newest first: sign-ins, account creation, password resets, email verification and lockouts after too many wrong passwords. Only the person's own events can be read. The network is a /24 (IPv4) or /48 (IPv6), never a full address, and the device is "Browser on System". The response is never cached.
+
+        **Rate limit:** 300 requests per 10 minutes per account, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+          description: The `nextCursor` of the previous page.
+      responses:
+        "200":
+          description: One page of security events.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecurityEventPage"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/me/tokens:
+    get:
+      tags: [Users]
+      operationId: listMyTokens
+      summary: List your personal access tokens
+      description: |
+        Returns your tokens that still work (not revoked, not expired), newest first, at most five. The secret is never included. Needs a signed-in session: a personal access token cannot manage tokens.
+
+        **Rate limit:** read limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Your tokens.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiTokenList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The request was made with a personal access token, which cannot be used here.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+    post:
+      tags: [Users]
+      operationId: createMyToken
+      summary: Create a personal access token
+      description: |
+        Creates a read-only token for scripts and tools. The answer contains the secret in `token`. **It is shown this once**: only a hash is stored, so it cannot be shown again. The answer is never cached. Creating a token adds a line to your security activity and sends you an email.
+
+        A token starts with `cmn_`, always has an expiry (7, 30, 90 or 365 days) and at most five can be active at a time. Send it as `Authorization: Bearer cmn_...`. It can only call these read routes, and only with the scope shown:
+
+        | Scope | Routes |
+        | --- | --- |
+        | `read:profile` | `GET /users/me`, `GET /users/{username}` |
+        | `read:posts` | `GET /posts`, `GET /posts/{id}`, `GET /users/{username}/posts` |
+
+        Any other route answers 403, and a revoked, expired or unknown token answers 401. A token is limited to 120 requests a minute.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address, shared with the sign-in routes.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateApiTokenRequest"
+      responses:
+        "201":
+          description: The token, including its secret.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreatedApiToken"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended, or the request was made with a personal access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+  /users/me/tokens/{id}:
+    delete:
+      tags: [Users]
+      operationId: revokeMyToken
+      summary: Revoke a personal access token
+      description: |
+        Stops the token working at once. Adds a line to your security activity.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The token's `id`.
+      responses:
+        "204":
+          description: Revoked.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The account is suspended, or the request was made with a personal access token.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          description: There is no such token among yours, or it is already revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
   /users/me/blocks:
     get:
       tags: [Users]
@@ -1909,7 +2112,6 @@ paths:
                 avatarUrl: null
                 role: user
                 plus: false
-                emailVerified: true
                 createdAt: "2026-12-01T09:00:00.000Z"
                 postCount: 4
                 followerCount: 12
@@ -1945,6 +2147,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Username"
         - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/After"
         - $ref: "#/components/parameters/Limit"
       responses:
         "200":
@@ -1973,6 +2176,33 @@ paths:
                 error: User not found
         "429":
           $ref: "#/components/responses/TooManyRequests"
+
+  /users/suggestions:
+    get:
+      tags: [Users]
+      operationId: listSuggestedPeople
+      summary: People you may want to follow
+      description: |
+        Returns up to five people the signed-in person does not follow, who posted in the last 14 days. People who are followed by the most of the people you follow come first; ties go to the most recent poster. You never get yourself, someone you follow, someone you muted or blocked, someone who blocked you, or a banned account.
+
+        The answer is kept for one minute per person, and is dropped at once when you follow, unfollow, mute or block someone.
+
+        **Rate limit:** read limit.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: The suggestions, possibly an empty list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuggestedPeople"
+        "401":
+          description: Not signed in.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
 
   /users/{username}/followers:
     get:
@@ -2109,7 +2339,6 @@ paths:
                 avatarUrl: null
                 role: user
                 plus: false
-                emailVerified: true
                 createdAt: "2026-12-01T09:00:00.000Z"
                 postCount: 4
                 followerCount: 12
@@ -2226,6 +2455,31 @@ paths:
                 error: User not found
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /me/counts:
+    get:
+      tags: [Users]
+      operationId: getBadgeCounts
+      summary: Count your unread notifications and conversations
+      description: |
+        Returns both header badge counts in one request: how many notifications you have not read (muted and blocked people are not counted), and how many conversations have at least one message you have not read. The counts are of conversations, not of messages. The web app polls this route instead of calling the two single-count routes separately.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Both unread counts.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BadgeCounts"
+              example:
+                notifications: 2
+                messages: 1
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /messages:
     get:
       tags: [Messages]
@@ -2253,8 +2507,11 @@ paths:
       tags: [Messages]
       operationId: getUnreadConversationCount
       summary: Count conversations with unread messages
+      deprecated: true
       description: |
         Returns how many of your conversations have at least one message you have not read. The count is of conversations, not of messages. The web app uses it for the badge on the Messages link.
+
+        **Deprecated:** older open tabs still poll this route. New clients should use `GET /me/counts`, which returns both badge counts in one request.
 
         **Rate limit:** site-wide limit only.
       security:
@@ -2451,6 +2708,67 @@ paths:
                 error: Conversation not found
         "429":
           $ref: "#/components/responses/TooManyRequests"
+    delete:
+      tags: [Messages]
+      operationId: clearChat
+      summary: Clear a chat from your view
+      description: |
+        Removes the history of one of your conversations from your view only. The other person keeps seeing it until they clear it too; when both people have cleared it, the old messages are removed from the database.
+
+        **Rate limit:** 60 requests per 10 minutes per account, shared with sending messages, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+      responses:
+        "204":
+          description: The chat was cleared for you.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No conversation has that id, or you are not one of its two people.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Conversation not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+  /messages/{id}/{messageId}:
+    delete:
+      tags: [Messages]
+      operationId: deleteMessage
+      summary: Delete your own message
+      description: |
+        Deletes one message you sent, for both people. The message is removed from the database, not only hidden, and the other person's open screen is updated live.
+
+        **Rate limit:** 60 requests per 10 minutes per account, shared with sending messages, on top of the site-wide limit.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ConversationId"
+        - name: messageId
+          in: path
+          required: true
+          description: Id of the message to delete.
+          schema:
+            type: string
+      responses:
+        "204":
+          description: The message was deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: No such message, it is not in this conversation, or you did not send it. The answer is the same in each case on purpose.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Message not found
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /messages/{id}/read:
     post:
       tags: [Messages]
@@ -2507,8 +2825,11 @@ paths:
       tags: [Notifications]
       operationId: getUnreadNotificationCount
       summary: Count your unread notifications
+      deprecated: true
       description: |
         Returns how many notifications the signed-in person has not read yet. Muted and blocked people are not counted.
+
+        **Deprecated:** older open tabs still poll this route. New clients should use `GET /me/counts`, which returns both badge counts in one request.
 
         **Rate limit:** site-wide limit only.
       security:
@@ -2590,12 +2911,36 @@ paths:
         Finds posts that match the words you type, best match first. Only the public text of a post is
         searched, never paid content. Posts by people you have blocked or muted are left out.
 
+        Three optional filters narrow the results, alone or together. Any other value is a `400`.
+        Start a new search (no `cursor`) when a filter changes.
+
         **Rate limit:** 40 requests per minute per IP address, on top of the site-wide limit.
       security:
         - bearerAuth: []
       parameters:
         - $ref: "#/components/parameters/SearchText"
         - $ref: "#/components/parameters/SearchCursor"
+        - name: hasImage
+          in: query
+          required: false
+          description: "`true` returns only posts that have an image. `false` is the same as leaving it out."
+          schema:
+            type: string
+            enum: ["true", "false"]
+        - name: since
+          in: query
+          required: false
+          description: Only posts from the last day, week (7 days), month (30 days) or year (365 days). The server works out the date.
+          schema:
+            type: string
+            enum: [day, week, month, year]
+        - name: following
+          in: query
+          required: false
+          description: "`true` returns only posts by people you follow (not your own). `false` is the same as leaving it out."
+          schema:
+            type: string
+            enum: ["true", "false"]
       responses:
         "200":
           description: One page of matching posts.
@@ -2815,7 +3160,7 @@ paths:
             example:
               endpoint: https://fcm.googleapis.com/fcm/send/example-device-id
               keys:
-                p256dh: example-p256dh-public-key
+                p256dh: BF3D9tU85DD2YQSbCqUNBTMxXoVDDNurHCVF1pzmGpzcyg2geAA0HBo4J1Z7EpFxmS7A1TSIFZT5La6RJrsJPXA
                 auth: example-auth-secret
       responses:
         "204":
@@ -3167,7 +3512,9 @@ paths:
 
         Events that change things: a paid order unlocks a post for the buyer and records the sale for the creator (`order_created`), a refund removes the purchase and the sale (`order_refunded`), and every `subscription_*` event updates the person's Commune Plus status. Every other event is accepted and ignored, and so are test-mode events when the server does not accept test payments. These answer 200, so that the provider does not keep trying again.
 
-        The request body can be up to 200 KB. Only the fields shown in the example are read.
+        Events can arrive twice or in the wrong order. Each event is remembered for 90 days by a hash of its body, and one that was already applied is ignored (`ignored: duplicate`). A payment that arrives after the full refund of the same order is not recorded, and an older subscription event never replaces a newer one. If an event could not be applied, the answer is an error, and the provider's next try applies it. A subscription event that matches no account is not applied either (`ignored: unknown_account`): it answers 200, and can be sent again once the account is corrected. An event whose `updated_at` is more than 30 days old is refused.
+
+        The request body can be up to 200 KB. Only the fields shown in the example are read. To try the example, set `updated_at` to a recent time first, then sign the body.
 
         **Rate limit:** site-wide limit only, counted by the sender's IP address.
       security:
@@ -3193,6 +3540,7 @@ paths:
                     subtotal: 500
                     discount_total: 0
                     currency: USD
+                    updated_at: "2026-01-17T12:26:23.000000Z"
       responses:
         "200":
           description: The event was received, and either handled or deliberately ignored.
@@ -3203,7 +3551,7 @@ paths:
               example:
                 received: true
         "400":
-          description: The body is not valid JSON.
+          description: The body is not valid JSON, or the event is more than 30 days old (code `EVENT_TOO_OLD`).
           content:
             application/json:
               schema:
@@ -3218,6 +3566,14 @@ paths:
                 $ref: "#/components/schemas/Error"
               example:
                 error: Invalid signature
+        "409":
+          description: The same event is being applied right now by another delivery. The provider tries again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: This event is being processed
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":
@@ -3542,6 +3898,46 @@ paths:
                 error: Admins only
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /admin/slow-interactions:
+    get:
+      tags: [Admin]
+      operationId: listSlowInteractions
+      summary: List the slowest interactions of the last day
+      description: |
+        Admins only. Returns the slowest clicks, taps and key presses reported by a small sample of visitors in the last 24 hours, one line per page and element, slowest first, up to 20. Browsers that support it also report the scripts that were running. Nothing in the list identifies a person.
+
+        **Rate limit:** site-wide limit only.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Up to 20 lines, slowest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlowInteractionList"
+              example:
+                - route: /posts/:id
+                  target: button[data-testid="like"]
+                  worst: 340
+                  count: 4
+                  lastSeen: "2026-12-14T10:00:00.000Z"
+                  scripts:
+                    - source: https://commune-mu.vercel.app/assets/index-abc.js
+                      function: onClick
+                      duration: 210
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The person is not an admin, or the account is suspended or not verified yet.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Admins only
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /admin/errors/{id}/resolve:
     post:
       tags: [Admin]
@@ -3681,7 +4077,8 @@ components:
       bearerFormat: JWT
       description: |
         Access token from `POST /auth/login`, `POST /auth/register` or `POST /auth/google`.
-        Send it as `Authorization: Bearer <access token>`.
+        Send it as `Authorization: Bearer <access token>`. A read-only personal access token
+        (`cmn_...`, see `POST /users/me/tokens`) is sent the same way and works on a few read routes.
     refreshCookie:
       type: apiKey
       in: cookie
@@ -3714,6 +4111,13 @@ components:
       in: query
       required: false
       description: Where to continue. Use the `nextCursor` from the previous page. Leave it out for the first page.
+      schema:
+        type: string
+    After:
+      name: after
+      in: query
+      required: false
+      description: Loads the page of posts just newer than this post id, still newest first. Use the `previousCursor` of a page to get the page above it. Do not send it together with `cursor`.
       schema:
         type: string
     Limit:
@@ -3931,8 +4335,8 @@ components:
           description: The token from the verification link in the email (96 hexadecimal characters).
     PublicUser:
       type: object
-      description: A person's own account details.
-      required: [id, username, bio, avatarUrl, role, plus, emailVerified, createdAt]
+      description: A person's public account details, as anyone signed in may see them.
+      required: [id, username, bio, avatarUrl, role, plus, createdAt]
       properties:
         id:
           type: string
@@ -3948,11 +4352,19 @@ components:
         plus:
           type: boolean
           description: Has an active Commune Plus subscription.
-        emailVerified:
-          type: boolean
         createdAt:
           type: string
           format: date-time
+    SelfUser:
+      description: The signed-in person's own account details (`SelfUser` in `packages/shared`).
+      allOf:
+        - $ref: "#/components/schemas/PublicUser"
+        - type: object
+          required: [emailVerified]
+          properties:
+            emailVerified:
+              type: boolean
+              description: Sent only about the signed-in person, never about anyone else.
     UploadResponse:
       type: object
       required: [url]
@@ -4037,6 +4449,16 @@ components:
       properties:
         count:
           type: integer
+    BadgeCounts:
+      type: object
+      required: [notifications, messages]
+      properties:
+        notifications:
+          type: integer
+          description: Notifications you have not read yet.
+        messages:
+          type: integer
+          description: Conversations with at least one message you have not read.
     UpdateProfileRequest:
       type: object
       description: Send only the fields you want to change.
@@ -4159,6 +4581,26 @@ components:
             followsYou:
               type: boolean
               description: This person follows the signed-in person.
+    SuggestedPerson:
+      description: A person suggested under "Who to follow".
+      allOf:
+        - $ref: "#/components/schemas/FollowListItem"
+        - type: object
+          required: [mutualCount]
+          properties:
+            mutualCount:
+              type: integer
+              minimum: 0
+              description: How many of the people you follow also follow this person.
+    SuggestedPeople:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/SuggestedPerson"
     FollowListPage:
       type: object
       required: [items, nextCursor]
@@ -4190,6 +4632,107 @@ components:
       type: array
       items:
         $ref: "#/components/schemas/BlockedUser"
+    SecurityEvent:
+      type: object
+      required: [id, type, ip, device, createdAt]
+      properties:
+        id:
+          type: string
+        type:
+          type: string
+          enum:
+            [
+              account_created,
+              sign_in,
+              password_reset,
+              email_verified,
+              account_locked,
+              token_created,
+              token_used,
+              token_revoked,
+              refresh_reuse,
+            ]
+        ip:
+          type: [string, "null"]
+          description: The network the request came from (a /24 or /48), never a full address.
+          example: 203.0.113.0/24
+        device:
+          type: string
+          example: Firefox on Windows
+        createdAt:
+          type: string
+          format: date-time
+    ApiToken:
+      type: object
+      required: [id, name, prefix, scopes, createdAt, expiresAt, lastUsedAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        prefix:
+          type: string
+          description: The first characters of the token, to recognise it in a list.
+        scopes:
+          type: array
+          items:
+            type: string
+            enum: [read:profile, read:posts]
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: [string, "null"]
+          format: date-time
+          description: Null until first used, then updated at most once an hour.
+    CreatedApiToken:
+      allOf:
+        - $ref: "#/components/schemas/ApiToken"
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              description: The secret, starting with `cmn_`. Shown only in this answer.
+    ApiTokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ApiToken"
+    CreateApiTokenRequest:
+      type: object
+      required: [name, scopes, expiresInDays]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        scopes:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            enum: [read:profile, read:posts]
+        expiresInDays:
+          type: integer
+          enum: [7, 30, 90, 365]
+    SecurityEventPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SecurityEvent"
+        nextCursor:
+          type: [string, "null"]
+          description: The `cursor` to send for the next page, or null when there are no more.
     DataExport:
       type: object
       description: |
@@ -4249,6 +4792,10 @@ components:
             type: object
         subscription:
           type: [object, "null"]
+        securityActivity:
+          type: array
+          items:
+            type: object
         messagesSent:
           type: array
           items:
@@ -4258,7 +4805,7 @@ components:
       required: [user, accessToken]
       properties:
         user:
-          $ref: "#/components/schemas/PublicUser"
+          $ref: "#/components/schemas/SelfUser"
         accessToken:
           type: string
           description: Send this in the `Authorization` header as `Bearer <access token>`.
@@ -4329,6 +4876,9 @@ components:
         imageHeight:
           type: [integer, "null"]
           description: Image height in pixels. Older posts have none.
+        imageColor:
+          type: [string, "null"]
+          description: Main colour of the image as `#rrggbb`, shown while it loads. Older posts have none.
         author:
           $ref: "#/components/schemas/Author"
         likeCount:
@@ -4390,6 +4940,9 @@ components:
         nextCursor:
           type: [string, "null"]
           description: What to send to get the next page, or null when there are no more posts. Send it as `cursor` on routes that take a cursor, or as `page` on `GET /search/posts`.
+        previousCursor:
+          type: [string, "null"]
+          description: On `GET /posts`, `GET /users/{username}/posts` and `GET /communities/{slug}/posts` only. What to send as `after` to get the page just above this one, or null when this page starts at the top of the list. The web app uses it to load back pages it dropped from memory.
     CreatePostRequest:
       type: object
       required: [content]
@@ -4412,6 +4965,10 @@ components:
           minimum: 1
           maximum: 20000
           description: Image height in pixels. Only kept together with `imageWidth`.
+        imageColor:
+          type: [string, "null"]
+          pattern: "^#[0-9a-fA-F]{6}$"
+          description: Main colour of the image as `#rrggbb`, measured in the browser. Stored in lower case.
         community:
           type: [string, "null"]
           pattern: "^[a-z0-9_]{3,24}$"
@@ -4454,7 +5011,7 @@ components:
           description: Optional extra detail for the moderators.
     Comment:
       type: object
-      required: [id, postId, content, author, createdAt]
+      required: [id, postId, content, author, createdAt, editedAt]
       properties:
         id:
           type: string
@@ -4466,6 +5023,9 @@ components:
           $ref: "#/components/schemas/Author"
         createdAt:
           type: string
+          format: date-time
+        editedAt:
+          type: [string, "null"]
           format: date-time
     CommentPage:
       type: object
@@ -4879,8 +5439,8 @@ components:
           const: true
         ignored:
           type: string
-          enum: [test_mode]
-          description: Present when the event was a test-mode event and the server does not accept those.
+          enum: [test_mode, duplicate, unknown_account]
+          description: "Present when the event was not applied: `test_mode` for a test-mode event on a server that does not accept those, `duplicate` for an event that was already handled, `unknown_account` for a subscription that matches no account."
     ResolveReportRequest:
       type: object
       required: [action]
@@ -4985,6 +5545,40 @@ components:
           format: date-time
         resolved:
           type: boolean
+    SlowInteractionList:
+      type: array
+      items:
+        type: object
+        required: [route, target, worst, count, lastSeen, scripts]
+        properties:
+          route:
+            type: string
+            description: The page pattern, such as `/posts/:id`.
+          target:
+            type: string
+            description: The element, a tag with at most one data attribute. Never its text.
+          worst:
+            type: integer
+            description: The slowest time to the next paint, in milliseconds.
+          count:
+            type: integer
+            description: How many reports there were in the last 24 hours.
+          lastSeen:
+            type: string
+            format: date-time
+          scripts:
+            type: array
+            description: The scripts that were running during the worst report. Empty in browsers that do not report them.
+            items:
+              type: object
+              required: [source, function, duration]
+              properties:
+                source:
+                  type: string
+                function:
+                  type: string
+                duration:
+                  type: integer
     ErrorEventList:
       type: array
       items:

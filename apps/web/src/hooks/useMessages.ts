@@ -1,49 +1,71 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConversationDTO, MessageDTO, MessagePage } from "@commune/shared";
 import { api } from "../lib/api";
-import { isRealtimeConnected } from "../lib/realtime";
+import { createPollingBackoff } from "../lib/pollingBackoff";
+import { queryKeys, queryPolicy } from "../lib/queryKeys";
 import { useAuth } from "../store/auth";
+import { resetBadgeCountsBackoff, useBadgeCounts } from "./useBadgeCounts";
+import { deletedMessageIds } from "../lib/realtime";
 
 export type ThreadPage = MessagePage & { conversation?: ConversationDTO };
+
+const conversationsBackoff = createPollingBackoff<ConversationDTO[]>({
+  baseMs: 15_000,
+  maxMs: 120_000,
+  connectedMs: 120_000,
+  fingerprint: (data) =>
+    data
+      ?.map((c) => `${c.id}:${c.unread}:${c.lastMessage?.createdAt ?? ""}:${c.seenByOther}`)
+      .join("|") ?? "",
+});
+
+const threadBackoff = createPollingBackoff<ThreadPage>({
+  baseMs: 4_000,
+  maxMs: 60_000,
+  connectedMs: 60_000,
+  fingerprint: (page) =>
+    page
+      ? `${page.items.length}:${page.items[page.items.length - 1]?.id ?? ""}:${page.conversation?.seenByOther ?? ""}`
+      : "",
+});
 
 export function useConversations(enabled = true) {
   return useQuery({
     queryKey: ["conversations"],
-    queryFn: () => api<ConversationDTO[]>("/messages"),
+    queryFn: ({ signal }) => api<ConversationDTO[]>("/messages", { signal }),
     enabled,
+    ...queryPolicy.conversations,
     // The live connection delivers changes; polling is only a safety net while it is up.
-    refetchInterval: () => (isRealtimeConnected() ? 120_000 : 15_000),
+    refetchInterval: conversationsBackoff.interval,
+    refetchOnReconnect: "always",
   });
 }
 
-/** Number of conversations with unread messages (for the badge). */
+/** The message badge, read from the shared badge-counts query. */
 export function useUnreadMessages(enabled: boolean) {
-  return useQuery({
-    queryKey: ["unread-messages"],
-    queryFn: () => api<{ count: number }>("/messages/unread-count"),
-    enabled,
-    refetchInterval: () => (isRealtimeConnected() ? 180_000 : 30_000),
-  });
+  const query = useBadgeCounts(enabled);
+  return { ...query, data: query.data ? { count: query.data.messages } : undefined };
 }
 
-/** The newest page of a conversation: live through the socket, re-checked every 4 seconds without it. */
+/** The newest page of a conversation: live through the socket, backing off from 4 seconds without it. */
 export function useThread(id: string | undefined) {
   const qc = useQueryClient();
   return useQuery({
     queryKey: ["thread", id],
     enabled: Boolean(id),
-    queryFn: async () => {
-      const page = await api<ThreadPage>(`/messages/${id}`);
+    queryFn: async ({ signal }) => {
+      const page = await api<ThreadPage>(`/messages/${id}`, { signal });
       // Opening a thread marks it read on the server, so refresh the badges when it mattered.
       if ((page.conversation?.unread ?? 0) > 0) {
-        void qc.invalidateQueries({ queryKey: ["unread-messages"] });
+        void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
         void qc.invalidateQueries({ queryKey: ["conversations"] });
       }
       return page;
     },
-    refetchInterval: () => (isRealtimeConnected() ? 60_000 : 4_000),
+    refetchInterval: threadBackoff.interval,
     refetchIntervalInBackground: false,
-    staleTime: 0,
+    refetchOnReconnect: "always",
+    ...queryPolicy.realtime,
   });
 }
 
@@ -120,6 +142,8 @@ export function useSendMessage(id: string) {
       return { tempId };
     },
     onSuccess: (saved, _text, ctx) => {
+      threadBackoff.reset();
+      conversationsBackoff.reset();
       qc.setQueryData<ThreadPage>(key, (old) => {
         if (!old) return old;
         // The live event may already have delivered the saved message; then just drop the temp one.
@@ -145,7 +169,9 @@ export function useMarkRead(id: string) {
   return useMutation({
     mutationFn: () => api<void>(`/messages/${id}/read`, { method: "POST" }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["unread-messages"] });
+      resetBadgeCountsBackoff();
+      conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
       void qc.invalidateQueries({ queryKey: ["conversations"] });
     },
   });
@@ -162,6 +188,101 @@ export function useStartChat(username: string) {
           body: { text },
         },
       ),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["conversations"] }),
+    onSuccess: () => {
+      conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: ["conversations"] });
+    },
+  });
+}
+
+/** Deletes my own message for everyone. Removes it at once, puts it back if the request fails. */
+export function useDeleteMessage(id: string) {
+  const qc = useQueryClient();
+  const key = ["thread", id];
+  return useMutation({
+    mutationFn: (messageId: string) =>
+      api<void>(`/messages/${id}/${messageId}`, { method: "DELETE" }),
+    onMutate: async (messageId) => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<ThreadPage>(key);
+      const removed = previous?.items.find((m) => m.id === messageId);
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old ? { ...old, items: old.items.filter((m) => m.id !== messageId) } : old,
+      );
+      return { removed };
+    },
+    onError: (_err, _messageId, ctx) => {
+      // Put back only the deleted message, so anything that arrived meanwhile stays.
+      if (!ctx?.removed) return;
+      const removed = ctx.removed;
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old ? { ...old, items: mergeMessages(old.items, [removed]) } : old,
+      );
+    },
+    onSuccess: () => {
+      conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["conversations"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
+    },
+  });
+}
+
+/** Clears this chat from my view only. Empties it at once, puts it back if the request fails. */
+export function useClearChat(id: string) {
+  const qc = useQueryClient();
+  const key = ["thread", id];
+  return useMutation({
+    mutationFn: () => api<void>(`/messages/${id}`, { method: "DELETE" }),
+    onMutate: async () => {
+      await qc.cancelQueries({ queryKey: key });
+      const previous = qc.getQueryData<ThreadPage>(key);
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old
+          ? {
+              ...old,
+              items: [],
+              nextCursor: null,
+              conversation: old.conversation && {
+                ...old.conversation,
+                lastMessage: null,
+                unread: 0,
+              },
+            }
+          : old,
+      );
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      // Put back the cleared messages, keeping anything that arrived meanwhile.
+      const previous = ctx?.previous;
+      if (!previous) return;
+      qc.setQueryData<ThreadPage>(key, (old) =>
+        old
+          ? {
+              ...old,
+              items: mergeMessages(
+                old.items,
+                previous.items.filter((m) => !deletedMessageIds(id).includes(m.id)),
+              ),
+              nextCursor: previous.nextCursor,
+              conversation:
+                old.conversation && previous.conversation
+                  ? {
+                      ...old.conversation,
+                      lastMessage: previous.conversation.lastMessage,
+                      unread: previous.conversation.unread,
+                    }
+                  : (previous.conversation ?? old.conversation),
+            }
+          : previous,
+      );
+    },
+    onSuccess: () => {
+      conversationsBackoff.reset();
+      void qc.invalidateQueries({ queryKey: key });
+      void qc.invalidateQueries({ queryKey: ["conversations"] });
+      void qc.invalidateQueries({ queryKey: queryKeys.badgeCounts() });
+    },
   });
 }

@@ -1,8 +1,16 @@
 import type { Request, Response } from "express";
-import mongoose from "mongoose";
-import type { ClientErrorInput, ErrorEventDTO } from "@commune/shared";
+import mongoose, { type InsertManyOptions } from "mongoose";
+import type {
+  ClientErrorInput,
+  ErrorEventDTO,
+  SlowInteractionDTO,
+  SlowInteractionInput,
+} from "@commune/shared";
+import { lightWrite } from "../config/lightWrite.js";
 import { ErrorEvent } from "../models/ErrorEvent.js";
+import { SlowInteraction } from "../models/SlowInteraction.js";
 import { recordError } from "../services/errorTracker.js";
+import { runInBackground } from "../utils/background.js";
 import { notFound } from "../utils/errors.js";
 
 /** Liveness: the process is up. Cheap, no database. */
@@ -74,14 +82,22 @@ export function describeViolation(payload: unknown): { message: string; route: s
   return { message: `${directive} ${mode} ${blocked}`, route };
 }
 
-/** Receives Content-Security-Policy reports. Public (browsers send them), rate limited. */
+/**
+ * Receives Content-Security-Policy reports. Public (browsers send them), rate limited. The report
+ * is stored in the background: vercelHandler.ts lets this route answer before the database is up.
+ */
 export async function reportCsp(req: Request, res: Response) {
   const found = describeViolation(req.body);
-  if (found) await recordError({ source: "csp", message: found.message, route: found.route });
+  if (found) {
+    runInBackground(
+      () => recordError({ source: "csp", message: found.message, route: found.route }),
+      "csp report",
+    );
+  }
   res.status(204).end();
 }
 
-function toDTO(e: {
+export function toDTO(e: {
   _id: unknown;
   source: string;
   message: string;
@@ -94,9 +110,10 @@ function toDTO(e: {
   lastSeen: Date;
   resolved?: boolean | null;
 }): ErrorEventDTO {
+  const source = e.source === "web" || e.source === "csp" ? e.source : "api";
   return {
     id: String(e._id),
-    source: e.source === "web" ? "web" : "api",
+    source,
     message: e.message,
     route: e.route ?? "",
     status: e.status ?? null,
@@ -120,4 +137,55 @@ export async function resolveError(req: Request, res: Response) {
   const result = await ErrorEvent.updateOne({ _id: id }, { $set: { resolved: true } });
   if (result.matchedCount === 0) throw notFound("Error not found");
   res.status(204).end();
+}
+
+/** A slow click, tap or key press reported by a sampled browser. Public, rate limited, no data kept about the person. */
+export async function reportSlowInteraction(req: Request, res: Response) {
+  const body = req.body as SlowInteractionInput;
+  // A sampled diagnostic: losing one is harmless, so a lighter write (docs/DATABASE.md).
+  await SlowInteraction.insertMany(
+    [{ route: body.route, target: body.target, duration: body.duration, scripts: body.scripts }],
+    lightWrite<InsertManyOptions>(),
+  );
+  res.status(204).end();
+}
+
+/** How many slow interactions the admin page lists, and how far back it looks. */
+const SLOW_LIST_LIMIT = 20;
+const SLOW_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** The worst interactions of the last day, one line per route and element, slowest first. */
+export async function listSlowInteractions(_req: Request, res: Response) {
+  const since = new Date(Date.now() - SLOW_WINDOW_MS);
+  const rows = await SlowInteraction.aggregate<{
+    _id: { route: string; target: string };
+    worst: number;
+    count: number;
+    lastSeen: Date;
+    scripts: SlowInteractionDTO["scripts"];
+  }>([
+    { $match: { createdAt: { $gte: since } } },
+    { $sort: { duration: -1 } },
+    {
+      $group: {
+        _id: { route: "$route", target: "$target" },
+        worst: { $max: "$duration" },
+        count: { $sum: 1 },
+        lastSeen: { $max: "$createdAt" },
+        // Sorted slowest first above, so this is the scripts of the worst report.
+        scripts: { $first: "$scripts" },
+      },
+    },
+    { $sort: { worst: -1 } },
+    { $limit: SLOW_LIST_LIMIT },
+  ]);
+  const out: SlowInteractionDTO[] = rows.map((r) => ({
+    route: r._id.route,
+    target: r._id.target,
+    worst: r.worst,
+    count: r.count,
+    lastSeen: r.lastSeen.toISOString(),
+    scripts: r.scripts ?? [],
+  }));
+  res.json(out);
 }

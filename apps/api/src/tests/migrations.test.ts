@@ -2,6 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { up as lowercaseUsernamesUp } from "../migrations/0001-lowercase-usernames.js";
+import { up as removeOrphanPostViewsUp } from "../migrations/0002-remove-orphan-post-views.js";
 import {
   type Db,
   type Migration,
@@ -18,6 +19,9 @@ function matches(doc: Doc, filter: Doc): boolean {
     const val = doc[key];
     if (cond && typeof cond === "object" && !Array.isArray(cond) && !(cond instanceof Date)) {
       const ops = cond as Record<string, unknown>;
+      if ("$in" in ops) {
+        if (!(ops.$in as unknown[]).some((v) => String(v) === String(val))) return false;
+      }
       if ("$lte" in ops) {
         if (!(val instanceof Date) || !(ops.$lte instanceof Date) || val > ops.$lte) {
           return false;
@@ -91,6 +95,22 @@ function createMemoryDb() {
         return { deletedCount: 1 };
       },
       updateMany: async () => ({ modifiedCount: 0, matchedCount: 0 }),
+      deleteMany: async (filter: Doc) => {
+        const rows = getRows(name);
+        const before = rows.length;
+        const kept = rows.filter((d) => !matches(d, filter));
+        rows.splice(0, rows.length, ...kept);
+        return { deletedCount: before - kept.length };
+      },
+      // Only the `{ $group: { _id: "$field" } }` stage the migrations use.
+      aggregate: (pipeline: { $group: { _id: string } }[]) => {
+        const field = pipeline[0]!.$group._id.slice(1);
+        const seen = new Map<string, unknown>();
+        for (const d of getRows(name)) seen.set(String(d[field]), d[field]);
+        return (async function* () {
+          for (const _id of seen.values()) yield { _id };
+        })();
+      },
     }),
   };
 
@@ -298,5 +318,26 @@ describe("migration runner", () => {
       id: "0001-lowercase-usernames",
       up: lowercaseUsernamesUp,
     });
+  });
+
+  it("0002-remove-orphan-post-views deletes only the views of posts that are gone", async () => {
+    const { db, getRows } = createMemoryDb();
+    const kept = "post-kept";
+    getRows("posts").push({ _id: kept });
+    getRows("postviews").push(
+      { post: kept, viewer: "a", day: "2026-12-01" },
+      { post: "post-deleted", viewer: "a", day: "2026-12-01" },
+      { post: "post-deleted", viewer: "b", day: "2026-12-02" },
+    );
+
+    await assertMigrationIdempotent(db, {
+      id: "0002-remove-orphan-post-views",
+      up: removeOrphanPostViewsUp,
+    });
+
+    expect(getRows("postviews")).toEqual([{ post: kept, viewer: "a", day: "2026-12-01" }]);
+    // Nothing left to delete: running up() again changes nothing.
+    await removeOrphanPostViewsUp(db);
+    expect(getRows("postviews")).toHaveLength(1);
   });
 });

@@ -109,6 +109,30 @@ describe("toPostDTO image size", () => {
   });
 });
 
+describe("image colour", () => {
+  const imageUrl = "/uploads/0123456789abcdef0123456789abcdef.jpg";
+
+  it("returns the stored colour with the image, null without one", () => {
+    expect(toPostDTO(makePost({ imageUrl, imageColor: "#336699" }), false, false).imageColor).toBe(
+      "#336699",
+    );
+    expect(toPostDTO(makePost({ imageUrl }), false, false).imageColor).toBeNull();
+    expect(
+      toPostDTO(makePost({ imageUrl: null, imageColor: "#336699" }), false, false).imageColor,
+    ).toBeNull();
+  });
+
+  it("accepts #rrggbb, stores it in lower case, and rejects anything else", () => {
+    const parse = (imageColor: string) =>
+      createPostSchema.safeParse({ content: "", imageUrl, imageColor });
+    const ok = parse("#A1B2C3");
+    expect(ok.success && ok.data.imageColor).toBe("#a1b2c3");
+    for (const bad of ["red", "#fff", "#12345g", "url(x)", "#1234567", "javascript:1"]) {
+      expect(parse(bad).success, bad).toBe(false);
+    }
+  });
+});
+
 describe("createPostSchema image size", () => {
   const imageUrl = "/uploads/0123456789abcdef0123456789abcdef.jpg";
 

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../app.js";
 import { Block } from "../models/Block.js";
 import { Post } from "../models/Post.js";
+import { clearPublicFeedCache } from "../controllers/publicController.js";
 import { clearNewsCache } from "../services/newsService.js";
 import { signAccessToken } from "../utils/tokens.js";
 import { call, mockUser } from "./helpers.js";
@@ -58,6 +59,7 @@ describe("conditional requests on public lists", () => {
     vi.spyOn(Post, "find").mockReturnValueOnce(chain([row("Hello")]));
     const first = await request(app).get("/api/public/posts");
 
+    await clearPublicFeedCache();
     vi.spyOn(Post, "find").mockReturnValueOnce(chain([row("Hello, edited")]));
     const changed = await request(app)
       .get("/api/public/posts")

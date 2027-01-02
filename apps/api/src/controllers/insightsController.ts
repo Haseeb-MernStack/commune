@@ -36,6 +36,17 @@ export async function get(req: Request, res: Response) {
     ]),
     PostView.aggregate<{ _id: string; views: number }>([
       { $match: { author, day: { $gte: days[0] } } },
+      // Exclude views of posts already deleted while background cleanup is still running.
+      {
+        $lookup: {
+          from: Post.collection.name,
+          localField: "post",
+          foreignField: "_id",
+          pipeline: [{ $project: { _id: 1 } }],
+          as: "postDoc",
+        },
+      },
+      { $match: { "postDoc.0": { $exists: true } } },
       { $group: { _id: "$day", views: { $sum: 1 } } },
     ]),
     Follow.countDocuments({ following: author }),

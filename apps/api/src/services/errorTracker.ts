@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
+import { lightWrite } from "../config/lightWrite.js";
 import { ErrorEvent } from "../models/ErrorEvent.js";
 import { validRequestId } from "../utils/requestId.js";
 import { reserveMail } from "./mailQuota.js";
@@ -95,6 +96,8 @@ export async function recordError(report: ErrorReport): Promise<void> {
           ...(requestId ? { requestId } : {}),
         },
       },
+      // Error reports are best effort: a lost repeat count is harmless (docs/DATABASE.md).
+      lightWrite(),
     ).lean();
     if (known) return;
     if ((await eventCount()) >= MAX_EVENTS) return;

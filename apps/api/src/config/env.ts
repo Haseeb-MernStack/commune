@@ -5,6 +5,14 @@ import { z } from "zod";
 // Load the repo-root .env during local development; real env vars win in production.
 dotenv.config({ path: path.resolve(process.cwd(), "../../.env") });
 
+/** Default for EMAIL_DAILY_LIMIT; docs/LIMITS.md lists this value. */
+export const EMAIL_DAILY_LIMIT_DEFAULT = 100;
+
+export const logSampleRateSchema = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+  z.coerce.number().min(0).max(1).default(0.1),
+);
+
 const schema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().default(4000),
@@ -33,7 +41,7 @@ const schema = z.object({
   RESEND_API_KEY: z.string().optional(),
   // Most emails the whole site may send in 24 hours. Resend's free plan allows 100 a day, so
   // raise this only when your plan does. When it is reached, new emails wait until tomorrow.
-  EMAIL_DAILY_LIMIT: z.coerce.number().int().min(1).default(100),
+  EMAIL_DAILY_LIMIT: z.coerce.number().int().min(1).default(EMAIL_DAILY_LIMIT_DEFAULT),
   EMAIL_FROM: z
     .string()
     .default("")
@@ -88,6 +96,16 @@ const schema = z.object({
     .string()
     .default("")
     .transform((v) => v.trim() || undefined),
+  // Optional shared cache (an Upstash-style Redis reached over HTTPS). Set both to share cached
+  // data between serverless instances. Without them each instance keeps its own memory cache.
+  REDIS_REST_URL: z
+    .string()
+    .default("")
+    .transform((v) => v.trim().replace(/\/+$/, "") || undefined),
+  REDIS_REST_TOKEN: z
+    .string()
+    .default("")
+    .transform((v) => v.trim() || undefined),
   // Where "new error" alerts are emailed (needs RESEND_API_KEY). Falls back to CONTACT_EMAIL.
   ALERT_EMAIL: z
     .string()
@@ -109,6 +127,9 @@ const schema = z.object({
     .enum(["true", "false"])
     .default("false")
     .transform((v) => v === "true"),
+  // Fraction of fast (<500ms) 2xx/3xx HTTP requests to log (0..1). Errors (4xx/5xx) and slow
+  // requests are always logged; set to 1 to log every request.
+  LOG_SAMPLE_RATE: logSampleRateSchema,
   // Comma-separated domains allowed even if they appear on the disposable email list.
   ALLOWED_EMAIL_DOMAINS: z
     .string()
