@@ -17,6 +17,8 @@ const TOKEN = "a".repeat(96);
 const USER_ID = "507f1f77bcf86cd799439011";
 const auth = { Authorization: `Bearer ${signAccessToken(USER_ID)}` };
 
+const VERCEL_REQUEST_CONTEXT = Symbol.for("@vercel/request-context");
+
 const chain = (value: unknown) => ({ select: () => ({ lean: () => Promise.resolve(value) }) });
 
 beforeEach(() => {
@@ -27,6 +29,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("POST /api/auth/forgot-password", () => {
@@ -65,6 +68,19 @@ describe("POST /api/auth/forgot-password", () => {
     expect(stored.purpose).toBe("reset_password");
     expect(stored.tokenHash).toBe(hashToken(raw!));
     expect(stored.tokenHash).not.toBe(raw);
+  });
+
+  it("keeps the server awake until the email is sent", async () => {
+    vi.spyOn(User, "findOne").mockReturnValue(
+      chain({ _id: USER_ID, email: "sam@example.com", username: "sam", banned: false }) as never,
+    );
+    const waitUntil = vi.fn();
+    vi.stubGlobal(VERCEL_REQUEST_CONTEXT as never, { get: () => ({ waitUntil }) });
+    const res = await request(app)
+      .post("/api/auth/forgot-password")
+      .send({ email: "sam@example.com" });
+    expect(res.status).toBe(202);
+    expect(waitUntil).toHaveBeenCalledTimes(1);
   });
 
   it("does not email suspended accounts", async () => {
@@ -170,6 +186,24 @@ describe("POST /api/auth/resend-verification", () => {
     expect(res.status).toBe(204);
     expect(sendMail).toHaveBeenCalledTimes(1);
     expect(vi.mocked(sendMail).mock.calls[0]![0].text).toContain("/verify-email?token=");
+  });
+
+  it("answers while the email is still on its way", async () => {
+    vi.spyOn(User, "findById").mockReturnValue(
+      chain({
+        _id: USER_ID,
+        email: "sam@example.com",
+        username: "sam",
+        emailVerified: false,
+      }) as never,
+    );
+    vi.mocked(sendMail).mockReturnValue(new Promise(() => {}));
+    const answered = request(app)
+      .post("/api/auth/resend-verification")
+      .set(auth)
+      .then((res) => res.status);
+    const late = new Promise((resolve) => setTimeout(() => resolve("no answer"), 1_000));
+    expect(await Promise.race([answered, late])).toBe(204);
   });
 
   it("does nothing for an already verified user", async () => {

@@ -2,6 +2,7 @@ import type { ErrorRequestHandler, RequestHandler } from "express";
 import type { ApiErrorBody, ApiErrorCode } from "@commune/shared";
 import { logger } from "../config/logger.js";
 import { recordError } from "../services/errorTracker.js";
+import { runInBackground } from "../utils/background.js";
 import { AppError } from "../utils/errors.js";
 import { validRequestId } from "../utils/requestId.js";
 
@@ -63,14 +64,18 @@ export const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   }
   (req.log ?? logger).error({ err, ...(requestId ? { requestId } : {}) }, "Unhandled error");
   const e = err instanceof Error ? err : new Error(String(err));
-  void recordError({
-    source: "api",
-    message: e.message || e.name,
-    stack: e.stack,
-    route: `${req.method} ${req.baseUrl}${req.route?.path ?? req.path}`,
-    status: 500,
-    requestId,
-  });
+  runInBackground(
+    () =>
+      recordError({
+        source: "api",
+        message: e.message || e.name,
+        stack: e.stack,
+        route: `${req.method} ${req.baseUrl}${req.route?.path ?? req.path}`,
+        status: 500,
+        requestId,
+      }),
+    "error report",
+  );
   // The request id is also in the server log, so a user's report can be matched to it.
   res.status(500).json(errorBody(req, "Something went wrong", "INTERNAL"));
 };

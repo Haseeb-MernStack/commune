@@ -7,6 +7,7 @@ import { AuthToken } from "../models/AuthToken.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { User } from "../models/User.js";
 import { invalidateAccount } from "./accountCache.js";
+import { runInBackground } from "../utils/background.js";
 import { badRequest } from "../utils/errors.js";
 import { hashPassword } from "../utils/password.js";
 import { QuotaError } from "./quota.js";
@@ -55,15 +56,25 @@ export async function sendVerificationEmail(user: Recipient, ip?: string) {
   await reserveMail({ kind: "verify_email", to: user.email, ip });
   const token = await createToken(user._id, "verify_email");
   const link = `${env.CLIENT_ORIGIN}/verify-email?token=${token}`;
-  await sendMail(verifyEmailMail(user.email, user.username, link));
+  runInBackground(
+    () =>
+      sendMail(verifyEmailMail(user.email, user.username, link)).catch((err: unknown) =>
+        logger.error({ err }, "Could not send verification email"),
+      ),
+    "verification email",
+  );
 }
 
 /** For flows where the caller must not wait on, or learn about, email delivery. */
 export function sendVerificationEmailInBackground(user: Recipient, ip?: string) {
-  sendVerificationEmail(user, ip).catch((err: unknown) =>
-    err instanceof QuotaError
-      ? logger.warn({ ip }, "Verification email skipped: email limit reached")
-      : logger.error({ err }, "Could not send verification email"),
+  runInBackground(
+    () =>
+      sendVerificationEmail(user, ip).catch((err: unknown) =>
+        err instanceof QuotaError
+          ? logger.warn({ ip }, "Verification email skipped: email limit reached")
+          : logger.error({ err }, "Could not prepare verification email"),
+      ),
+    "verification email",
   );
 }
 
@@ -87,8 +98,12 @@ export async function requestPasswordReset(email: string, ip?: string) {
   }
   const token = await createToken(user._id, "reset_password");
   const link = `${env.CLIENT_ORIGIN}/reset-password?token=${token}`;
-  sendMail(resetPasswordMail(user.email, user.username, link)).catch((err: unknown) =>
-    logger.error({ err }, "Could not send password reset email"),
+  runInBackground(
+    () =>
+      sendMail(resetPasswordMail(user.email, user.username, link)).catch((err: unknown) =>
+        logger.error({ err }, "Could not send password reset email"),
+      ),
+    "password reset email",
   );
 }
 

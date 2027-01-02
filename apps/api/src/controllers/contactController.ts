@@ -4,6 +4,7 @@ import { logger } from "../config/logger.js";
 import { ContactMessage } from "../models/ContactMessage.js";
 import { reserveMail } from "../services/mailQuota.js";
 import { sendMail } from "../services/mailService.js";
+import { runInBackground } from "../utils/background.js";
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -24,18 +25,21 @@ export async function send(req: Request, res: Response) {
 
   await ContactMessage.create({ name, email, message });
 
-  if (env.CONTACT_EMAIL) {
-    // Best effort: the message is already saved, so a mail failure must not fail the request.
-    try {
-      await sendMail({
-        to: env.CONTACT_EMAIL,
-        subject: `Commune contact: ${name}`.slice(0, 120),
-        text: `From: ${name} <${email}>\n\n${message}`,
-        html: `<p><strong>${escapeHtml(name)}</strong> &lt;${escapeHtml(email)}&gt;</p><p>${escapeHtml(message).replace(/\n/g, "<br>")}</p>`,
-      });
-    } catch (err) {
-      logger.error({ err: String(err) }, "Could not email contact message");
-    }
+  const to = env.CONTACT_EMAIL;
+  if (to) {
+    // Best effort: the message is already saved, so the visitor does not wait for the email.
+    runInBackground(
+      () =>
+        sendMail({
+          to,
+          subject: `Commune contact: ${name}`.slice(0, 120),
+          text: `From: ${name} <${email}>\n\n${message}`,
+          html: `<p><strong>${escapeHtml(name)}</strong> &lt;${escapeHtml(email)}&gt;</p><p>${escapeHtml(message).replace(/\n/g, "<br>")}</p>`,
+        }).catch((err: unknown) =>
+          logger.error({ err: String(err) }, "Could not email contact message"),
+        ),
+      "contact email",
+    );
   }
   res.status(201).json({ ok: true });
 }
