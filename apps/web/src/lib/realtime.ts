@@ -5,6 +5,7 @@ import type {
   MessageReadEvent,
   MessageDeletedEvent,
   PresenceEvent,
+  ServerRestartEvent,
   TypingEvent,
 } from "@commune/shared";
 import { getAccessToken, tryRefresh } from "./api";
@@ -32,6 +33,7 @@ export const realtimeEnabled = Boolean(URL);
 
 const TYPING_SHOWN_MS = 4000;
 const RECONNECT_NOTICE_MS = 3000;
+const RECONNECT_DELAY_MS = 1000;
 
 // ---- A tiny store so components can react to connection, typing and presence changes. ----
 interface State {
@@ -168,7 +170,7 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
     // A function, so every (re)connect uses the newest access token.
     auth: (cb) => cb({ token: getAccessToken() }),
     transports: ["websocket", "polling"],
-    reconnectionDelay: 1000,
+    reconnectionDelay: RECONNECT_DELAY_MS,
     reconnectionDelayMax: 30_000,
     randomizationFactor: 0.5,
   });
@@ -197,6 +199,12 @@ function connect(io: typeof import("socket.io-client").io, handlers: RealtimeHan
     setState({ connected: false });
     scheduleReconnectingNotice();
     if (err.message === "unauthorized") void renewAndReconnect();
+  });
+
+  // The service is about to restart: wait as long as it says, once, then back off as usual.
+  s.on("server:restart", ({ delayMs }: ServerRestartEvent) => {
+    s.io.reconnectionDelay(delayMs);
+    s.io.once("reconnect_attempt", () => s.io.reconnectionDelay(RECONNECT_DELAY_MS));
   });
 
   document.addEventListener("visibilitychange", sendVisibility);

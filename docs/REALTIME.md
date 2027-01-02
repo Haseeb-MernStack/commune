@@ -31,6 +31,7 @@ Browser ──REST (send, save, read)──► Vercel API ──► MongoDB
 | `conversation:join/leave` | browser → service | Verified membership, needed for typing and presence |
 | `typing` | browser ↔ browser | Throttled to one event per 2.5 s |
 | `presence` | service → conversation | Other person came online or went offline |
+| `server:restart` | service → browser | The service is stopping: wait `delayMs`, then reconnect |
 
 ## Security
 
@@ -72,6 +73,14 @@ a VPS. A `render.yaml` blueprint is included.
 Free hosting note: a sleeping service means the first connection can take around a minute and
 drops after idle time. The app keeps working through polling meanwhile, but for real users use an
 always-on plan.
+
+## Restarts and deploys
+
+On `SIGTERM` the service takes no new connections, sends every open one `server:restart` with a
+random `delayMs` of 1 to 10 seconds, and closes them in small groups, all within 4 seconds. The browser
+waits about that long (Socket.IO varies it by up to half) before its first attempt, so a deploy is
+not followed by everyone reconnecting in the same second. Meanwhile the app polls, as it does
+whenever the service is down.
 
 ## Local development
 
