@@ -11,6 +11,7 @@ import {
 import { logger } from "../config/logger.js";
 import { ApiToken } from "../models/ApiToken.js";
 import { User } from "../models/User.js";
+import { runInBackground } from "../utils/background.js";
 import { badRequest, notFound } from "../utils/errors.js";
 import type { ClientContext } from "../utils/clientInfo.js";
 import { tokenCreatedMail } from "./emailTemplates.js";
@@ -95,7 +96,10 @@ export async function createToken(
     expiresAt: new Date(now.getTime() + input.expiresInDays * DAY_MS),
   });
   void recordSecurityEvent(userId, "token_created", client);
-  void notifyOwner(userId, input.name, input.scopes, doc.expiresAt);
+  runInBackground(
+    () => notifyOwner(userId, input.name, input.scopes, doc.expiresAt),
+    "new token notice",
+  );
   return { ...toDTO(doc.toObject() as unknown as Row), token: secret };
 }
 

@@ -35,12 +35,16 @@ export async function ready(_req: Request, res: Response) {
 /** Errors reported by the browser. Public (errors can happen before login), rate limited. */
 export async function reportClientError(req: Request, res: Response) {
   const body = req.body as ClientErrorInput;
-  await recordError({
-    source: "web",
-    message: body.message,
-    stack: body.stack,
-    route: body.path.split("?")[0],
-  });
+  runInBackground(
+    () =>
+      recordError({
+        source: "web",
+        message: body.message,
+        stack: body.stack,
+        route: body.path.split("?")[0],
+      }),
+    "browser error report",
+  );
   res.status(204).end();
 }
 
