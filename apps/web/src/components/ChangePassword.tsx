@@ -31,6 +31,9 @@ export default function ChangePassword() {
   const set = (key: keyof typeof EMPTY) => (e: { target: { value: string } }) => {
     const { value } = e.target;
     setFields((f) => ({ ...f, [key]: value }));
+    setInvalid(null);
+    // Not while it is being saved: the pending state is what stops a second submit.
+    if (!change.isPending) change.reset();
   };
 
   const submit = (e: FormEvent) => {

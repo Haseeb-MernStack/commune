@@ -138,7 +138,10 @@ export async function resetPassword(raw: string, password: string, client?: Clie
   // Receiving the email also proves the mailbox is theirs, so mark it verified.
   await User.updateOne(
     { _id: userId },
-    { $set: { passwordHash, emailVerified: true, failedLogins: 0, lockUntil: null } },
+    {
+      $set: { passwordHash, emailVerified: true, failedLogins: 0, lockUntil: null },
+      $inc: { sessionVersion: 1 },
+    },
   );
   invalidateAccount(userId);
   // Sign the account out everywhere: a reset usually means someone else may have had access.

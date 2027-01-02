@@ -169,6 +169,10 @@ describe("POST /api/auth/google: accounts", () => {
     expect(existing.googleId).toBe("google-sub-1");
     expect(existing.emailVerified).toBe(true);
     expect(existing.passwordHash).not.toBe("old-hash");
+    expect(existing.sessionVersion).toBe(1);
+    expect(RefreshToken.create).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionVersion: 1 }),
+    );
     expect(save).toHaveBeenCalled();
     expect(RefreshToken.deleteMany).toHaveBeenCalledWith({ user: existing._id });
   });

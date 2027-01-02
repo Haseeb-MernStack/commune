@@ -118,7 +118,9 @@ acts, and someone at an unlocked browser could try to take the account over.
   passwords, 15 minutes), so the route gives no extra guesses. A locked account and a wrong
   password get the same answer.
 - Every refresh token and every open reset link of the account is deleted, and the browser that made
-  the change gets a new session. Access tokens that were already handed out are not looked up in the
+  the change gets a new session. The account's `sessionVersion` goes up in the same write as the
+  password (also on a reset), and a refresh token made under an older number is refused, so a sign-in
+  or refresh that was under way during the change leaves no lasting session. Access tokens that were already handed out are not looked up in the
   database, so they work until they expire: 15 minutes at most.
 - The owner gets a `password_changed` line in the security activity and an email without any link. The
   email is not counted per visitor, so whoever makes the change cannot use up that limit first to

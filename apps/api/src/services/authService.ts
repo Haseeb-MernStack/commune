@@ -57,13 +57,14 @@ const USED_TOKEN_KEEP_MS = 24 * 60 * 60 * 1000;
 
 async function issueSession(
   res: Response,
-  user: Parameters<typeof toSelfUser>[0],
+  user: Parameters<typeof toSelfUser>[0] & { sessionVersion?: number | null },
   family: Types.ObjectId = new Types.ObjectId(),
 ) {
   const { token, hash } = generateRefreshToken();
   await RefreshToken.create({
     user: user._id,
     family,
+    sessionVersion: user.sessionVersion ?? 0,
     tokenHash: hash,
     expiresAt: new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000),
   });
@@ -186,26 +187,41 @@ export async function changePassword(
     // would count every wrong password twice.
     throw forbidden("That password is not correct");
   }
+  const passwordHash = await hashPassword(input.newPassword);
+  // Before the change: when this fails nothing has changed yet and the person can try again.
+  await AuthToken.deleteMany({ user: user._id, purpose: "reset_password" });
+  const sessionVersion = (user.sessionVersion ?? 0) + 1;
   // Only the hash that was just checked is replaced, so a reset in the meantime is never undone.
   const updated = await User.updateOne(
     { _id: user._id, passwordHash: user.passwordHash },
     {
       $set: {
-        passwordHash: await hashPassword(input.newPassword),
+        passwordHash,
         failedLogins: 0,
         lockUntil: null,
+        sessionVersion,
       },
     },
   );
   if (updated.matchedCount === 0) {
     throw conflict("Your password was changed somewhere else. Log in again.");
   }
-  await RefreshToken.deleteMany({ user: user._id });
-  await AuthToken.deleteMany({ user: user._id, purpose: "reset_password" });
+  user.sessionVersion = sessionVersion;
+  // The new version already ended the old sessions, so a failure here only leaves rows behind until
+  // they expire. It must not hide from the person that their password did change.
+  await RefreshToken.deleteMany({ user: user._id }).catch((err: unknown) =>
+    logger.warn({ err }, "Could not delete the sessions from before a password change"),
+  );
   await recordSecurityEvent(user._id, "password_changed", client);
   sendPasswordChangedNotice(user, client);
   return issueSession(res, user);
 }
+
+/** False for a session from before the password was last changed. */
+const isCurrentSession = (
+  session: { sessionVersion?: number | null },
+  user: { sessionVersion?: number | null },
+) => (session.sessionVersion ?? 0) === (user.sessionVersion ?? 0);
 
 /**
  * Rotates the refresh token: the presented token is marked used and a new one issued in the same
@@ -248,7 +264,12 @@ export async function refresh(
       // A near-simultaneous request: the other tab already holds the new token, so give this
       // one its own in the same family rather than signing both out.
       const user = await User.findById(earlier.user);
-      if (user && !user.banned && earlier.expiresAt.getTime() > now) {
+      if (
+        user &&
+        !user.banned &&
+        isCurrentSession(earlier, user) &&
+        earlier.expiresAt.getTime() > now
+      ) {
         return issueSession(res, user, family);
       }
     }
@@ -257,7 +278,7 @@ export async function refresh(
   }
 
   const user = await User.findById(record.user);
-  if (record.expiresAt.getTime() < now || !user || user.banned) {
+  if (record.expiresAt.getTime() < now || !user || user.banned || !isCurrentSession(record, user)) {
     clearRefreshCookie(res);
     throw unauthorized("Session expired");
   }
@@ -308,6 +329,7 @@ export async function loginWithGoogle(credential: string, res: Response, client?
         // arrived. Google just proved ownership, so cancel any password and sessions that
         // were set up without that proof.
         existing.passwordHash = await randomPasswordHash();
+        existing.sessionVersion = (existing.sessionVersion ?? 0) + 1;
         existing.emailVerified = true;
         await RefreshToken.deleteMany({ user: existing._id });
       }

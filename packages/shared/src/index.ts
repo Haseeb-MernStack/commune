@@ -82,7 +82,8 @@ export const changePasswordSchema = z
     currentPassword: z.string().min(1).max(128),
     newPassword: passwordField,
   })
-  .refine((v) => v.newPassword !== v.currentPassword, {
+  // Compared the way they are hashed: two ways to type the same characters are one password.
+  .refine((v) => v.newPassword.normalize("NFKC") !== v.currentPassword.normalize("NFKC"), {
     message: "Choose a password that is different from your current one",
     path: ["newPassword"],
   });

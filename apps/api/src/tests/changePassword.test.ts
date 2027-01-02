@@ -26,6 +26,7 @@ const currentHash = await hashPassword(CURRENT);
 interface Stored {
   banned?: boolean;
   lockUntil?: Date | null;
+  sessionVersion?: number;
 }
 
 /** One stored account, answered with and without `.lean()` because both are used. */
@@ -98,6 +99,12 @@ describe("POST /api/me/password", () => {
     const same = await change({ currentPassword: CURRENT, newPassword: CURRENT });
     expect(same.status).toBe(400);
     expect(same.body.error).toMatch(/different from your current one/);
+    // Typed in another Unicode form it is still the same password: hashing makes both one.
+    const wide = await change({
+      currentPassword: CURRENT,
+      newPassword: CURRENT.replace("c", "ｃ"),
+    });
+    expect(wide.status).toBe(400);
     expectNothingChanged();
   });
 
@@ -126,6 +133,30 @@ describe("POST /api/me/password", () => {
     expect(res.body).toMatchObject({ user: { username: "sam" }, accessToken: expect.any(String) });
     expect(JSON.stringify(res.body)).not.toContain("scrypt");
     expect(eventTypes()).toEqual(["password_changed"]);
+  });
+
+  it("moves the account to a new session version in the same write as the password", async () => {
+    stubUser({ sessionVersion: 4 });
+    expect((await change()).status).toBe(200);
+    expect(db.update.mock.calls[0]![1]).toMatchObject({
+      $set: { passwordHash: expect.any(String), sessionVersion: 5 },
+    });
+    expect(db.created).toHaveBeenCalledWith(expect.objectContaining({ sessionVersion: 5 }));
+  });
+
+  it("finishes the change when the old sessions cannot be deleted", async () => {
+    db.sessions.mockRejectedValue(new Error("database is busy"));
+    const res = await change();
+    expect(res.status).toBe(200);
+    expect(res.body.accessToken).toEqual(expect.any(String));
+    expect(eventTypes()).toEqual(["password_changed"]);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+  });
+
+  it("changes nothing when the open reset links cannot be deleted", async () => {
+    db.resetLinks.mockRejectedValue(new Error("database is busy"));
+    expect((await change()).status).toBe(500);
+    expectNothingChanged();
   });
 
   it("refuses a wrong current password and counts it towards the sign-in lock", async () => {

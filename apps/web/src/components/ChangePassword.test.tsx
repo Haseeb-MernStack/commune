@@ -64,6 +64,28 @@ describe("ChangePassword", () => {
     expect(h.api).not.toHaveBeenCalled();
   });
 
+  it("takes an old message away as soon as something is typed", async () => {
+    const user = userEvent.setup();
+    h.api.mockRejectedValueOnce(new Error("That password is not correct"));
+    renderForm();
+    await fill("correct-horse-battery", "a-new-long-password", "a-new-long-passwor");
+    expect(screen.getByRole("alert")).toHaveTextContent(/don't match/);
+    await user.type(field("Repeat new password"), "d");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    const save = screen.getByRole("button", { name: "Change password" });
+    await user.click(save);
+    expect(await screen.findByText("That password is not correct")).toBeInTheDocument();
+    await user.type(field("Current password"), "!");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    h.api.mockResolvedValue({ user: { id: "u1" }, accessToken: "fresh" });
+    await user.click(save);
+    expect(await screen.findByText("Your password was changed.")).toBeInTheDocument();
+    await user.type(field("Current password"), "x");
+    expect(screen.queryByText("Your password was changed.")).not.toBeInTheDocument();
+  });
+
   it("shows the server's answer and keeps what was typed", async () => {
     h.api.mockRejectedValue(new Error("That password is not correct"));
     renderForm();

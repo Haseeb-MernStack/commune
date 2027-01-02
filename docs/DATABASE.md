@@ -212,7 +212,8 @@ One row per account. This is the collection everything else points at.
   count, so a profile reads a field instead of counting rows; migration
   `0003` recounts them); `pushMessages` (default `true`);
   `pushSocial` (default `true`); `failedLogins` (default `0`, never
-  selected); `lockUntil` (optional, default `null`, never selected).
+  selected); `lockUntil` (optional, default `null`, never selected);
+  `sessionVersion` (default `0`, goes up with every new password).
   `createdAt` and `updatedAt` are added by Mongoose timestamps.
 - **Indexes:** `username`, unique, with a case-insensitive collation (`en`,
   strength 2), so `Sam` and `sam` are the same account. `email` and
@@ -253,7 +254,8 @@ password.
 Sessions. The same pattern as `AuthToken`: only the hash is stored.
 
 - **Fields:** `user` (a `User` reference); `tokenHash` (unique, hash only);
-  `expiresAt`.
+  `sessionVersion` (default `0`: the account's `sessionVersion` when the
+  session was authorised; a row with another number is refused); `expiresAt`.
 - **Indexes:** `user`; `tokenHash`, unique; `expiresAt`, TTL
   (`expireAfterSeconds: 0`).
 - **Growth:** One row per session. The token is rotated on every refresh:
