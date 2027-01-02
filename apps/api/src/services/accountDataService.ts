@@ -90,25 +90,40 @@ export async function buildDataExport(userId: string) {
       Row[]
     >,
     Subscription.findOne({ user: uid }).lean() as unknown as Promise<Row | null>,
-    Conversation.find({ participants: uid }).select("participants").lean() as unknown as Promise<
-      Row[]
-    >,
+    Conversation.find({ participants: uid })
+      .select("participants clearedAt")
+      .lean() as unknown as Promise<Row[]>,
     SecurityEvent.find({ user: uid })
       .sort({ _id: -1 })
       .limit(EXPORT_LIMIT)
       .lean() as unknown as Promise<Row[]>,
   ]);
 
-  // Messages the person wrote, with the other person's username so the thread makes sense.
-  const messages = (await Message.find({ sender: uid })
-    .sort({ createdAt: -1 })
-    .limit(EXPORT_LIMIT)
-    .lean()) as unknown as Row[];
   const peerOf = new Map<string, string>();
   for (const c of conversations) {
     const other = (c.participants as Id[]).find((p) => String(p) !== userId);
     if (other) peerOf.set(String(c._id), String(other));
   }
+  const clearedOf = new Map<string, Date>();
+  for (const c of conversations) {
+    const raw = c.clearedAt as Map<string, unknown> | Record<string, unknown> | undefined;
+    const value = raw instanceof Map ? raw.get(userId) : raw?.[userId];
+    if (value) clearedOf.set(String(c._id), new Date(value as string));
+  }
+  // Messages the person wrote, with the other person's username so the thread makes sense.
+  // Cleared messages are left out in the query itself, before the limit, so they
+  // cannot fill the export and push out older messages that are still visible.
+  const clearedFilters = [...clearedOf].map(([conversation, cleared]) => ({
+    conversation,
+    createdAt: { $lte: cleared },
+  }));
+  const visibleMessages = (await Message.find({
+    sender: uid,
+    ...(clearedFilters.length ? { $nor: clearedFilters } : {}),
+  })
+    .sort({ createdAt: -1 })
+    .limit(EXPORT_LIMIT)
+    .lean()) as unknown as Row[];
   const peers = (await User.find({ _id: { $in: [...new Set(peerOf.values())] } })
     .select("username")
     .lean()) as unknown as Row[];
@@ -174,7 +189,7 @@ export async function buildDataExport(userId: string) {
       device: e.device ?? null,
       at: iso(e.createdAt),
     })),
-    messagesSent: messages.map((m) => ({
+    messagesSent: visibleMessages.map((m) => ({
       to: nameOf.get(peerOf.get(String(m.conversation)) ?? "") ?? null,
       text: m.text,
       sentAt: iso(m.createdAt),

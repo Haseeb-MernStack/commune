@@ -92,15 +92,15 @@ import { validate } from "../middleware/validate.js";
 import { asyncHandler } from "../utils/errors.js";
 
 // Per-account allowances for things that cost money or storage, counted in the database.
-const UPLOAD_QUOTA = [
+export const UPLOAD_QUOTA = [
   { limit: 20, windowMs: HOUR },
   { limit: 60, windowMs: DAY },
 ];
-const POST_EDIT_QUOTA = [
+export const POST_EDIT_QUOTA = [
   { limit: 30, windowMs: HOUR },
   { limit: 100, windowMs: DAY },
 ];
-const CHECKOUT_QUOTA = [
+export const CHECKOUT_QUOTA = [
   { limit: 10, windowMs: HOUR },
   { limit: 30, windowMs: DAY },
 ];
@@ -533,6 +533,14 @@ router.post(
   requireActive,
   asyncHandler(messages.send),
 );
+
+router.delete(
+  "/messages/:id/:messageId",
+  requireAuth,
+  messageLimiter,
+  asyncHandler(messages.deleteMessage),
+);
+router.delete("/messages/:id", requireAuth, messageLimiter, asyncHandler(messages.clearChat));
 
 // User Block Routes
 

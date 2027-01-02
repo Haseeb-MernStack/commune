@@ -267,6 +267,7 @@ export default function Composer({ communitySlug }: { communitySlug?: string }) 
             placeholder="The content people pay to unlock. The text above stays free as a teaser."
             maxLength={MAX_PREMIUM_LENGTH}
             rows={4}
+            autoComplete="off"
           />
           {!priceOk && <p className="error">Enter a price within the range.</p>}
         </div>

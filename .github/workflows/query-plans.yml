@@ -3,10 +3,9 @@ name: Query plans
 on:
   pull_request:
     paths:
-      - "apps/api/src/models/**"
-      - "apps/api/src/controllers/**"
-      - "apps/api/src/services/**"
-      - "apps/api/src/integration/**"
+      - "apps/api/src/**"
+      - "apps/api/vitest.integration.config.ts"
+      - "packages/shared/**"
       - ".github/workflows/query-plans.yml"
   schedule:
     - cron: "41 4 * * 1" # Mondays

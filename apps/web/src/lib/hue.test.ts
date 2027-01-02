@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { HUES, hueFor } from "./hue";
+import { HUES, hueFor, hueIndexFor } from "./hue";
 
 describe("hueFor", () => {
   // Worked out by hand from the hash: h = h * 31 + charCode for each character, then h % 8.
@@ -12,6 +14,7 @@ describe("hueFor", () => {
     ["ab", 1],
     ["ac", 2],
   ])("maps %j to colour number %i", (name, index) => {
+    expect(hueIndexFor(name)).toBe(index);
     expect(hueFor(name)).toBe(HUES[index]);
   });
 
@@ -56,6 +59,16 @@ describe("hueFor", () => {
       const hue = hueFor(name);
       expect(hue).toHaveProperty("bg");
       expect(hue).toHaveProperty("fg");
+    }
+  });
+
+  it("defines one avatar-hue class per colour with the same colours", () => {
+    const css = readFileSync(resolve(__dirname, "../styles/theme.css"), "utf8");
+    for (const [index, hue] of HUES.entries()) {
+      const block = css.match(new RegExp(`\\.avatar-hue-${index}\\s*\\{([^}]*)\\}`))?.[1];
+      expect(block, `.avatar-hue-${index}`).toBeDefined();
+      expect(block?.toLowerCase()).toContain(`--avatar-hue-bg: ${hue.bg.toLowerCase()};`);
+      expect(block?.toLowerCase()).toContain(`--avatar-hue-fg: ${hue.fg.toLowerCase()};`);
     }
   });
 });

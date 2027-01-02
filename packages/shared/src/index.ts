@@ -754,7 +754,7 @@ export interface ErrorEventDTO {
 // ---- Realtime (Socket.IO) ----
 
 /** Events the API pushes to users through the realtime service. */
-export type PushedEvent = "message:new" | "message:read" | "notification:new";
+export type PushedEvent = "message:new" | "message:read" | "message:deleted" | "notification:new";
 
 export interface MessageNewEvent {
   message: MessageDTO;
@@ -762,6 +762,11 @@ export interface MessageNewEvent {
 export interface MessageReadEvent {
   conversationId: string;
   readerId: string;
+}
+
+export interface MessageDeletedEvent {
+  conversationId: string;
+  messageId: string;
 }
 /** Sent between the two people in a conversation. */
 export interface TypingEvent {

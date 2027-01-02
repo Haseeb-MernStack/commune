@@ -212,6 +212,7 @@ export default function ProfilePage() {
             <p className="profile-joined">Joined {joined}</p>
           </div>
 
+          {editing && p.bio && <p className="profile-bio print-only">{p.bio}</p>}
           {editing ? (
             <form onSubmit={save} className="profile-edit">
               <textarea
