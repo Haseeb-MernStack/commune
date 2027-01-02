@@ -5,6 +5,7 @@ const LABELS: Record<SecurityEventType, string> = {
   account_created: "Account created",
   sign_in: "Signed in",
   password_reset: "Password reset, all sessions signed out",
+  password_changed: "Password changed, all other sessions signed out",
   email_verified: "Email address verified",
   account_locked: "Locked for 15 minutes after too many wrong passwords",
   token_created: "Access token created",

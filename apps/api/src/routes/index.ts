@@ -32,6 +32,7 @@ import {
   deleteAccountSchema,
   reportQuerySchema,
   resetPasswordSchema,
+  changePasswordSchema,
   resolveReportSchema,
   searchPostsQuerySchema,
   searchQuerySchema,
@@ -307,6 +308,14 @@ router.post(
 // Badge counts. One request returns both numbers; the two older single-count routes stay
 // available so tabs opened before this endpoint existed keep working.
 router.get("/me/counts", requireAuth, asyncHandler(me.counts));
+router.post(
+  "/me/password",
+  requireAuth,
+  authLimiter,
+  validate(changePasswordSchema),
+  requireActive,
+  asyncHandler(me.changePassword),
+);
 
 // Notifications
 router.get("/notifications", requireAuth, asyncHandler(notifications.list));

@@ -517,7 +517,7 @@ One line of a person's security activity: something that happened to the account
 owner may want to recognise. Shown to the owner in Settings, and only to them.
 
 - **Fields:** `user`; `type` (`account_created`, `sign_in`, `password_reset`,
-  `email_verified` or `account_locked`); `ip`; `device`; `createdAt`.
+  `password_changed`, `email_verified` or `account_locked`); `ip`; `device`; `createdAt`.
 - **What is kept:** `ip` is the network, never the address: a /24 for IPv4 and a /48 for
   IPv6 (`203.0.113.0/24`). `device` is "Browser on System" (`Firefox on Windows`), not the raw
   user agent. No tokens, passwords, session ids or full addresses are stored.

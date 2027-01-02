@@ -76,6 +76,17 @@ export const resetPasswordSchema = z.object({
   password: passwordField,
 });
 
+/** Changing the password while signed in. The rules for the new one are those of sign-up. */
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(128),
+    newPassword: passwordField,
+  })
+  .refine((v) => v.newPassword !== v.currentPassword, {
+    message: "Choose a password that is different from your current one",
+    path: ["newPassword"],
+  });
+
 export const verifyEmailSchema = z.object({
   token: tokenField,
 });
@@ -353,6 +364,7 @@ export type GoogleLoginInput = z.infer<typeof googleLoginSchema>;
 export type CreateCommunityInput = z.infer<typeof createCommunitySchema>;
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type VerifyEmailInput = z.infer<typeof verifyEmailSchema>;
 /** Editing a post changes its text only: the image, the price and any paid content stay as they were. */
 export const updatePostSchema = z.object({
@@ -546,6 +558,7 @@ export const SECURITY_EVENT_TYPES = [
   "account_created",
   "sign_in",
   "password_reset",
+  "password_changed",
   "email_verified",
   "account_locked",
   "token_created",

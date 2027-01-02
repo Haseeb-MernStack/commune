@@ -5,11 +5,13 @@ import type { Response } from "express";
 import {
   isReservedUsername,
   type AuthResponse,
+  type ChangePasswordInput,
   type LoginInput,
   type RegisterInput,
 } from "@commune/shared";
 import { env, isProd } from "../config/env.js";
 import { logger } from "../config/logger.js";
+import { AuthToken } from "../models/AuthToken.js";
 import { RefreshToken } from "../models/RefreshToken.js";
 import { User } from "../models/User.js";
 import { AppError, badRequest, conflict, forbidden, unauthorized } from "../utils/errors.js";
@@ -17,7 +19,7 @@ import { dummyHash, hashPassword, needsRehash, verifyPassword } from "../utils/p
 import { toSelfUser } from "../utils/serializers.js";
 import { isDisposableEmail } from "./disposableEmail.js";
 import { verifyGoogleIdToken, type GoogleProfile } from "./googleAuth.js";
-import { sendVerificationEmailInBackground } from "./accountService.js";
+import { sendPasswordChangedNotice, sendVerificationEmailInBackground } from "./accountService.js";
 import { recordSecurityEvent } from "./securityEvents.js";
 import type { ClientContext } from "../utils/clientInfo.js";
 import { generateRefreshToken, hashToken, signAccessToken } from "../utils/tokens.js";
@@ -105,6 +107,9 @@ export async function register(
 const MAX_FAILED_LOGINS = 8;
 const LOCK_MS = 15 * 60 * 1000;
 
+const isLocked = (user: { lockUntil?: Date | null }) =>
+  Boolean(user.lockUntil && user.lockUntil.getTime() > Date.now());
+
 /** Counts a wrong password in the database (works across serverless instances) and locks after too many. */
 async function recordFailedLogin(userId: unknown, client?: ClientContext) {
   const updated = await User.findOneAndUpdate(
@@ -125,7 +130,7 @@ export async function login(input: LoginInput, res: Response, client?: ClientCon
   const user = await User.findOne({ email: text(input.email) }).select(
     "+passwordHash +failedLogins +lockUntil",
   );
-  const locked = Boolean(user?.lockUntil && user.lockUntil.getTime() > Date.now());
+  const locked = Boolean(user && isLocked(user));
   // Always compare, even for unknown or locked accounts, so timing reveals nothing.
   const ok = await verifyPassword(input.password, user?.passwordHash ?? (await dummyHash()));
   if (!user || locked || !ok) {
@@ -159,6 +164,47 @@ async function upgradePasswordHash(userId: unknown, current: string, password: s
   } catch (err) {
     logger.warn({ err }, "Could not upgrade a password hash");
   }
+}
+
+/**
+ * Changes the password of a signed-in person and ends every session but the one created here.
+ * An open session alone is not enough: the current password is asked for, and wrong guesses count
+ * towards the same lock as sign-in, so this route gives nobody extra tries.
+ */
+export async function changePassword(
+  userId: string,
+  input: ChangePasswordInput,
+  res: Response,
+  client?: ClientContext,
+) {
+  const user = await User.findById(userId).select("+passwordHash +failedLogins +lockUntil");
+  if (!user) throw unauthorized("Account not found");
+  const locked = isLocked(user);
+  if (locked || !(await verifyPassword(input.currentPassword, user.passwordHash))) {
+    if (!locked) await recordFailedLogin(user._id, client);
+    // 403, not 401: the web app answers a 401 by refreshing and sending the request again, which
+    // would count every wrong password twice.
+    throw forbidden("That password is not correct");
+  }
+  // Only the hash that was just checked is replaced, so a reset in the meantime is never undone.
+  const updated = await User.updateOne(
+    { _id: user._id, passwordHash: user.passwordHash },
+    {
+      $set: {
+        passwordHash: await hashPassword(input.newPassword),
+        failedLogins: 0,
+        lockUntil: null,
+      },
+    },
+  );
+  if (updated.matchedCount === 0) {
+    throw conflict("Your password was changed somewhere else. Log in again.");
+  }
+  await RefreshToken.deleteMany({ user: user._id });
+  await AuthToken.deleteMany({ user: user._id, purpose: "reset_password" });
+  await recordSecurityEvent(user._id, "password_changed", client);
+  sendPasswordChangedNotice(user, client);
+  return issueSession(res, user);
 }
 
 /**

@@ -94,7 +94,7 @@ A request past one of these limits is refused with a 4xx before it reaches a rou
 ## Security activity
 
 Every account has a list of what happened to it in the last 90 days, shown only to its owner in
-Settings: sign-ins, account creation, password resets, email verification and lockouts after
+Settings: sign-ins, account creation, password resets and changes, email verification and lockouts after
 too many wrong passwords. It addresses one threat: someone who gets into an account (a reused
 password, a stolen session) can act for a long time because the owner never sees it.
 
@@ -105,8 +105,25 @@ password, a stolen session) can act for a long time because the owner never sees
 - `GET /api/users/me/security-events` takes the owner from the session. The request cannot name
   another account.
 - Rows expire after 90 days, are part of the data export and are deleted with the account.
-- Not recorded yet, because the features do not exist: password change, email change, signing
-  out other sessions (#353, #356).
+- Not recorded yet, because the features do not exist: email change, signing out other sessions
+  without changing the password (#353).
+
+## Changing the password
+
+`POST /api/me/password` lets a signed-in person change the password in Settings. It addresses two
+threats: someone who knows the old password or holds a session keeps their access until the owner
+acts, and someone at an unlocked browser could try to take the account over.
+
+- The current password is asked for. A wrong one counts towards the same lock as sign-in (8 wrong
+  passwords, 15 minutes), so the route gives no extra guesses. A locked account and a wrong
+  password get the same answer.
+- Every refresh token and every open reset link of the account is deleted, and the browser that made
+  the change gets a new session. Access tokens that were already handed out are not looked up in the
+  database, so they work until they expire: 15 minutes at most.
+- The owner gets a `password_changed` line in the security activity and an email without any link. The
+  email is not counted per visitor, so whoever makes the change cannot use up that limit first to
+  keep it from going out.
+- Accounts made with Google have a random password nobody knows. "Forgot your password?" sets one.
 
 ## Refresh token reuse
 

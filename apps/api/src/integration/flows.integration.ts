@@ -47,6 +47,26 @@ describe.skipIf(!mongoUri)("API flows on a real MongoDB", () => {
     expect(await RefreshToken.exists({ user: id })).toBeNull();
   });
 
+  it("changes the password, which ends every session but the new one", async () => {
+    const { email } = await register("kim");
+    const newPassword = "another-horse-battery";
+    const other = await api.post("/api/auth/login").send({ email, password }).expect(200);
+    const here = await api.post("/api/auth/login").send({ email, password }).expect(200);
+    const refresh = (from: typeof here) =>
+      api.post("/api/auth/refresh").set("Cookie", from.get("Set-Cookie")![0]!.split(";")[0]!);
+
+    const changed = await api
+      .post("/api/me/password")
+      .set("Authorization", `Bearer ${here.body.accessToken}`)
+      .send({ currentPassword: password, newPassword })
+      .expect(200);
+    await refresh(other).expect(401);
+    await refresh(here).expect(401);
+    await refresh(changed).expect(200);
+    await api.post("/api/auth/login").send({ email, password }).expect(401);
+    await api.post("/api/auth/login").send({ email, password: newPassword }).expect(200);
+  });
+
   it("keeps post counters in sync with comments, likes and unlikes", async () => {
     const author = await register("alex");
     const reader = await register("joan");

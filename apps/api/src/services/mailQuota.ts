@@ -1,7 +1,7 @@
 import { env } from "../config/env.js";
 import { DAY, HOUR, QuotaError, consumeQuota, type QuotaRule } from "./quota.js";
 
-export type MailKind = "verify_email" | "reset_password" | "contact" | "alert";
+export type MailKind = "verify_email" | "reset_password" | "password_changed" | "contact" | "alert";
 
 /** Per address and per visitor, so one inbox cannot be flooded and one visitor cannot spend the allowance. */
 export const MAIL_LIMITS = {
@@ -30,7 +30,7 @@ export async function reserveMail(opts: {
   const { kind, to, ip } = opts;
   const rules: QuotaRule[] = [];
 
-  if (kind === "verify_email" || kind === "reset_password") {
+  if (kind === "verify_email" || kind === "reset_password" || kind === "password_changed") {
     if (to) rules.push({ bucket: `mail:${kind}:to`, subject: to, windows: MAIL_LIMITS.perAddress });
     if (ip) rules.push({ bucket: "mail:user:ip", subject: ip, windows: MAIL_LIMITS.perIp });
     rules.push({

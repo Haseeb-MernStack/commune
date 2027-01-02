@@ -2480,6 +2480,66 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+  /me/password:
+    post:
+      tags: [Users]
+      operationId: changePassword
+      summary: Change your password
+      description: |
+        Sets a new password for the signed-in person. The current password is asked for again, so an open
+        session alone is not enough. A wrong one counts towards the same lock as `POST /auth/login`: after
+        8 wrong passwords the account is locked for 15 minutes, and this route then answers 403 as well.
+
+        Every session of the account ends, and the answer is a new one for this device: use its access
+        token from here on. Access tokens that other devices already hold work until they expire, 15
+        minutes at most. Open reset links stop working, the change is added to the account's security
+        activity, and a notice is emailed to the account's address.
+
+        Accounts made with Google have no password to enter here. `POST /auth/forgot-password` sets one.
+
+        **Rate limit:** 20 requests per 15 minutes per IP address, shared with `POST /auth/register`.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangePasswordRequest"
+            example:
+              currentPassword: example-password-123
+              newPassword: another-example-password-456
+      responses:
+        "200":
+          $ref: "#/components/responses/SignedIn"
+        "400":
+          description: The new password is too short or too long, or the same as the current one.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Choose a password that is different from your current one
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: The current password is wrong, or the account is locked or not active.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: That password is not correct
+        "409":
+          description: The password was changed by another request at the same time.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error: Your password was changed somewhere else. Log in again.
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
   /messages:
     get:
       tags: [Messages]
@@ -4325,6 +4385,19 @@ components:
           type: string
           minLength: 8
           maxLength: 128
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          maxLength: 128
+        newPassword:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Must differ from the current password.
     VerifyEmailRequest:
       type: object
       required: [token]
@@ -4645,6 +4718,7 @@ components:
               account_created,
               sign_in,
               password_reset,
+              password_changed,
               email_verified,
               account_locked,
               token_created,
